@@ -2,12 +2,12 @@
 
 Move unfinished tasks between daily notes without copying and pasting. Rollover Plus has four commands:
 
-![Rollover Plus moving sample tasks into today's note](assets/rollover-plus.gif)
-
 - **Rollover to today:** Bring unfinished tasks from your most recent earlier daily note into today's note, or choose the last seven daily notes in settings.
 - **Rollover to-dos from the past week:** Bring unfinished tasks from the seven most recent earlier daily notes into today.
 - **Rollover to tomorrow:** Send every unfinished task in today's note to tomorrow's note.
 - **Send selection to tomorrow:** Send the selected task or tasks from any Markdown note to tomorrow's note, from the command palette, a hotkey, or the editor's right-click menu.
+
+![Rollover Plus moving sample tasks into today's note](assets/rollover-plus.gif)
 
 The plugin uses the folder, filename format, and template from Obsidian's Daily Notes plugin or the daily-note settings in Periodic Notes. An optional folder override is available in Rollover Plus settings.
 
@@ -21,31 +21,31 @@ Enable **Automatic rollover on daily note open** in settings to bring unfinished
 
 ### Rollover to tomorrow
 
-Moves or copies every unfinished task from today's daily note into tomorrow's daily note. Tomorrow's note is created through the existing Daily Notes or Periodic Notes pathway only after tasks have been found.
+Moves or copies every unfinished task from today's daily note into tomorrow's. Tomorrow's note is created through Daily Notes or Periodic Notes, and only once tasks have been found.
 
 ### Rollover to today
 
-Moves or copies every unfinished task from the closest earlier daily note into today's existing daily note by default. The source can be yesterday or an older note if there are gaps.
+By default, moves or copies every unfinished task from the closest earlier daily note into today's existing note. That source can be yesterday, or an older note if there are gaps.
 
-Use the **Rollover to today source** dropdown to choose **Yesterday** (the default) or **Past week**. Past week makes this command collect from the seven most recent earlier daily notes and disables the separate past-week command. Switching back to Yesterday makes the separate command available again.
+Set **Rollover to today source** to **Yesterday** (the default) or **Past week**. Past week makes this command collect from the seven most recent earlier daily notes and disables the separate past-week command until you switch back.
 
-Create today's daily note before running this command. This matches the manual rollover behavior from the original Rollover Daily Todos plugin.
+Create today's daily note before running this command, as with manual rollover in the original Rollover Daily Todos plugin.
 
 If a **Roll over from heading** is selected, only unfinished tasks inside that section of the earlier note are included.
 
 ### Rollover to-dos from the past week
 
-Collects unfinished tasks from the **seven most recent daily notes before today**, ordered newest first. Missing dates do not count toward the seven: notes from earlier weeks are included when needed. If fewer than seven earlier notes exist, it uses those available. Notes with no matching unfinished tasks still count toward the seven. Today and future notes are excluded.
+Collects unfinished tasks from the **seven most recent daily notes before today**, newest first. Missing dates don't count toward the seven, so notes from earlier weeks are included when needed, and if fewer than seven exist it uses what's there. Notes with no matching unfinished tasks do count. Today and future notes are excluded.
 
-This uses the same source heading, destination heading, status markers, child-task handling, empty-task cleanup, and move/copy settings as regular rollover to today. Identical task text remains separate, just as it does in regular rollover. Today's note must already exist.
+It uses the same source heading, destination heading, status markers, child-task handling, empty-task cleanup, and move/copy settings as regular rollover to today. Identical task text stays separate, as it does in regular rollover. Today's note must already exist.
 
-All collected tasks are saved to today in one write before any source tasks are removed. **Undo last rollover** restores the whole operation, including completed writes if a later source write fails. A source edited during the rollover is kept, and a notice explains why.
+All collected tasks are saved to today in one write before any source tasks are removed. **Undo last rollover** restores the whole operation, including completed writes if a later source write fails. If a source is edited during the rollover, it's kept and a notice explains why.
 
 ### Send selection to tomorrow
 
-Put the cursor anywhere on one unfinished task, or select any part of one or more task lines, then run **Send selection to tomorrow** from the command palette, a hotkey, or the editor's right-click menu. This was previously named **Rollover current selection to tomorrow**; its command ID is unchanged, so existing Rollover Plus hotkeys still work. Rollover Plus moves each complete task line into tomorrow's daily note, so it never leaves an empty checkbox shell behind.
+Put the cursor anywhere on one unfinished task, or select any part of one or more task lines, then run **Send selection to tomorrow** from the command palette, a hotkey, or the editor's right-click menu. Each complete task line moves into tomorrow's daily note, so no empty checkbox is left behind. The command used to be called **Rollover current selection to tomorrow**. Its command ID hasn't changed, so existing hotkeys still work.
 
-Every task line the selection touches is moved, including lines that are only partly selected. A selection that starts or ends in the middle of a line still includes that whole task.
+A partly selected line counts, so a selection that starts or ends mid-line still moves that whole task.
 
 This command:
 
