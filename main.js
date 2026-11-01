@@ -224,13 +224,28 @@ class RolloverSettingTab extends obsidian.PluginSettingTab {
     new obsidian.Setting(this.containerEl)
       .setName("Automatic rollover on daily note open")
       .setDesc(
-        "When you open today's daily note, roll over unfinished tasks from yesterday only, even when past week is selected below. Runs once per day after finding tasks. Uses your heading and move/copy settings."
+        "When you open today's daily note, roll over unfinished tasks from the automatic rollover source below. Runs once per day after finding tasks. Uses your heading and move/copy settings."
       )
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.rolloverOnFileCreate)
           .onChange(async (value) => {
             this.plugin.settings.rolloverOnFileCreate = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new obsidian.Setting(this.containerEl)
+      .setName("Automatic rollover source")
+      .setDesc(
+        "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps. If tasks are copied instead of moved, past week copies them again each day."
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions({ yesterday: "Yesterday", "past-week": "Past week" })
+          .setValue(this.plugin.settings.automaticRolloverSource)
+          .onChange(async (value) => {
+            this.plugin.settings.automaticRolloverSource = value;
             await this.plugin.saveSettings();
           })
       );
@@ -549,6 +564,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
       rolloverToTodaySource: "previous-note",
       // Keep the upstream setting key for saved automatic-rollover preferences.
       rolloverOnFileCreate: false,
+      automaticRolloverSource: "yesterday",
       lastAutomaticRollover: null,
       sourceHeading: "none",
       templateHeading: "### ⭐ Tasks:",
@@ -1368,25 +1384,32 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     const previous = this.settings.lastAutomaticRollover;
     if (previous?.day === day && previous.path === file.path) return;
 
-    // Direct lookup only: automatic rollover never scans older notes or the vault.
-    const sourceNote = this.getDailyNoteAtDate(today.clone().subtract(1, "day"));
-    if (!sourceNote || sourceNote.path === todayNote.path) return;
+    // Yesterday is a direct lookup: only past week scans the daily notes.
+    const sourceNotes = (this.settings.automaticRolloverSource === "past-week"
+      ? this.getRecentDailyNotesBefore(today, this.getAllConfiguredDailyNotes(), 7)
+      : [this.getDailyNoteAtDate(today.clone().subtract(1, "day"))]
+    ).filter((note) => note && note.path !== todayNote.path);
+    if (sourceNotes.length === 0) return;
 
     return this.runRolloverOperation("Automatic rollover", async () => {
-      const sourceContent = await this.app.vault.read(sourceNote);
-      const sourceBlocks = this.getRolloverTodoBlocksFromContent(sourceContent);
-      if (sourceBlocks.length === 0) return;
-
-      const previousUndo = this.undoHistory[0];
-      let completed = false;
-      try {
-        const result = await this.applyRollover({
+      const sources = [];
+      for (const sourceNote of sourceNotes) {
+        const sourceContent = await this.app.vault.read(sourceNote);
+        const sourceBlocks = this.getRolloverTodoBlocksFromContent(sourceContent);
+        if (sourceBlocks.length === 0) continue;
+        sources.push({
           sourceNote,
-          destinationNote: todayNote,
           sourceContent,
           sourceBlocks,
           prepared: this.prepareTodoBlocks(sourceBlocks),
         });
+      }
+      if (sources.length === 0) return;
+
+      const previousUndo = this.undoHistory[0];
+      let completed = false;
+      try {
+        const result = await this.applyRolloverBatch(sources, todayNote);
         completed = true;
         this.showRolloverResult(result, "today");
       } finally {

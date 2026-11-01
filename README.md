@@ -83,7 +83,8 @@ The destination is always saved before source text is removed. If the source wri
 
 ## Settings
 
-- **Automatic rollover on daily note open:** Automatically roll over from yesterday when opening today's daily note. Always checks only yesterday, independently of the manual source dropdown. Off by default.
+- **Automatic rollover on daily note open:** Automatically roll over when opening today's daily note, independently of the manual source dropdown. Off by default.
+- **Automatic rollover source:** Choose Yesterday (the default, yesterday's note only) or Past week (the seven most recent earlier notes) for automatic rollover.
 - **Rollover to today source:** Choose Yesterday (the most recent earlier note) or Past week (the seven most recent earlier notes). Past week disables the separate past-week command.
 - **Daily note folder:** Optional folder override. Leave it blank to use Daily Notes or Periodic Notes.
 - **Roll over from heading:** Optional source section for bulk rollover commands. Choose **All headings** to collect unfinished tasks from the whole note.

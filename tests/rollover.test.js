@@ -56,6 +56,7 @@ async function run() {
     dailyNoteFolder: "",
     rolloverToTodaySource: "previous-note",
     rolloverOnFileCreate: false,
+    automaticRolloverSource: "yesterday",
     lastAutomaticRollover: null,
     sourceHeading: "none",
     templateHeading: "### ⭐ Tasks:",

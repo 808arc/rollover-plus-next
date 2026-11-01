@@ -388,6 +388,18 @@ test("automatic rollover only reads yesterday even in past-week mode, and never 
   assert.deepEqual(f.plugin.saved.lastAutomaticRollover, { day: "2026-09-22", path: today });
 });
 
+test("automatic rollover can use the past week source, once, with one undo", async () => {
+  const f = await fixture({ ...sourceNotes(), [today]: "## Tasks" }, {
+    rolloverOnFileCreate: true, automaticRolloverSource: "past-week",
+  });
+  await f.events.get("file-open")(f.files.get(today));
+  await f.events.get("file-open")(f.files.get(today));
+  const moved = dates.slice(0, 7).map((date) => `- [ ] ${date}`);
+  assert.equal(f.contents.get(today), `## Tasks\n${moved.join("\n")}`);
+  assert.equal(f.contents.get("daily/2026-07-28.md"), sourceNotes()["daily/2026-07-28.md"]);
+  assert.equal(f.plugin.undoHistory.length, 1);
+});
+
 test("automatic rollover ignores missing yesterday, other notes, and disabled daily notes", async () => {
   const f = await fixture({ [today]: "## Tasks", "daily/2026-09-19.md": "- [ ] older" }, { rolloverOnFileCreate: true });
   for (const file of [null, ...f.files.values()]) await f.events.get("file-open")(file);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0
+
+- Add an **Automatic rollover source** setting with **Yesterday** (the default, unchanged behavior) and **Past week**, which collects from the seven most recent earlier daily notes when today's note opens.
+
 ## 3.0.0
 
 - Roll over every unfinished task line the selection touches, including lines that are only partly selected and selections that span several tasks. Previously the command refused a selection with more than one task.
