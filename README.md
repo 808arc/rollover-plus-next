@@ -1,6 +1,10 @@
 # Rollover Plus
 
-Keep unfinished tasks moving without copying and pasting them between daily notes. Rollover Plus gives you four rollover commands:
+Move unfinished tasks between daily notes without copying and pasting. Rollover Plus has four commands:
+
+![Rollover Plus moving sample tasks into today's note](assets/rollover-plus.gif)
+
+*Mockup with sample data.*
 
 - **Rollover to today:** Bring unfinished tasks from your most recent earlier daily note into today's note, or choose the last seven daily notes in settings.
 - **Rollover to-dos from the past week:** Bring unfinished tasks from the seven most recent earlier daily notes into today.
@@ -13,7 +17,7 @@ The plugin uses the folder, filename format, and template from Obsidian's Daily 
 
 Enable **Automatic rollover on daily note open** in settings to bring unfinished tasks into today's note when you open it, including when Obsidian starts with that note already open. The toggle is off by default unless an existing automatic-rollover preference was saved.
 
-Automatic rollover checks **yesterday's calendar date only**, even when **Rollover to today source** is set to **Past week**. It looks up that note directly without scanning the daily-note folder. If yesterday's note is missing or has no matching unfinished tasks, nothing happens. It never falls back to an older note or creates today's note.
+**Automatic rollover source** sets where those tasks come from. **Yesterday** is the default: it looks up yesterday's note directly without scanning the daily-note folder, and does nothing if that note is missing or has no matching unfinished tasks. **Past week** checks the seven most recent earlier daily notes, even if there are gaps between them. If you copy tasks instead of moving them, Past week copies them again each day while they remain in those notes. Automatic rollover never creates today's note, and this setting is separate from **Rollover to today source**.
 
 It uses your heading, status, task-child, cleanup, and move/copy settings, and supports **Undo last rollover**. After finding tasks and completing a rollover, it saves that day's result so reopening the note or restarting Obsidian will not copy tasks again. A partial move is also remembered if today's note was already saved. Undo does not re-enable the automatic run for that day; use a manual command if you want to roll over again.
 

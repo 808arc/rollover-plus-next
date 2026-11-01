@@ -3,7 +3,7 @@
   "name": "Rollover Plus",
   "version": "3.1.0",
   "minAppVersion": "0.12.12",
-  "description": "Roll unfinished tasks from your last daily note or last seven daily notes into today, or move tasks to tomorrow.",
+  "description": "Roll unfinished tasks between daily notes.",
   "author": "Wren",
   "isDesktopOnly": false
 }
