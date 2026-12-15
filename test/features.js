@@ -734,7 +734,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(wins(), "zzz");
     await tickBox(el.querySelector(".rp-row input")); await tick();
     assert.strictEqual(wins(), "other,zzz");
-    assert.strictEqual(panel().querySelector(".rp-fold").textContent, "2/2");
+    assert.strictEqual(panel().querySelector(".rp-fold").textContent, "2");
     panel().querySelector(".rp-fold").click(); await tick();
     assert.strictEqual(wins(), "zzz");
     assert.deepStrictEqual([...panel().querySelectorAll(".rp-sub")].map((x) => x.textContent + x.style.getPropertyValue("--rp-depth")), ["one0", "two1"]);
@@ -742,6 +742,10 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(wins(), "zzz", "stays while it is open");
     panel().querySelector(".rp-fold").click(); await tick();
     assert.strictEqual(wins(), "other,zzz");
+    const sub = (title, status) => ({ title, status, indent: "    " });
+    plugin.addWin({ path: TF }, { key: "q", title: "q", children: [sub("a", "done"), sub("b", "todo"), sub("c", "dropped")] });
+    plugin.addWin({ path: TF }, { key: "r", title: "r", children: [sub("b", "todo")] });
+    assert.deepStrictEqual(plugin.state.wins.slice(-2).map((w) => w.steps), [[{ title: "a", depth: 0 }], undefined], "only what was finished");
   });
   await t("win phrases are always short", () => {
     const { short } = Plugin.helpers;

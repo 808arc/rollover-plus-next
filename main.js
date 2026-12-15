@@ -1440,8 +1440,9 @@ var withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
+    const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...task.children?.length && { steps: nested(task.children).map(({ sub, depth }) => ({ title: sub.title, done: sub.status === "done", depth })) }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...steps.length && { steps }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     this.winTurn = 0;
     this.focusedWin = null;
@@ -1786,7 +1787,7 @@ var withQueue = (Base) => class extends Base {
     (0, import_obsidian9.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
-    if (w.steps) this.foldButton(row, w.steps.filter((x) => x.done).length, w.steps.length, open, onFold);
+    if (w.steps) this.foldButton(row, w.steps.length, open, onFold);
     if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     if (details.length || w.steps) {
       row.addClass("is-link");
@@ -1795,10 +1796,10 @@ var withQueue = (Base) => class extends Base {
     if (!open) return;
     const about = item.createDiv({ cls: "rp-details" });
     for (const line of details) about.createDiv({ text: line });
-    for (const { title, done, depth } of w.steps || []) {
+    for (const { title, depth } of w.steps || []) {
       const step = item.createDiv({ cls: "rp-sub" });
       step.style.setProperty("--rp-depth", String(depth));
-      (0, import_obsidian9.setIcon)(step.createSpan({ cls: done ? "rp-check" : "rp-note" }), done ? "check" : "minus");
+      (0, import_obsidian9.setIcon)(step.createSpan({ cls: "rp-check" }), "check");
       step.createSpan({ text: title });
     }
   }
@@ -1849,7 +1850,7 @@ var withQueue = (Base) => class extends Base {
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
-      this.foldButton(row, done, task.children.length, open, onFold);
+      this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
@@ -1873,11 +1874,11 @@ var withQueue = (Base) => class extends Base {
       subRow.createSpan({ text: sub.title });
     }
   }
-  // The count of finished subtasks, such as 1/6. A click shows or hides them.
-  foldButton(row, done, all, open, onFold) {
+  // The count of finished subtasks, such as 1/6, or 6 for a win. A click shows or hides them.
+  foldButton(row, text, open, onFold) {
     const b = row.createEl("button", {
       cls: open ? "rp-fold is-open" : "rp-fold",
-      text: `${done}/${all}`,
+      text: String(text),
       attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)) }
     });
     b.onclick = (e) => {

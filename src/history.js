@@ -73,8 +73,9 @@ export const withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
+    const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(task.children?.length && { steps: nested(task.children).map(({ sub, depth }) => ({ title: sub.title, done: sub.status === "done", depth })) }), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(steps.length && { steps }), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     this.winTurn = 0; // the new win is on top
     this.focusedWin = null;

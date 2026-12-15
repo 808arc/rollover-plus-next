@@ -6,7 +6,7 @@
 
 - Sort buttons at the top of the Queue (by priority, newest first or oldest first) and Wins (newest or oldest first). The new order appears next to the title for a moment. The choice is remembered.
 - Wins show what got better, in two to four words, such as `Health improved`. The LLM bases this on the tags in Trail, how often you did the task and its subtasks. Without an LLM, or if its answer only repeats the task, the task's area decides. Click the win to see the task.
-- A win with subtasks shows their count. They no longer take up lines of their own.
+- A win with subtasks shows how many you finished. They no longer take up lines of their own.
 - A sand timer at the top of Wins shows when the next win comes up. Click it to pause.
 - The time stands still while a win is open or Obsidian is hidden.
 

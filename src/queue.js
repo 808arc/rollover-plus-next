@@ -192,16 +192,16 @@ export const withQueue = (Base) => class extends Base {
     setIcon(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
-    if (w.steps) this.foldButton(row, w.steps.filter((x) => x.done).length, w.steps.length, open, onFold);
+    if (w.steps) this.foldButton(row, w.steps.length, open, onFold);
     if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     if (details.length || w.steps) { row.addClass("is-link"); row.onclick = onFold; }
     if (!open) return;
     const about = item.createDiv({ cls: "rp-details" });
     for (const line of details) about.createDiv({ text: line });
-    for (const { title, done, depth } of w.steps || []) {
+    for (const { title, depth } of w.steps || []) {
       const step = item.createDiv({ cls: "rp-sub" });
       step.style.setProperty("--rp-depth", String(depth));
-      setIcon(step.createSpan({ cls: done ? "rp-check" : "rp-note" }), done ? "check" : "minus");
+      setIcon(step.createSpan({ cls: "rp-check" }), "check");
       step.createSpan({ text: title });
     }
   }
@@ -254,7 +254,7 @@ export const withQueue = (Base) => class extends Base {
     item.toggleClass("is-folded", !open);
     if (task.children.length) { // one line per task: the subtasks are behind their count
       const done = task.children.filter((c) => c.status !== "todo").length;
-      this.foldButton(row, done, task.children.length, open, onFold);
+      this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
@@ -276,10 +276,10 @@ export const withQueue = (Base) => class extends Base {
     }
   }
 
-  // The count of finished subtasks, such as 1/6. A click shows or hides them.
-  foldButton(row, done, all, open, onFold) {
+  // The count of finished subtasks, such as 1/6, or 6 for a win. A click shows or hides them.
+  foldButton(row, text, open, onFold) {
     const b = row.createEl("button", {
-      cls: open ? "rp-fold is-open" : "rp-fold", text: `${done}/${all}`,
+      cls: open ? "rp-fold is-open" : "rp-fold", text: String(text),
       attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)) },
     });
     b.onclick = (e) => { e.stopPropagation(); onFold(); };
