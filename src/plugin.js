@@ -16,6 +16,7 @@ import { withHistory, winId } from "./history";
 import { withSync, mergeState } from "./sync";
 import { blockGuard, leaveBlock } from "./block-guard";
 import { withQueue } from "./queue";
+import { withFullList } from "./full-list";
 import { withCapture } from "./capture";
 import { withQuickCapture } from "./quick-capture";
 import { withGraph } from "./graph";
@@ -32,7 +33,7 @@ import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))))))))) {
+class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };

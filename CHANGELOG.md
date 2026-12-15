@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A sort button at the top of the Queue: by priority, newest first or oldest first. The choice is remembered.
+
+### Changed
+
+- `+N` at the top of the Queue or Wins opens all tasks or all wins in a window. You can tick, edit, put off and drop tasks there too. Before, it only showed the next ones.
+
 ## 5.5.0
 
 ### Changes to existing behaviour

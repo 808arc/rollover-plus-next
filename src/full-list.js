@@ -1,0 +1,45 @@
+// All tasks or all wins in a window: what the number at the top of a list opens.
+import { Modal } from "obsidian";
+import { count } from "./defaults";
+import { EDITING } from "./queue";
+
+class ListModal extends Modal {
+  constructor(app, plugin, label) { super(app); Object.assign(this, { plugin, label }); }
+  onOpen() {
+    this.titleEl?.setText(this.label);
+    this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label) };
+    this.plugin.renderers.add(this.entry); // redrawn together with the blocks
+    void this.entry.fn();
+  }
+  // Escape in a task's text ends the edit, not the window.
+  close() {
+    const text = this.contentEl.querySelector(EDITING);
+    if (!text) return super.close();
+    text.removeAttribute("contenteditable");
+    void this.entry.fn();
+  }
+  onClose() {
+    this.plugin.renderers.delete(this.entry);
+    this.contentEl.empty();
+  }
+}
+
+export const withFullList = (Base) => class extends Base {
+  openFullList(label) { new ListModal(this.app, this, label).open(); }
+
+  async renderFullList(el, label) {
+    const file = await this.queueFile();
+    const queue = label === "Queue" ? await this.queueTasks(file) : [];
+    if (el.querySelector(EDITING)) return;
+    el.empty();
+    const grid = el.createDiv({ cls: "rp-dash rp-single" });
+    if (label === "Queue") {
+      const list = this.panel(grid, count(queue.length, "task"), { sortable: queue.length > 1 });
+      for (const task of queue) this.taskRow(list, file, task);
+      return;
+    }
+    const wins = this.latestWins();
+    const list = this.panel(grid, count(wins.length, "win"));
+    for (const w of wins) this.winRow(list, w);
+  }
+};

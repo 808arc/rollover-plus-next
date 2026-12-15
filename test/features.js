@@ -304,19 +304,34 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.refresh(); await tick();
     assert.strictEqual(el.childElementCount, 0);
   });
-  await t("wins: +N rotates to the hidden ones", async () => {
-    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n");
-    plugin.settings.queueLimit = 1;
+  await t("the number opens all tasks or all wins in a window that stays up to date", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    for (const key of ["x", "y"]) plugin.state.wins.push({ id: key, day: TODAY, key, title: key, outcome: key, path: TF, ts: Date.now() });
     const e2 = document.body.createDiv();
     await plugin.processors["rollover-plus"]("limit: 1", e2, {});
-    await tickBox(el.querySelector(".rp-row input"));
+    let modal;
+    const { open } = obsidian.Modal.prototype;
+    obsidian.Modal.prototype.open = function () { modal = this; document.body.append(this.contentEl); this.onOpen(); };
+    obsidian.Modal.prototype.close = function () { this.onClose(); };
+    const press = async (n) => { e2.querySelectorAll(".rp-more")[n].click(); await tick(); };
+    const rows = (cls) => [...modal.contentEl.querySelectorAll(`${cls} .rp-text`)].map((x) => x.textContent).join();
+    await press(0);
+    assert.strictEqual(rows(".rp-row"), "a,b,c");
+    await tickBox(modal.contentEl.querySelectorAll(".rp-row input")[1]);
     await tick();
-    await tickBox(el.querySelector(".rp-row input"));
-    const shown = () => e2.querySelector(".rp-win .rp-text").textContent;
-    const first = shown();
-    e2.querySelectorAll(".rp-panel")[1].querySelector(".rp-more").click();
-    await tick();
-    assert.notStrictEqual(shown(), first);
+    assert.strictEqual(rows(".rp-row"), "a,c");
+    assert.ok(/\[x\] b/.test(tasks()) && el.isConnected);
+    modal.contentEl.querySelector(".rp-row .rp-text").click();
+    modal.close();
+    assert.strictEqual(modal.contentEl.querySelector("[contenteditable='true']"), null);
+    assert.ok(modal.contentEl.querySelector(".rp-row") || (await tick(), modal.contentEl.querySelector(".rp-row")), "Escape ends the edit first");
+    const before = plugin.renderers.size;
+    modal.close();
+    assert.strictEqual(plugin.renderers.size, before - 1);
+    await press(1);
+    assert.strictEqual(rows(".rp-win"), "b,x,y");
+    modal.close();
+    obsidian.Modal.prototype.open = open;
   });
   await t("wins: those that do not fit take turns; a new one or an open one stops that", async () => {
     const at = obsidian.moment(`${TODAY} 09:05`).valueOf();
@@ -1041,6 +1056,24 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const all = document.body.createDiv();
     await plugin.renderQueue(all, 9);
     assert.strictEqual(all.querySelector(".rp-reroll"), null, "nothing hidden, nothing to bring up");
+  });
+  await t("queue: the sort button goes from priority to newest, oldest and back", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c [created:: 2020-01-02]\n- [ ] d\n- [ ] e renamed\n", { queueLimit: 9 });
+    const shown = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent[0]).join("");
+    const press = async () => { el.querySelector(".rp-sort").click(); await tick(); return shown(); };
+    const typed = (key, n) => ({ ts: Date.now() - n * 60000, day: TODAY, type: "created", key, title: key });
+    plugin.state.events = [typed("e", 5), typed("b", 4), { ts: Date.now(), day: TODAY, type: "edited", key: "e renamed", title: "e renamed", was: "e" }];
+    plugin.refresh(); await tick();
+    assert.strictEqual(shown(), "bacde");
+    assert.strictEqual(await press(), "becda", "newest: typed, then dated, then by line");
+    assert.ok(/newest first/i.test(el.querySelector(".rp-head").textContent));
+    assert.strictEqual(await press(), "adceb", "oldest is the exact reverse");
+    assert.strictEqual((await plugin.loadData()).queueSort, "oldest", "remembered");
+    plugin.state.skips = { [TODAY]: { a: 1 } };
+    plugin.refresh(); await tick();
+    assert.strictEqual(shown(), "dceba", "put off today = last");
+    plugin.state.skips = {};
+    assert.strictEqual(await press(), "bacde");
   });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
     const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");

@@ -37,6 +37,8 @@ The Queue shows open tasks from the [task file](tasks-and-rollover.md#where-task
 3. Then by date.
 4. Then by their place in the note.
 
+The arrows at the top of the Queue change this. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. Your choice is remembered.
+
 ![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
 
 | To do this | Do that |
@@ -48,7 +50,7 @@ The Queue shows open tasks from the [task file](tasks-and-rollover.md#where-task
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click it. Enter saves, Escape cancels. |
 
-`+N` at the top is the number of tasks that do not fit. Click it to put off the first task and see the next one.
+`+N` at the top is the number of tasks that do not fit. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too.
 
 When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
 
@@ -61,6 +63,6 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **Click a win** to see its task, date, tags and second line, if it has one. The second line is written by the [LLM](llm.md).
 - **The text** is the task itself, or the result you wrote in `%%fx: ...%%`.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
-- **If not all fit**, the next ones are shown every five minutes. This waits while a win is open. `+N` shows them at once.
+- **If not all fit**, the next ones are shown every five minutes. This waits while a win is open. Click `+N` to see all wins in a window.
 
 To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#queue-block).

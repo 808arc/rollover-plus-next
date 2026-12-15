@@ -7,7 +7,10 @@ import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 
 const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
-const EDITING = "[contenteditable='true']";
+// The orders the sort button goes through: icon, what the header adds to its label.
+const SORTS = { priority: ["arrow-up-down", ""], newest: ["arrow-down", " · newest first"], oldest: ["arrow-up", " · oldest first"] };
+const CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/; // written by the Tasks plugin
+export const EDITING = "[contenteditable='true']";
 
 export const withQueue = (Base) => class extends Base {
   refresh() {
@@ -22,41 +25,76 @@ export const withQueue = (Base) => class extends Base {
     const s = this.settings;
     if (!s.dashboard) return el.empty();
     const file = await this.queueFile(create); // a refresh must not create it: the path may still be being typed
-    const today = isoOf();
-    const content = file ? await this.app.vault.cachedRead(file) : "";
+    const queue = await this.queueTasks(file);
     if (el.querySelector(EDITING)) return;
     el.empty(); // after the await, so overlapping renders cannot stack
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
-    const skips = (s.queueRotation && this.state.skips[today]) || {};
-    const queue = parseTasks(content, s.doneStatusMarkers)
-      .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
-      .sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority)
-        || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const stacks = new Map(); // one row per task: its latest win and how often it was won
-    for (const w of this.state.wins) {
-      if (w.day !== today && !s.keepWins) continue;
-      const old = stacks.get(w.key);
-      stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
-    }
-    const wins = [...stacks.values()].sort((a, b) => b.ts - a.ts);
+    const wins = this.latestWins();
 
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
     const hidden = queue.length - limit;
-    const qList = this.panel(grid, "Queue", hidden, s.queueRotation && (() => this.later(file, queue[0])),
-      s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)));
+    const qList = this.panel(grid, "Queue", {
+      hidden, sortable: queue.length > 1, onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)),
+    });
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.turnWins());
+    const wList = this.panel(grid, "Wins", { hidden: wins.length - rows });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     const draw = () => {
       const from = wins.length > rows ? (this.winTurn * rows) % wins.length : 0;
-      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, today);
+      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w);
     };
     draw();
     this.winLists.set(wList, draw);
+  }
+
+  // Open tasks that are not held, in the order of the queue.
+  async queueTasks(file) {
+    const s = this.settings, today = isoOf();
+    const content = file ? await this.app.vault.cachedRead(file) : "";
+    return parseTasks(content, s.doneStatusMarkers)
+      .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
+      .sort(this.queueOrder((s.queueRotation && this.state.skips[today]) || {}));
+  }
+
+  // One entry per task: its latest win and how often it was won.
+  latestWins() {
+    const stacks = new Map();
+    for (const w of this.state.wins) {
+      if (w.day !== isoOf() && !this.settings.keepWins) continue;
+      const old = stacks.get(w.key);
+      stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
+    }
+    return [...stacks.values()].sort((a, b) => b.ts - a.ts);
+  }
+
+  // Tasks put off today come last in every order.
+  queueOrder(skips) {
+    const put = (t) => skips[t.key] || 0;
+    const { queueSort } = this.settings;
+    if (queueSort !== "newest" && queueSort !== "oldest") {
+      return (a, b) => put(a) - put(b) || rank(b.priority) - rank(a.priority)
+        || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line;
+    }
+    const typed = new Map(); // when each task was last added, under the name it has now
+    for (const e of this.state.events) {
+      if (e.type === "created") typed.set(e.key, e.ts);
+      else if (e.type === "edited" && typed.has(e.was)) typed.set(e.key, typed.get(e.was));
+    }
+    // A task nobody saw being typed counts as older than the others; new ones are added below, so its line decides.
+    const since = (t) => typed.get(t.key) || (CREATED.test(t.raw) ? moment(t.raw.match(CREATED)[1]).valueOf() : 0);
+    const way = queueSort === "newest" ? -1 : 1;
+    return (a, b) => put(a) - put(b) || way * (since(a) - since(b) || a.line - b.line);
+  }
+
+  async nextSort() {
+    const orders = Object.keys(SORTS);
+    this.settings.queueSort = orders[(orders.indexOf(this.settings.queueSort) + 1) % orders.length];
+    await this.save();
+    this.refresh();
   }
 
   // Wins that do not fit take turns. Only their list is redrawn, so a task being edited or swiped is left alone.
@@ -80,13 +118,13 @@ export const withQueue = (Base) => class extends Base {
   }
 
   // One line, like a task. A click shows what it was about.
-  winRow(list, w, today) {
+  winRow(list, w) {
     const item = list.createDiv({ cls: "rp-item" });
     const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
     setIcon(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text: w.outcome });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
-    const date = w.day !== today && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
+    const date = w.day !== isoOf() && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
     if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
     const details = [
@@ -102,17 +140,22 @@ export const withQueue = (Base) => class extends Base {
     };
   }
 
-  panel(grid, label, hidden, onMore, onReroll) {
+  panel(grid, label, { hidden = 0, onReroll, sortable } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
-    const head = panel.createDiv({ cls: "rp-head", text: label });
+    const [icon, order] = (sortable && SORTS[this.settings.queueSort]) || SORTS.priority;
+    const head = panel.createDiv({ cls: "rp-head", text: label + order });
+    if (sortable) {
+      const b = head.createEl("button", { cls: order ? "clickable-icon rp-sort is-active" : "clickable-icon rp-sort", attr: { "aria-label": "Sort by priority, newest or oldest" } });
+      setIcon(b, icon);
+      b.onclick = () => this.nextSort();
+    }
     if (onReroll) {
       const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
       setIcon(b, "rotate-cw");
       b.onclick = onReroll;
     }
     if (hidden > 0) {
-      const more = head.createEl(onMore ? "button" : "span", { cls: onMore ? "clickable-icon rp-more" : "rp-more", text: `+${hidden}` });
-      if (onMore) more.onclick = onMore;
+      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": "Show all" } }).onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
