@@ -1758,17 +1758,19 @@ var withCapture = (Base) => class extends Base {
       if (at >= 0) await this.capture(editor, file, at, info);
     }).catch((error) => console.error("Rollover Plus Next: capture failed", error));
   }
+  taskAt(editor, n) {
+    return parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+  }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const read = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
     const last = this.lastLine;
-    const task = read(line);
+    const task = this.taskAt(editor, line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
     else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
-    else if (added === 1 && this.fresh?.line === line - 1 && read(line - 1)?.title === "") this.fresh.line = line;
+    else if (added === 1 && this.fresh?.line === line - 1 && this.taskAt(editor, line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
   onCursorMove(editor) {
@@ -1780,7 +1782,7 @@ var withCapture = (Base) => class extends Base {
   finishFresh() {
     const { editor, info, line } = this.fresh || {};
     this.fresh = null;
-    if (info?.file && parseLine(editor.getLine(line), line, this.settings.doneStatusMarkers)?.title) this.queueCapture(editor, info.file, line, info);
+    if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
   }
   async snapshotDone(file) {
     if (!(file instanceof import_obsidian9.TFile) || !this.isCaptureFile(file.path)) return;
@@ -1824,12 +1826,9 @@ ${t.key}` : t.key;
     this.lineCounts.set(editor, count2);
     const cursor = editor.getCursor();
     const added = prev === void 0 ? 0 : count2 - prev;
-    if (added === 1 && cursor.line > 0) {
-      const done = parseLine(editor.getLine(cursor.line - 1), 0, this.settings.doneStatusMarkers);
-      if (done?.title) {
-        this.fresh = null;
-        this.queueCapture(editor, file, cursor.line - 1, info);
-      }
+    if (added === 1 && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
+      this.fresh = null;
+      this.queueCapture(editor, file, cursor.line - 1, info);
     }
     this.trackFresh(editor, info, cursor.line, added);
     clearTimeout(this.scanTimer);
@@ -1838,7 +1837,7 @@ ${t.key}` : t.key;
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
   async capture(editor, file, n, info = { file }) {
     if (!markdownMask(editor.getValue().split("\n"))[n]) return;
-    const task = parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    const task = this.taskAt(editor, n);
     if (!task || task.status !== "todo" || !task.title) return;
     const today = isoOf();
     const command = this.settings.futureCommands && detectCommand(task.title, today, this.settings.dateLanguages);
@@ -2004,7 +2003,7 @@ ${w.key}`) || 0);
   // The Tasks plugin adds the next occurrence itself, right above or below the ticked line.
   hasNextOccurrence(editor, task) {
     return [task.line - 1, task.line + 1].some((n) => {
-      const t = n >= 0 && parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+      const t = n >= 0 && this.taskAt(editor, n);
       return t && t.status === "todo" && t.repeat && t.key === task.key;
     });
   }
