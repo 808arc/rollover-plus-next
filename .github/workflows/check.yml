@@ -15,4 +15,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
+      # Advisory: code ported from reference/main.js does not meet every lint rule.
+      - run: npm run lint
+        continue-on-error: true
       - run: npm run check

@@ -380,182 +380,99 @@ class RolloverSettingTab extends obsidian.PluginSettingTab {
   }
 }
 
-// Share Markdown context between task parsing and heading lookup.
-function getMarkdownLineMask(lines) {
+// ============================================================================
+// Markdown: one parser for every path
+// ============================================================================
+function splitLines(content) {
+  return { lines: content.split(/\r\n|\n|\r/), nl: content.match(/\r\n|\n|\r/)?.[0] || "\n" };
+}
+
+// false for frontmatter and fenced-code lines
+function markdownMask(lines) {
   let fence = null;
-  let frontmatter = lines[0]?.replace(/^\uFEFF/, "") === "---";
-  return lines.map((line, index) => {
-    if (frontmatter) {
-      if (index > 0 && /^(---|\.\.\.)\s*$/.test(line)) frontmatter = false;
+  let front = lines[0]?.replace(/^\uFEFF/, "") === "---";
+  return lines.map((line, i) => {
+    if (front) {
+      if (i > 0 && /^(---|\.\.\.)\s*$/.test(line)) front = false;
       return false;
     }
+    const f = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fence) {
-      const closing = line.match(/^\s*(`{3,}|~{3,})\s*$/);
-      if (closing && closing[1][0] === fence[0] && closing[1].length >= fence.length) {
-        fence = null;
-      }
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
       return false;
     }
-    const opening = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
-    if (opening && !(opening[1][0] === "`" && opening[2].includes("`"))) {
-      fence = opening[1];
-      return false;
-    }
+    if (f && !(f[1][0] === "`" && f[2].includes("`"))) { fence = f[1]; return false; }
     return true;
   });
 }
 
-class TodoParser {
-  // Support all unordered list bullet symbols as per spec (https://daringfireball.net/projects/markdown/syntax#list)
-  // Default completed status markers
-  doneStatusMarkers = ["x", "X", "-"];
-
-  // List of strings that include the Markdown content
-  #lines;
-
-  // Boolean that encodes whether nested items should be rolled over
-  #withChildren;
-
-  // Reuse one segmenter for the whole parse instead of creating one per task.
-  #segmenter;
-
-  // Parse content with segmentation to allow for Unicode grapheme clusters
-  #parseIntoChars(content) {
-    // Use Intl.Segmenter to properly split grapheme clusters if available,
-    // otherwise fall back to Array.from. The fallback should not trigger in
-    // Obsidian since it uses Electron which supports Intl.Segmenter.
-    if (this.#segmenter) {
-      return Array.from(this.#segmenter.segment(content), (s) => s.segment);
-    } else {
-      // Array.from() splits surrogate pairs correctly but not complex grapheme clusters
-      // (e.g., 👨‍👩‍👧‍👦 would be split incorrectly) and fail to match.
-      return Array.from(content);
-    }
-  }
-
-  constructor(lines, withChildren, doneStatusMarkers) {
-    this.#lines = lines;
-    this.#withChildren = withChildren;
-    this.#segmenter =
-      typeof Intl !== "undefined" && Intl.Segmenter
-        ? new Intl.Segmenter("en", { granularity: "grapheme" })
-        : null;
-    if (doneStatusMarkers) {
-      this.doneStatusMarkers = this.#parseIntoChars(
-        doneStatusMarkers
-      );
-    }
-  }
-
-  // Returns true if string s is a todo-item
-  #isTodo(s) {
-    // Extract the checkbox content
-    const match = s.match(/^\s*[*+-] \[(.*?)\]/);
-    if (!match) return false;
-
-    const checkboxContent = match[1];
-
-    if (checkboxContent === "" || /^\s+$/.test(checkboxContent)) {
-      return true;
-    }
-
-    // Parse content with segmentation to allow for Unicode grapheme clusters
-    const contentChars = this.#parseIntoChars(
-      checkboxContent
-    );
-
-    // Valid checkbox content must be exactly one grapheme cluster
-    if (contentChars.length !== 1) {
-      return false;
-    }
-
-    // Exclude grapheme modifiers that are not valid as standalone content
-    const graphemeModifiers = ['\u202E', '\u200B', '\u200C', '\u200D'];
-    const hasGraphemeModifier = contentChars.some((char) =>
-      graphemeModifiers.includes(char)
-    );
-    if (hasGraphemeModifier) {
-      return false;
-    }
-
-    // Check if the checkbox content contains any characters that are in doneStatusMarkers
-    const hasDoneMarker = contentChars.some((char) =>
-      this.doneStatusMarkers.includes(char)
-    );
-
-    // Return true (is a todo) if it does NOT contain any done markers
-    return !hasDoneMarker;
-  }
-
-  // Returns true if line after line-number `l` is a nested item
-  #hasChildren(l) {
-    if (l + 1 >= this.#lines.length) {
-      return false;
-    }
-    const indCurr = this.#getIndentation(l);
-    const indNext = this.#getIndentation(l + 1);
-    if (indNext > indCurr) {
-      return true;
-    }
-    return false;
-  }
-
-  // Returns a list of strings that are the nested items after line `parentLinum`
-  #getChildren(parentLinum) {
-    const children = [];
-    let nextLinum = parentLinum + 1;
-    while (this.#isChildOf(parentLinum, nextLinum)) {
-      children.push(this.#lines[nextLinum]);
-      nextLinum++;
-    }
-    return children;
-  }
-
-  // Returns true if line `linum` has more indentation than line `parentLinum`
-  #isChildOf(parentLinum, linum) {
-    if (parentLinum >= this.#lines.length || linum >= this.#lines.length) {
-      return false;
-    }
-    return this.#getIndentation(linum) > this.#getIndentation(parentLinum);
-  }
-
-  // Returns the number of whitespace-characters at beginning of string at line `l`
-  #getIndentation(l) {
-    return this.#lines[l].search(/\S/);
-  }
-
-  // Returns each unfinished todo with its exact source range and optional children.
-  getTodoBlocks() {
-    const blocks = [];
-    const markdownLines = getMarkdownLineMask(this.#lines);
-    for (let l = 0; l < this.#lines.length; l++) {
-      const line = this.#lines[l];
-      if (!markdownLines[l]) continue;
-      if (this.#isTodo(line)) {
-        let blockLines = [line];
-        let endLine = l;
-        if (this.#withChildren && this.#hasChildren(l)) {
-          const cs = this.#getChildren(l);
-          blockLines = [...blockLines, ...cs];
-          endLine += cs.length;
-          l += cs.length;
-        }
-        blocks.push({ startLine: endLine - blockLines.length + 1, endLine, lines: blockLines });
-      }
-    }
-    return blocks;
-  }
-
+function headingLevels(lines) {
+  return markdownMask(lines).map((ok, i) => (ok ? lines[i].match(/^\s*(#{1,6})\s+/)?.[1].length || 0 : 0));
 }
 
-const getTodoBlocks = ({
-  lines,
-  withChildren = false,
-  doneStatusMarkers = null,
-}) => {
-  const todoParser = new TodoParser(lines, withChildren, doneStatusMarkers);
-  return todoParser.getTodoBlocks();
-};
+const fieldRe = (name, flags = "iu") => new RegExp(`\\s*\\[${name}::\\s*([^\\]]*?)\\s*\\]`, flags);
+const getField = (text, name) => String(text).match(fieldRe(name))?.[1].trim() || null;
+function setField(text, name, value) {
+  const s = String(text).replace(fieldRe(name, "giu"), "");
+  if (!value) return s.trimEnd();
+  const [, head, id = ""] = s.match(/^(.*?)(\s+\^[\w-]+)?\s*$/u);
+  return `${head.trimEnd()}${head.trim() ? " " : ""}[${name}:: ${value}]${id}`;
+}
+const getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
+
+// Visible title: body without fields, comments, block id, Tasks emoji dates.
+function stripMeta(body) {
+  return String(body)
+    .replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ")
+    .replace(/(?:^|\s)\^[\w-]+\s*$/u, " ")
+    .replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const PRIORITY_RANK = { highest: 5, high: 4, medium: 3, low: 1, lowest: 0 };
+const rank = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
+
+const TASK_RE = /^([ \t]*)([*+-]) \[([^\]]*)\](?: (.*))?$/u;
+function parseLine(line, index, markers) {
+  const m = String(line).match(TASK_RE);
+  if (!m || Array.from(m[3]).length > 2) return null;
+  const [, indent, bullet, rawMark, body = ""] = m;
+  const mark = rawMark.trim() ? rawMark : " ";
+  const title = stripMeta(body);
+  return {
+    raw: line, line: index, end: index, indent, bullet, mark, body, title,
+    key: title.toLowerCase(),
+    status: mark === "-" ? "cancelled" : mark !== " " && markers.includes(mark) ? "done" : "todo",
+    scheduled: getField(body, "scheduled"), priority: getField(body, "priority"),
+    repeat: getField(body, "repeat"), completion: getField(body, "completion"),
+    effect: getEffect(body), children: [],
+  };
+}
+
+// Tasks with their block (end = last indented line beneath); nested tasks go into .children.
+function parseTasks(content, markers) {
+  const { lines } = splitLines(content);
+  const mask = markdownMask(lines);
+  const tasks = [];
+  let parent = null;
+  lines.forEach((line, i) => {
+    if (!mask[i]) return;
+    const width = line.search(/\S/);
+    const t = parseLine(line, i, markers);
+    if (parent && width > parent.indent.length) {
+      parent.end = i;
+      if (t) parent.children.push(t);
+      return;
+    }
+    parent = t;
+    if (t) tasks.push(t);
+  });
+  return tasks;
+}
+const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
+const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
+
 
 class RolloverPlusPlugin extends obsidian.Plugin {
   async loadSettings() {
@@ -582,11 +499,14 @@ class RolloverPlusPlugin extends obsidian.Plugin {
 
   getTodoBlocksFromContent(content, withChildren = this.settings.rolloverChildren) {
     const { lines } = this.splitNoteContent(content);
-    return getTodoBlocks({
-      lines,
-      withChildren,
-      doneStatusMarkers: this.settings.doneStatusMarkers,
-    });
+    const tasks = parseTasks(content, this.settings.doneStatusMarkers);
+    // Without children every open task is its own block, so a nested one can be selected alone.
+    return (withChildren ? tasks : flatTasks(tasks))
+      .filter((task) => task.status === "todo")
+      .map((task) => {
+        const endLine = withChildren ? task.end : task.line;
+        return { startLine: task.line, endLine, lines: lines.slice(task.line, endLine + 1) };
+      });
   }
 
   getRolloverTodoBlocksFromContent(
@@ -642,7 +562,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     const headings = [];
     const seen = new Set();
     const { lines } = this.splitNoteContent(content);
-    const markdownLines = getMarkdownLineMask(lines);
+    const markdownLines = markdownMask(lines);
     lines.forEach((line, index) => {
       if (!markdownLines[index]) return;
       const match = line.match(/^\s*(#{1,6}\s+\S.*?\s*)$/);
@@ -660,9 +580,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
   }
 
   getHeadingLevels(lines) {
-    return getMarkdownLineMask(lines).map((isMarkdown, index) =>
-      isMarkdown ? this.getHeadingLevel(lines[index]) : 0
-    );
+    return headingLevels(lines);
   }
 
   findSelectedHeadingIndex(lines, selectedHeading, levels = this.getHeadingLevels(lines)) {
@@ -1587,5 +1505,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     });
   }
 }
+
+RolloverPlusPlugin.helpers = { parseTasks, parseLine };
 
 module.exports = RolloverPlusPlugin;
