@@ -1,10 +1,12 @@
-/* Rollover Plus — Queue/Wins block. Obsidian variables only. */
+/* Rollover Plus Next — Queue/Wins block and self-study graph. Obsidian variables only. */
 .rp-dash { display: grid; grid-template-columns: 1fr 1fr; gap: var(--size-4-4); }
+.rp-dash.rp-single { grid-template-columns: 1fr; }
 @media (max-width: 600px) { .rp-dash { grid-template-columns: 1fr; } }
 .rp-head { display: flex; justify-content: space-between; padding-bottom: var(--size-4-1); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
 .rp-list { display: flex; flex-direction: column; gap: var(--size-4-1); }
 .rp-row, .rp-win, .rp-sub { display: flex; align-items: center; gap: var(--size-4-2); }
 .rp-text { flex: 1; min-width: 0; }
+.rp-text[contenteditable="true"] { outline: none; background: var(--background-modifier-hover); border-radius: var(--radius-s); }
 .rp-high { font-weight: var(--font-semibold); }
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
 .rp-check { color: var(--color-green); }
@@ -16,3 +18,56 @@
 .rp-item { touch-action: pan-y; }
 .rp-more { background: none; box-shadow: none; padding: 0; height: auto; font-size: var(--font-ui-smaller); color: var(--text-faint); }
 .rp-empty { color: var(--text-faint); }
+
+.rp-graph {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+}
+.rp-toolbar { display: flex; flex-wrap: wrap; gap: var(--size-4-1); align-items: center; }
+.rp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-2-2);
+  font-size: var(--font-ui-small);
+  opacity: 0.5;
+}
+.rp-chip.is-active { opacity: 1; }
+.rp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.rp-dot-task { background: var(--interactive-accent); }
+.rp-dot-category { background: var(--color-orange); }
+.rp-dot-win { background: var(--color-green); }
+.rp-dot-day { background: var(--color-blue); }
+.rp-dot-note { background: var(--color-pink); }
+.rp-graph-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 260px;
+  gap: var(--size-4-2);
+  min-height: 0;
+}
+@media (max-width: 800px) { .rp-graph-body { grid-template-columns: 1fr; } }
+.rp-canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  touch-action: none;
+}
+.rp-graph-side { display: flex; flex-direction: column; gap: var(--size-4-2); min-width: 0; }
+.rp-side-box {
+  padding: var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+.rp-side-box h4 { margin: 0 0 var(--size-2-2); }
+.rp-ins, .rp-muted { color: var(--text-muted); }
+
+/* Live Preview: no "edit this block" button on the Queue/Wins block */
+.cm-embed-block.cm-lang-rollover-plus .edit-block-button { display: none; }

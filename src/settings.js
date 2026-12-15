@@ -1,5 +1,7 @@
 import { PluginSettingTab, Setting, TFile, normalizePath } from "obsidian";
 import { splitLines, headingLevels } from "./markdown";
+import { DATE_LANGUAGES } from "./date-words";
+import { PROVIDERS, WIN_TONES } from "./llm";
 
 export class RolloverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
@@ -23,13 +25,18 @@ export class RolloverSettingTab extends PluginSettingTab {
     const s = this.plugin.settings;
     const el = this.containerEl;
     el.empty();
-    const save = async (key, value) => { s[key] = value; await this.plugin.save(); this.plugin.refresh(); };
+    const save = async (key, value) => {
+      s[key] = value;
+      await this.plugin.save();
+      this.plugin.syncRibbon();
+      this.plugin.refresh();
+    };
     const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc)
       .addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
     const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new Setting(el).setName(name).setDesc(desc)
       .addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
-    const dropdown = (key, name, desc, options) => new Setting(el).setName(name).setDesc(desc)
-      .addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange((v) => save(key, v)));
+    const dropdown = (key, name, desc, options, then) => new Setting(el).setName(name).setDesc(desc)
+      .addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => { await save(key, v); await then?.(v); }));
     const headingOptions = (selected, empty) => {
       const options = { none: empty, ...Object.fromEntries(headings.map((h) => [h, h])) };
       if (selected && !(selected in options)) options[selected] = `${selected} (saved setting)`;
@@ -54,18 +61,28 @@ export class RolloverSettingTab extends PluginSettingTab {
     toggle("removeEmptyTodos", "Remove empty tasks in rollover", "Skip empty task boxes (and clean them from the source when moving).");
     toggle("rolloverChildren", "Roll over task children", "Move indented lines beneath a task together with it.");
     text("doneStatusMarkers", "Done status markers", "Checkbox characters that mean done. [-] always means dropped.", (v) => v || "xX-");
+    toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
 
     new Setting(el).setHeading().setName("Typing");
     toggle("typeToSchedule", "Dates and priority in typed tasks",
-      "After Enter: @tomorrow, @friday, @2026-12-20, @daily, ! / !! / !!!, and words like завтра, jutro, מחר, next friday, in 3 days, every monday.");
+      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! / !!! become task fields.");
+    toggle("implicitDates", "Date words without @",
+      "Also read tomorrow, next friday, in 3 days, every monday, завтра, jutro, mañana, morgen, demain, מחר.");
+    text("dateLanguages", "Languages for date words",
+      "Comma list of language codes; add any, such as it or cs. English is always on. Fewer languages means fewer false matches.",
+      (v) => v.trim() || DATE_LANGUAGES, DATE_LANGUAGES);
+    toggle("futureCommands", "Typed commands for held tasks",
+      "A new checkbox `cancel dentist` or `move dentist to friday` changes the matching held task instead of adding one.");
+    toggle("smartPriority", "Guess high priority from words", "Typed tasks that mention rent, tax, passport, urgent and similar get high priority unless you set one.");
     toggle("moveToQueue", "Move new checkboxes to the queue",
       "A checkbox typed in note text moves under the Tasks heading of today's note. Indented subtasks stay.");
     text("captureFolders", "Capture from folders", "Blank = daily notes folder; / = whole vault; or a comma list, e.g. Journal, Inbox.", undefined, "Daily notes folder");
     toggle("splitSubtasks", "Commas make subtasks",
       "call Anna, ask about rent → task + subtask. Buy: eggs, milk, bread → Buy + 3 subtasks. 1,200 never splits.");
-    toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below.");
+    toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below. Skipped when the Tasks plugin has already added it.");
+    toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
 
     new Setting(el).setHeading().setName("Queue block");
     text("taskFile", "Task file",
@@ -74,8 +91,65 @@ export class RolloverSettingTab extends PluginSettingTab {
     text("queueLimit", "Visible tasks", "Add a rollover-plus code block to your daily template; optional `limit: 4` inside.",
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4)));
 
+    toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
+    toggle("winsPanel", "Wins panel", "Show today's finished tasks beside the queue.");
+    toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
+    toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
+    toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
+    toggle("dropTasks", "Drop button", "Mark a task [-] so it stops rolling over.");
+    toggle("completeParent", "Finish the parent with its last subtask", "Ticking the last open subtask in the queue also finishes the task above it.");
+    toggle("winPhrases", "Win phrases", "Show a win's %%fx: outcome%% (or the LLM's phrase) instead of the task text.");
+    toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
+    dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
+    if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
+
     new Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
-    text("exportFolder", "Export folder", "Where the export command writes its JSON.", (v) => v.trim() || "RolloverPlus");
+    text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
+    toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
+    this.clearLogButton(el);
+
+    new Setting(el).setHeading().setName("LLM");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, and phrases for wins. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    dropdown("llmProvider", "Provider", "Choosing one fills in its address and model.",
+      Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
+        const p = PROVIDERS[id];
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        await this.plugin.save();
+        await this.display();
+      });
+    const provider = PROVIDERS[s.llmProvider];
+    if (!provider?.endpoint) return;
+    if (provider.cli) {
+      dropdown("llmBridgeMode", "Connection", "The command line runner works on desktop only.",
+        { http: "Local HTTP bridge", cli: "Command line" }, () => this.display());
+    }
+    if (provider.cli && s.llmBridgeMode === "cli") {
+      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program.", undefined, provider.cli);
+      return;
+    }
+    text("llmEndpoint", "Address", "", undefined, provider.endpoint);
+    text("llmModel", "Model", "", undefined, provider.model);
+    new Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.")
+      .addText((t) => {
+        t.inputEl.type = "password";
+        t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
+      });
+  }
+
+  // First click arms the button for three seconds, the second clears.
+  clearLogButton(el) {
+    let armed = null;
+    new Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.")
+      .addButton((b) => b.setButtonText("Clear").onClick(async () => {
+        const reset = () => { armed = null; b.setButtonText("Clear"); };
+        if (!armed) {
+          armed = setTimeout(reset, 3000);
+          return b.setButtonText("Click again to clear");
+        }
+        clearTimeout(armed);
+        reset();
+        await this.plugin.clearLog();
+      }));
   }
 }

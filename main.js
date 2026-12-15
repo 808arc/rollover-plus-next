@@ -23,10 +23,232 @@ __export(plugin_exports, {
   default: () => plugin_default
 });
 module.exports = __toCommonJS(plugin_exports);
-var import_obsidian9 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/defaults.js
 var import_obsidian = require("obsidian");
+
+// src/date-words.js
+var UNITS = ["day", "week", "month", "year"];
+var END = "(?=\\s|$|[.,;:!?])";
+var START = "(?:^|\\s)";
+var EXTRA = {
+  en: {
+    on: "on",
+    next: "next",
+    every: "every|each",
+    and: "and|&",
+    phrases: {
+      "every day": "daily",
+      "every week": "weekly",
+      "every month": "monthly",
+      "every year": "yearly|annually",
+      "every 2 weeks": "biweekly|fortnightly|every other week|every second week",
+      "every weekday": "every weekday|every workday|on weekdays|weekdays",
+      "every saturday": "every weekend",
+      "every 2 days": "every other day|every second day",
+      "every 2 months": "every other month|every second month",
+      "every 2 years": "every other year",
+      "every 3 months": "quarterly|every quarter"
+    },
+    days: ["sun", "mon", "tue|tues", "wed", "thu|thur|thurs", "fri", "sat"],
+    habit: ["on sundays", "on mondays", "on tuesdays", "on wednesdays", "on thursdays", "on fridays", "on saturdays"],
+    months: ["jan", "feb", "mar", "apr", "", "jun", "jul", "aug", "sep|sept", "oct", "nov", "dec"],
+    offsets: { "1 day": "tmrw", "2 day": "day after tomorrow|overmorrow", "1 week": "next-week|in a week", "1 month": "next-month|in a month", "1 year": "next-year|in a year" },
+    monthDay: "every\\s+(?:month\\s+on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)(?:\\s+of\\s+(?:the|every|each)\\s+month)?|every\\s+month\\s+on\\s+(?:the\\s+)?(\\d{1,2})"
+  },
+  ru: {
+    on: "в|во",
+    every: "каждый|каждую|каждое|каждые|каждых",
+    and: "и",
+    phrases: {
+      "every day": "ежедневно",
+      "every week": "еженедельно|каждую неделю",
+      "every month": "ежемесячно",
+      "every year": "ежегодно",
+      "every weekday": "по будням|каждый будний день",
+      "every saturday": "каждые выходные|по выходным",
+      "every 3 months": "ежеквартально|каждый квартал"
+    },
+    days: ["", "", "", "среду", "", "пятницу", "субботу"],
+    habit: ["по воскресеньям", "по понедельникам", "по вторникам", "по средам", "по четвергам", "по пятницам", "по субботам"],
+    offsets: { "1 week": "через неделю", "1 month": "через месяц", "1 year": "через год" },
+    monthDay: "кажд(?:ое|ого)\\s+(\\d{1,2})(?:-?(?:е|го))?\\s+числ[оа]"
+  },
+  uk: {
+    on: "в|у|на",
+    every: "кожен|кожного|кожну|кожної|кожний|кожне|кожні|кожних|що",
+    and: "і|й|та",
+    phrases: {
+      "every day": "щодня|кожного дня",
+      "every week": "щотижня|кожного тижня",
+      "every month": "щомісяця|кожного місяця",
+      "every year": "щороку|кожного року",
+      "every weekday": "по буднях|кожного буднього дня|у будні",
+      "every saturday": "кожні вихідні|по вихідних",
+      "every 3 months": "щокварталу"
+    },
+    days: ["неділю|неділі", "понеділка", "вівторка", "середу|середи", "четверга", "п'ятницю|п'ятниці", "суботу|суботи"],
+    habit: ["щонеділі", "щопонеділка", "щовівторка", "щосереди", "щочетверга", "щоп'ятниці", "щосуботи"],
+    offsets: { "1 week": "через тиждень|за тиждень", "1 month": "через місяць|за місяць", "1 year": "через рік|за рік" },
+    ahead: "за",
+    monthDay: "кожн(?:е|ого)\\s+(\\d{1,2})(?:-?(?:е|го))?\\s+числ[оа]"
+  },
+  pl: {
+    on: "w|we",
+    every: "każdy|każdą|każde|w każdy|w każdą|w każde|co",
+    and: "i|oraz",
+    phrases: {
+      "every day": "codziennie|każdego dnia",
+      "every week": "tygodniowo|każdego tygodnia",
+      "every month": "miesięcznie|każdego miesiąca",
+      "every year": "rocznie|każdego roku|corocznie",
+      "every weekday": "w dni robocze|w każdy dzień roboczy",
+      "every saturday": "w każdy weekend|co weekend",
+      "every 3 months": "kwartalnie|co kwartał"
+    },
+    days: ["niedzielę|niedzieli", "poniedziałku", "wtorku", "środę|środy", "czwartku", "piątku", "sobotę|soboty"],
+    habit: ["w niedziele", "w poniedziałki", "we wtorki", "w środy", "w czwartki", "w piątki", "w soboty"],
+    offsets: { "0 day": "dziś", "1 week": "za tydzień", "1 month": "za miesiąc", "1 year": "za rok" },
+    monthDay: "każdego\\s+(\\d{1,2})(?:-?go)?(?:\\s+dnia\\s+miesiąca)?"
+  },
+  he: {
+    on: "ביום",
+    every: "כל|כל יום",
+    phrases: { "every day": "יומי", "every week": "שבועי", "every month": "חודשי", "every year": "שנתי", "every 2 days": "כל יומיים", "every 2 weeks": "כל שבועיים", "every 2 months": "כל חודשיים", "every weekday": "כל יום חול" },
+    offsets: { "1 week": "בשבוע הבא|בעוד שבוע", "2 week": "בעוד שבועיים", "1 month": "בחודש הבא|בעוד חודש", "2 month": "בעוד חודשיים", "1 year": "בשנה הבאה|בעוד שנה" },
+    monthDay: "כל\\s+(\\d{1,2})\\s+(?:לחודש|בחודש)"
+  },
+  es: {
+    on: "el",
+    every: "cada",
+    and: "y",
+    phrases: {
+      "every day": "diario|diariamente|todos los días",
+      "every week": "semanal|todas las semanas",
+      "every month": "mensual|todos los meses",
+      "every year": "anual|todos los años",
+      "every weekday": "cada día laborable|de lunes a viernes",
+      "every saturday": "cada fin de semana"
+    },
+    days: ["", "", "", "miercoles", "", "", "sabado"],
+    habit: ["los domingos", "los lunes", "los martes", "los miércoles", "los jueves", "los viernes", "los sábados"],
+    offsets: { "1 day": "manana", "1 week": "próxima semana|en una semana", "1 month": "en un mes", "1 year": "en un año" },
+    ahead: "en",
+    monthDay: "(?:cada\\s+día|el\\s+día)\\s+(\\d{1,2})\\s+de\\s+cada\\s+mes|cada\\s+día\\s+(\\d{1,2})"
+  },
+  de: {
+    on: "am",
+    every: "jeden|jede|jedes|alle",
+    and: "und",
+    phrases: { "every day": "täglich", "every week": "wöchentlich", "every month": "monatlich", "every year": "jährlich", "every weekday": "werktags|jeden werktag", "every saturday": "jedes wochenende", "every 3 months": "vierteljährlich|jedes quartal" },
+    habit: ["sonntags", "montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags"],
+    offsets: { "1 week": "in einer woche", "1 month": "in einem monat", "1 year": "in einem jahr" },
+    monthDay: "jeden\\s+(\\d{1,2})\\.(?:\\s+(?:des|im)\\s+monats?)?"
+  },
+  fr: {
+    on: "le",
+    every: "chaque|tous les|toutes les",
+    and: "et",
+    phrases: {
+      "every day": "quotidiennement|tous les jours",
+      "every week": "hebdomadairement|toutes les semaines",
+      "every month": "mensuellement|tous les mois",
+      "every year": "annuellement|chaque année|tous les ans",
+      "every weekday": "chaque jour ouvré|du lundi au vendredi",
+      "every saturday": "chaque week-end|tous les week-ends"
+    },
+    habit: ["tous les dimanches", "tous les lundis", "tous les mardis", "tous les mercredis", "tous les jeudis", "tous les vendredis", "tous les samedis"],
+    offsets: { "1 week": "dans une semaine", "1 month": "dans un mois", "1 year": "dans un an" },
+    monthDay: "(?:tous\\s+les|le)\\s+(\\d{1,2})\\s+(?:du|de\\s+chaque)\\s+mois"
+  },
+  it: { on: "di|il", every: "ogni", and: "e" },
+  pt: { on: "na|no|em", every: "cada|todo|toda|todos os|todas as", and: "e", days: ["", "segunda", "terça", "quarta", "quinta", "sexta", ""] },
+  nl: { on: "op", every: "elke|elk|iedere|ieder", and: "en" },
+  cs: { on: "v|ve", every: "každý|každou|každé|každých", and: "a", days: ["neděli", "", "", "středu", "", "", "sobotu"] },
+  sv: { on: "på", every: "varje|var", and: "och", phrases: { "every day": "varje dag|dagligen" } },
+  tr: { every: "her", and: "ve" }
+};
+var DATE_LANGUAGES = "en, ru, uk, pl, he, es, de, fr";
+var normWord = (s) => String(s).toLowerCase().replace(/[ʼ’]/g, "'").replace(/\s+/g, " ").trim();
+var split = (words) => words ? words.split("|") : [];
+var alt = (words) => [...new Set(words)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
+var find = (pattern) => new RegExp(`${START}${pattern}${END}`, "iu");
+var spaced = (words) => words.length ? `(?:${alt(words)})\\s+` : "";
+var cache = /* @__PURE__ */ new Map();
+function dateWords(languages = DATE_LANGUAGES) {
+  if (!cache.has(languages)) cache.set(languages, build(languages));
+  return cache.get(languages);
+}
+function build(languages) {
+  const words = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
+  const all = { on: [], next: [], every: [], and: [] };
+  const habits = [];
+  const add = (map, list, value) => list.forEach((w) => {
+    if (w && !map.has(normWord(w))) map.set(normWord(w), value);
+  });
+  for (const lang of /* @__PURE__ */ new Set(["en", ...languages.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)])) {
+    let relative, count, weekday, month;
+    try {
+      relative = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+      count = new Intl.RelativeTimeFormat(lang, { numeric: "always" });
+      weekday = new Intl.DateTimeFormat(lang, { weekday: "long", timeZone: "UTC" });
+      month = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", timeZone: "UTC" });
+    } catch {
+      continue;
+    }
+    const extra = EXTRA[lang] || {};
+    for (const key of Object.keys(all)) all[key].push(...split(extra[key]));
+    for (let d = 0; d < 7; d++) {
+      add(words.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
+    }
+    for (let m = 0; m < 12; m++) {
+      add(words.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
+    }
+    for (const [n, unit] of [[0, "day"], [1, "day"], [2, "day"], [1, "week"], [1, "month"], [1, "year"]]) {
+      const word = relative.format(n, unit);
+      if (!/\d/.test(word)) add(words.offsets, [word], { n, unit });
+    }
+    for (const [key, list] of Object.entries(extra.offsets || {})) add(words.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
+    for (const [rule, list] of Object.entries(extra.phrases || {})) add(words.repeats, split(list), rule);
+    (extra.habit || []).forEach((word, d) => {
+      habits.push(normWord(word));
+      add(words.repeats, [word], `every ${DAY_NAMES[d]}`);
+    });
+    const every = split(extra.every);
+    for (const unit of UNITS) {
+      const forms = [1, 2, 3, 5, 21].map((n) => normWord(new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "long" }).format(n)).match(/^(\d+) ([^\d()]+)$/u));
+      if (forms[0]) add(words.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
+      if (every.length) words.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
+      const around = [1, 2, 3, 5, 21].map((n) => normWord(count.format(n, unit)).match(/^([^\d()]*?) ?\d+ ([^\d()]+)$/u)).filter(Boolean);
+      if (around.length) {
+        words.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
+      }
+    }
+    if (extra.monthDay) words.monthDay.push(find(`(?:${extra.monthDay})`));
+  }
+  const days = `(?:${alt(words.weekdays.keys())})`;
+  const months = `(${alt(words.months.keys())})`;
+  const join = `\\s+(?:${alt(all.and)})\\s+`;
+  return {
+    ...words,
+    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words.weekdays.keys())})(?=$|[\\s,])`, "giu"),
+    offsetRe: find(`(${alt(words.offsets.keys())})`),
+    // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
+    repeatRe: find(`(${alt([...words.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
+    onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
+    nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
+    // "every monday", "every monday and friday", "every monday, wednesday and friday"
+    everyRe: find(`(?:${alt(all.every)})\\s+(${days}(?:(?:\\s*,\\s*${days})*${join}${days})?)`),
+    // "15 march", "on the 15th of march 2027", "15 de marzo", "15. März"
+    dayMonthRe: find(`(?:(?:${alt(all.on)})\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th|\\.|-?го)?\\s+(?:of\\s+|de\\s+|ב)?${months}(?:\\s+(?:de\\s+)?(\\d{4}))?`),
+    // "march 15" only before the end, punctuation or a year: "may 5 people come" is not a date
+    monthDayRe: new RegExp(`${START}(?:on\\s+)?${months}\\s+(\\d{1,2})(?:(?:st|nd|rd|th)(?=\\s|$|[.,;:!?])|(?=\\s*$|[.,;:!?]|,?\\s+\\d{4}(?!\\d)))(?:,?\\s+(\\d{4})(?!\\d))?`, "iu")
+  };
+}
+var DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+// src/defaults.js
 var ISO = "YYYY-MM-DD";
 var isoOf = (m = (0, import_obsidian.moment)()) => m.format(ISO);
 var LOG_CAP = 5e3;
@@ -54,67 +276,75 @@ var DEFAULTS = {
   queueLimit: 4,
   taskFile: "RolloverPlus/Tasks.md",
   // blank = tasks live under today's Tasks heading
-  exportFolder: "RolloverPlus"
+  exportFolder: "RolloverPlus",
+  undoToast: true,
+  implicitDates: true,
+  dateLanguages: DATE_LANGUAGES,
+  futureCommands: true,
+  completionStamp: true,
+  smartPriority: false,
+  dashboard: true,
+  winsPanel: true,
+  queueRotation: true,
+  swipeGestures: true,
+  inlineEditing: true,
+  dropTasks: true,
+  completeParent: true,
+  winPhrases: true,
+  tonePhrases: false,
+  graphView: true,
+  llm: false,
+  // off = no network requests at all
+  llmProvider: "offline",
+  llmBridgeMode: "http",
+  llmCliCommand: "",
+  llmEndpoint: "",
+  llmApiKey: "",
+  llmModel: "",
+  winTone: "clinical",
+  customWinPrompt: "2-4 word concrete positive outcome in the same language as the task"
 };
 
 // src/dates.js
 var import_obsidian2 = require("obsidian");
-var dict = (pairs) => Object.fromEntries(pairs.flatMap(([v, words]) => words.map((w) => [w, v])));
-var alt = (words) => [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
-var END = "(?=\\s|$|[.,;:!?])";
-var norm = (s) => s.toLowerCase().replace(/\s+/g, " ");
-var WEEKDAYS = dict([
-  [0, ["sunday", "sun", "воскресенье", "неділя", "неділю", "неділі", "niedziela", "niedzielę", "ראשון"]],
-  [1, ["monday", "mon", "понедельник", "понеділок", "понеділка", "poniedziałek", "שני"]],
-  [2, ["tuesday", "tue", "вторник", "вівторок", "вівторка", "wtorek", "שלישי"]],
-  [3, ["wednesday", "wed", "среда", "среду", "середа", "середу", "середи", "środa", "środę", "רביעי"]],
-  [4, ["thursday", "thu", "четверг", "четвер", "четверга", "czwartek", "חמישי"]],
-  [5, ["friday", "fri", "пятница", "пятницу", "п'ятниця", "п'ятницю", "п'ятниці", "piątek", "שישי"]],
-  [6, ["saturday", "sat", "суббота", "субботу", "субота", "суботу", "суботи", "sobota", "sobotę", "שבת"]]
-]);
-var OFFSETS = dict([
-  [0, ["today", "сегодня", "сьогодні", "dziś", "dzisiaj", "היום"]],
-  [1, ["tomorrow", "tmrw", "завтра", "jutro", "מחר"]],
-  [2, ["day after tomorrow", "послезавтра", "післязавтра", "pojutrze", "מחרתיים"]],
-  [7, ["next week", "next-week", "на следующей неделе", "наступного тижня", "w przyszłym tygodniu", "בשבוע הבא"]]
-]);
-var AT_REPEAT = dict([
-  ["day", ["daily", "ежедневно", "щодня", "codziennie"]],
-  ["week", ["weekly", "еженедельно", "щотижня"]],
-  ["month", ["monthly", "ежемесячно", "щомісяця"]],
-  ["year", ["yearly", "ежегодно", "щороку"]]
-]);
-var REPEAT_PHRASES = dict([
-  ["day", ["every day", "каждый день", "кожного дня", "każdego dnia", "כל יום"]],
-  ["week", ["every week", "каждую неделю", "кожного тижня", "co tydzień"]],
-  ["month", ["every month", "каждый месяц", "кожного місяця", "co miesiąc"]],
-  ["year", ["every year", "каждый год", "кожного року", "co rok"]]
-]);
-var DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-var WD = alt(Object.keys(WEEKDAYS));
-var RE = {
-  repeatWeekday: new RegExp(`(?:^|\\s)(?:every|каждый|каждую|каждое|кожного|кожну|кожен|w każdy|w każdą|każdy|każdą|כל)\\s+(?:יום\\s+)?(${WD})${END}`, "iu"),
-  repeatPhrase: new RegExp(`(?:^|\\s)(${alt(Object.keys(REPEAT_PHRASES))})${END}`, "iu"),
-  repeatN: new RegExp(`(?:^|\\s)every\\s+(\\d+)\\s+(days?|weeks?|months?|years?)${END}`, "iu"),
-  offset: new RegExp(`(?:^|\\s)(${alt(Object.keys(OFFSETS))})${END}`, "iu"),
-  inDays: new RegExp(`(?:^|\\s)(?:in|через|za|בעוד)\\s+(\\d+)\\s+(?:days?|дн(?:ей|я|ь|і|ів)|dni|ימים)${END}`, "iu"),
-  weekday: new RegExp(`(?:^|\\s)(next|on|в|во|на|у|w|we|ביום)\\s+(${WD})${END}`, "iu")
-};
-var addDays = (iso, n) => isoOf((0, import_obsidian2.moment)(iso, ISO).add(n, "day"));
+var addTo = (iso, n, unit = "day") => isoOf((0, import_obsidian2.moment)(iso, ISO).add(n, unit));
 function nextWeekday(iso, dow, far = false) {
   const m = (0, import_obsidian2.moment)(iso, ISO);
   let d = (dow - m.day() + 7) % 7 || 7;
   if (far && d < 4) d += 7;
   return isoOf(m.add(d, "day"));
 }
-function nextOccurrence(baseIso, repeat) {
-  const r = norm(String(repeat)).trim();
-  const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);
-  if (n) return isoOf((0, import_obsidian2.moment)(baseIso, ISO).add(Number(n[1] || 1), n[2]));
-  const wd = r.match(/^every (\S+)$/u);
-  return wd && WEEKDAYS[wd[1]] !== void 0 ? nextWeekday(baseIso, WEEKDAYS[wd[1]]) : null;
+function calendarDate(today, day, month, year) {
+  const from = year ? Number(year) : Number(today.slice(0, 4));
+  for (let y = from; y <= (year ? from : from + 4); y++) {
+    const m = (0, import_obsidian2.moment)([y, month, Number(day)]);
+    if (m.isValid() && (year || isoOf(m) >= today)) return isoOf(m);
+  }
+  return null;
 }
-function parseTokens(raw, today) {
+function nextOccurrence(baseIso, repeat) {
+  const r = normWord(repeat).replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`);
+  const old = r.match(/^weekly:([0-6])$/u);
+  if (old) return nextWeekday(baseIso, Number(old[1]));
+  const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);
+  if (n) return Number(n[1] ?? 1) > 0 ? addTo(baseIso, Number(n[1] ?? 1), n[2]) : null;
+  const on = r.match(/^every month on (?:the )?(\d{1,2})(?:st|nd|rd|th)?$/u);
+  if (on) {
+    if (on[1] < 1 || on[1] > 31) return null;
+    for (let k = 0; ; k++) {
+      const m = (0, import_obsidian2.moment)(baseIso, ISO).startOf("month").add(k, "month");
+      const date = isoOf(m.date(Math.min(Number(on[1]), m.daysInMonth())));
+      if (date > baseIso) return date;
+    }
+  }
+  if (!r.startsWith("every ")) return null;
+  const { weekdays } = dateWords();
+  const days = r === "every weekday" ? [1, 2, 3, 4, 5] : r.slice(6).split(/\s*,\s*|\s+and\s+/u).map((w) => weekdays.get(w));
+  return days.includes(void 0) ? null : days.map((d) => nextWeekday(baseIso, d)).sort()[0];
+}
+var ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+function parseTokens(raw, today, { implicit = true, languages } = {}) {
+  const words = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
   let priority = null, scheduled = null, repeat = null;
   const take = (re, fn) => {
@@ -125,23 +355,51 @@ function parseTokens(raw, today) {
   };
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
+  const offset = (word) => {
+    const o = words.offsets.get(normWord(word));
+    return o && addTo(today, o.n, o.unit);
+  };
+  const day = (word) => words.weekdays.get(normWord(word));
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
-    const date = OFFSETS[w] !== void 0 ? addDays(today, OFFSETS[w]) : WEEKDAYS[w] !== void 0 ? nextWeekday(today, WEEKDAYS[w]) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : null;
+    const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
+    const date = offset(w) || (words.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) {
       scheduled ||= date;
       return " ";
     }
-    if (AT_REPEAT[w]) {
-      repeat ||= `every ${AT_REPEAT[w]}`;
+    if (words.repeats.has(w)) {
+      repeat ||= words.repeats.get(w);
       return " ";
     }
     return whole;
   });
-  repeat ||= take(RE.repeatWeekday, (m) => `every ${DAY_NAMES[WEEKDAYS[norm(m[1])]]}`) || take(RE.repeatPhrase, (m) => `every ${REPEAT_PHRASES[norm(m[1])]}`) || take(RE.repeatN, (m) => `every ${m[1]} ${m[2].toLowerCase()}`);
-  scheduled ||= take(RE.offset, (m) => addDays(today, OFFSETS[norm(m[1])])) || take(RE.inDays, (m) => addDays(today, Number(m[1]))) || take(RE.weekday, (m) => nextWeekday(today, WEEKDAYS[norm(m[2])], norm(m[1]) === "next"));
+  if (implicit) {
+    for (const re of words.monthDay) {
+      repeat ||= take(re, (m) => {
+        const n = Number(m[1] || m[2]);
+        return n >= 1 && n <= 31 && `every month on the ${ordinal(n)}`;
+      });
+    }
+    for (const { unit, re } of words.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
+    repeat ||= take(words.everyRe, (m) => {
+      const days = [...new Set([...m[1].matchAll(words.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
+      return `every ${days.join(", ").replace(/, ([^,]*)$/, " and $1")}`;
+    }) || take(words.repeatRe, (m) => words.repeats.get(normWord(m[1])));
+    scheduled ||= take(words.offsetRe, (m) => offset(m[1]));
+    for (const { unit, re } of words.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
+    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words.dayMonthRe, (m) => calendarDate(today, m[1], words.months.get(normWord(m[2])), m[3])) || take(words.monthDayRe, (m) => calendarDate(today, m[2], words.months.get(normWord(m[1])), m[3])) || take(words.onRe, (m) => nextWeekday(today, day(m[1])));
+  }
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
+}
+function whenToIso(text, today, languages) {
+  const when = normWord(text).replace(/[.,;:!?]+$/u, "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  const { weekdays } = dateWords(languages);
+  if (weekdays.has(when)) return nextWeekday(today, weekdays.get(when));
+  const p = parseTokens(when, today, { languages });
+  return p.title === when ? p.scheduled : null;
 }
 
 // src/markdown.js
@@ -222,7 +480,7 @@ function parseTasks(content, markers) {
     const t = parseLine(line, i, markers);
     if (parent && width > parent.indent.length) {
       parent.end = i;
-      if (t) parent.children.push(t);
+      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key }));
       return;
     }
     parent = t;
@@ -232,18 +490,19 @@ function parseTasks(content, markers) {
 }
 var flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 var formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
-function rebuildBody(oldBody, title, { scheduled, priority, repeat } = {}) {
+function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
-  const effect = getEffect(oldBody);
+  const hidden = oldBody.match(/%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu) || [];
   let body = effect ? `${title} %%fx: ${effect}%%` : title;
   body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
   body = setField(body, "priority", priority || getField(oldBody, "priority"));
   body = setField(body, "repeat", repeat || getField(oldBody, "repeat"));
-  return [body, ...extras, id].filter(Boolean).join(" ");
+  return [body, ...extras, ...hidden, id].filter(Boolean).join(" ");
 }
-function completedLines(t, today, recur) {
-  const done = formatLine(t, "x", t.completion ? t.body : setField(t.body, "completion", today));
+function completedLines(t, today, recur, stamp = true) {
+  const dated = !t.completion && (stamp || recur && t.repeat);
+  const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
   const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
@@ -328,10 +587,10 @@ var withRollover = (Base) => class extends Base {
   // Heading index by exact/normalized name; with `taskFallback`, the first heading containing "task(s)".
   findHeading(lines, wanted, taskFallback) {
     const levels = headingLevels(lines);
-    const clean = (h) => h.trim().replace(/^#+\s+/, "").replace(/[\uFE0E\uFE0F]/g, "").replace(/[:\s]+$/, "").toLowerCase();
+    const clean2 = (h) => h.trim().replace(/^#+\s+/, "").replace(/[\uFE0E\uFE0F]/g, "").replace(/[:\s]+$/, "").toLowerCase();
     const w = (wanted || "").trim();
-    let i = w && w !== "none" ? lines.findIndex((l, k) => levels[k] && (l.trim() === w || clean(l) === clean(w))) : -1;
-    if (i === -1 && taskFallback) i = lines.findIndex((l, k) => levels[k] && /(?:^|[^\p{L}])tasks?(?:[^\p{L}]|$)/iu.test(clean(l)));
+    let i = w && w !== "none" ? lines.findIndex((l, k) => levels[k] && (l.trim() === w || clean2(l) === clean2(w))) : -1;
+    if (i === -1 && taskFallback) i = lines.findIndex((l, k) => levels[k] && /(?:^|[^\p{L}])tasks?(?:[^\p{L}]|$)/iu.test(clean2(l)));
     return i === -1 ? null : { index: i, levels };
   }
   // Where moved tasks go: the line before the next heading after the Tasks heading.
@@ -425,7 +684,7 @@ var withRollover = (Base) => class extends Base {
         else result.kept = true;
       }
     } catch (error) {
-      if (result.changes.length) this.notify("Rollover Plus: rollover stopped halfway.", result.changes);
+      if (result.changes.length) this.notify("Rollover Plus Next: rollover stopped halfway.", result.changes);
       throw error;
     }
     for (const b of moved) this.log("rolled", b, dest, { from: sources.find((src) => src.blocks.includes(b))?.file.path });
@@ -457,9 +716,9 @@ var withRollover = (Base) => class extends Base {
   }
   async rolloverToToday(count = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
     const dest = this.taskFilePath() ? await this.queueFile() : this.dailyNote((0, import_obsidian4.moment)());
-    if (!dest) return new import_obsidian4.Notice("Rollover Plus: create or open today's daily note first.");
+    if (!dest) return new import_obsidian4.Notice("Rollover Plus Next: create or open today's daily note first.");
     const sources = await this.sourcesFrom(this.notesBefore((0, import_obsidian4.moment)(), count), isoOf());
-    if (!sources.length) return new import_obsidian4.Notice("Rollover Plus: no unfinished tasks in earlier daily notes.");
+    if (!sources.length) return new import_obsidian4.Notice("Rollover Plus Next: no unfinished tasks in earlier daily notes.");
     this.report(await this.moveBlocks(sources, dest), this.taskFilePath() ? "the task file" : "today");
   }
   async autoRollover(file) {
@@ -483,11 +742,11 @@ var withRollover = (Base) => class extends Base {
   }
   async rolloverToTomorrow() {
     const src = this.dailyNote((0, import_obsidian4.moment)());
-    if (!src) return new import_obsidian4.Notice("Rollover Plus: no daily note for today.");
+    if (!src) return new import_obsidian4.Notice("Rollover Plus Next: no daily note for today.");
     const tomorrow = (0, import_obsidian4.moment)().add(1, "day");
     const content = await this.app.vault.read(src);
     const blocks = this.collect(content, isoOf(tomorrow));
-    if (!blocks.length) return new import_obsidian4.Notice("Rollover Plus: no unfinished tasks in today's note.");
+    if (!blocks.length) return new import_obsidian4.Notice("Rollover Plus Next: no unfinished tasks in today's note.");
     const dest = await this.ensureDailyNote(tomorrow);
     this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
   }
@@ -500,10 +759,10 @@ var withRollover = (Base) => class extends Base {
   async sendSelection(editor, file) {
     const content = editor.getValue();
     const blocks = this.selectedBlocks(editor);
-    if (!blocks.length) return new import_obsidian4.Notice("Rollover Plus: put the cursor on an unfinished task, or select some.");
+    if (!blocks.length) return new import_obsidian4.Notice("Rollover Plus Next: put the cursor on an unfinished task, or select some.");
     const tomorrow = (0, import_obsidian4.moment)().add(1, "day");
     const dest = await this.ensureDailyNote(tomorrow);
-    if (dest.path === file.path) return new import_obsidian4.Notice("Rollover Plus: these tasks are already in tomorrow's note.");
+    if (dest.path === file.path) return new import_obsidian4.Notice("Rollover Plus Next: these tasks are already in tomorrow's note.");
     const write = async (next) => {
       if (editor.getValue() !== content) return false;
       this.editorReplace(editor, content, next);
@@ -514,10 +773,243 @@ var withRollover = (Base) => class extends Base {
 };
 
 // src/history.js
+var import_obsidian6 = require("obsidian");
+
+// src/llm.js
 var import_obsidian5 = require("obsidian");
+var PROVIDERS = {
+  offline: { label: "Offline (no LLM)" },
+  anthropic: { label: "Anthropic Claude API", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-haiku-5-5" },
+  gemini: { label: "Google Gemini API", endpoint: "https://generativelanguage.googleapis.com/v1beta/models", model: "gemini-3.8-flash" },
+  openai: { label: "OpenAI API", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
+  openrouter: { label: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions", model: "anthropic/claude-haiku-5.5" },
+  ollama: { label: "Local Ollama / llama.cpp", endpoint: "http://127.0.0.1:11434/v1/chat/completions", model: "gemma3:4b" },
+  "claude-code": { label: "Claude Code (local bridge or CLI)", endpoint: "http://127.0.0.1:8787/v1/chat/completions", model: "claude-sonnet-5-5", cli: "claude" },
+  "google-antigravity": { label: "Google Antigravity (local bridge or CLI)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", cli: "antigravity" },
+  "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" }
+};
+var WIN_TONES = { clinical: "Clinical / minimal", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
+var TONE_STYLE = {
+  clinical: "Clinical/Minimal (e.g. 'Shelter secured', 'Loop closed')",
+  rpg: "RPG/Gamified (e.g. '+15 Stamina · Provisioned', '+20 XP · Quest Cleared')",
+  warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')"
+};
+var PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
+var MAX_TOKENS = 2048;
+function tonePhrase(title, tone) {
+  const ru = /[а-яё]/iu.test(title);
+  if (tone === "rpg") return ru ? "+20 XP · Квест закрыт" : "+20 XP · Quest Cleared";
+  if (tone === "warm") return ru ? "Отличный шаг вперёд" : "Steady progress made";
+  return ru ? "Задача закрыта" : "Open loop closed";
+}
+function parseJSON(text) {
+  try {
+    return JSON.parse(String(text || "").match(/\{[\s\S]*\}/)?.[0] || "null");
+  } catch {
+    return null;
+  }
+}
+var clean = (value) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || null;
+var LLM = class {
+  constructor(settings) {
+    this.settings = settings;
+    this.warnedAt = 0;
+  }
+  get enabled() {
+    const s = this.settings();
+    return Boolean(s.llm && s.llmProvider !== "offline" && PROVIDERS[s.llmProvider]);
+  }
+  async callJSON(system, user) {
+    if (!this.enabled) return null;
+    const s = this.settings();
+    const preset = PROVIDERS[s.llmProvider];
+    const endpoint = s.llmEndpoint || preset.endpoint;
+    const model = s.llmModel || preset.model;
+    try {
+      if (preset.cli && s.llmBridgeMode === "cli") return parseJSON(await this.runCli(s, preset, `${system}
+
+${user}
+Respond ONLY with valid JSON.`));
+      if (s.llmProvider === "anthropic") {
+        const json2 = await this.post(
+          endpoint,
+          { "x-api-key": s.llmApiKey, "anthropic-version": "2023-06-01" },
+          { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] }
+        );
+        return parseJSON(json2.content?.find((b) => b.type === "text")?.text);
+      }
+      if (s.llmProvider === "gemini") {
+        const json2 = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": s.llmApiKey }, {
+          contents: [{ parts: [{ text: `${system}
+
+${user}` }] }],
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: MAX_TOKENS }
+        });
+        return parseJSON(json2.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join(""));
+      }
+      const body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+      if (s.llmProvider === "openai" || s.llmProvider === "openrouter") body.response_format = { type: "json_object" };
+      if (s.llmProvider === "ollama") body.think = false;
+      const json = await this.post(endpoint, s.llmApiKey ? { Authorization: `Bearer ${s.llmApiKey}` } : {}, body);
+      return parseJSON(json.choices?.[0]?.message?.content);
+    } catch (error) {
+      if (Date.now() - this.warnedAt > 6e4) {
+        this.warnedAt = Date.now();
+        console.warn(`Rollover Plus Next: LLM unavailable, using the offline result. ${error?.message || error}`);
+      }
+      return null;
+    }
+  }
+  async post(url, headers, body) {
+    const res = await (0, import_obsidian5.requestUrl)({
+      url,
+      method: "POST",
+      throw: false,
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body)
+    });
+    if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
+    return res.json || {};
+  }
+  runCli(s, preset, prompt) {
+    if (!import_obsidian5.Platform.isDesktopApp) throw new Error("The CLI runner works on desktop only");
+    const { execFile } = require("child_process");
+    const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
+    return new Promise((resolve, reject) => {
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: 3e4 }, (error, stdout) => (
+        // error.message would repeat the prompt, and with it the task text
+        error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)
+      ));
+    });
+  }
+  // {priority, effect} for a new task, or null
+  async label(title, today) {
+    const j = await this.callJSON(
+      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null}. effect = 2-4 word concrete outcome of finishing the task, in the SAME language as the task (e.g. "eat lunch" -> "hunger eliminated"; "оплатить аренду" -> "жильё оплачено"). Today: ${today}.`,
+      `Task: ${title}`
+    );
+    const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
+    const effect = clean(j?.effect);
+    return priority || effect ? { priority, effect } : null;
+  }
+  async winOutcome(title) {
+    const s = this.settings();
+    const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
+    const j = await this.callJSON(
+      `Return ONLY JSON {"outcome":"..."} with a 2-4 word concrete positive outcome in the EXACT SAME LANGUAGE as the task. Style: ${style}`,
+      `Completed task: ${title}`
+    );
+    return clean(j?.outcome);
+  }
+};
+
+// src/sync.js
+var LOCAL_KEY = "rollover-plus-next-log";
+var LOCAL_EVENTS = 1e3;
+var GONE_CAP = 500;
+var winKey = (w) => `${w.day}|${w.key}|${w.path}`;
+var eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
+var byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
+var sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+function mergeCounts(a = {}, b = {}) {
+  const day = [...Object.keys(a), ...Object.keys(b)].sort().pop();
+  if (!day) return {};
+  const x = a[day] || {}, y = b[day] || {};
+  return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+function mergeState(a = {}, b = {}) {
+  const cleared = Math.max(a.cleared || 0, b.cleared || 0);
+  const gone = /* @__PURE__ */ new Map();
+  for (const [k, ts] of [...Object.entries(a.gone || {}), ...Object.entries(b.gone || {})]) {
+    if (ts > cleared) gone.set(k, Math.max(ts, gone.get(k) || 0));
+  }
+  const kept = (x) => !cleared || (x.ts || 0) > cleared;
+  const wins = /* @__PURE__ */ new Map();
+  const all = [...a.wins || [], ...b.wins || []].sort((x, y) => byTime(x, y) || String(x.id).localeCompare(String(y.id)));
+  for (const w of all) {
+    const k = winKey(w);
+    if (!kept(w) || gone.has(k) && (w.ts || 0) <= gone.get(k)) continue;
+    const first = wins.get(k);
+    if (!first) wins.set(k, w);
+    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+  }
+  const events = /* @__PURE__ */ new Map();
+  for (const e of [...a.events || [], ...b.events || []]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
+  return {
+    skips: mergeCounts(a.skips, b.skips),
+    winReviews: mergeCounts(a.winReviews, b.winReviews),
+    wins: [...wins.values()].slice(-LOG_CAP),
+    events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
+    gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
+    cleared
+  };
+}
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var withSync = (Base) => class extends Base {
+  // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
+  absorb(data) {
+    const { _state, features, ...saved } = data || {};
+    for (const [k, v] of Object.entries(saved)) if (same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
+    this.savedSettings = structuredClone(this.settings);
+    Object.assign(this.state, mergeState(_state, this.state));
+    return !same(mergeState(_state), mergeState(this.state));
+  }
+  // Brings wins back if a sync replaced data.json while Obsidian was closed.
+  restoreLocal() {
+    const local = this.app.loadLocalStorage?.(LOCAL_KEY);
+    if (!local) return;
+    const before = mergeState(this.state);
+    Object.assign(this.state, mergeState(this.state, local));
+    if (!same(before, mergeState(this.state))) this.saveSoon();
+  }
+  keepLocal() {
+    try {
+      this.app.saveLocalStorage?.(LOCAL_KEY, { ...this.state, events: this.state.events.slice(-LOCAL_EVENTS) });
+    } catch (error) {
+      console.warn("Rollover Plus Next: no local copy of the log", error);
+    }
+  }
+  save() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.keepLocal();
+    const write = async () => {
+      this.absorb(await this.readData());
+      await this.saveData({ ...this.settings, _state: this.state });
+      this.keepLocal();
+    };
+    const run = (this.saving || Promise.resolve()).then(write);
+    this.saving = run.catch(() => {
+    });
+    return run;
+  }
+  async readData() {
+    try {
+      return await this.loadData();
+    } catch (error) {
+      console.warn("Rollover Plus Next: data.json could not be read", error);
+      return null;
+    }
+  }
+  saveSoon() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.save(), 1e3);
+  }
+  // Obsidian calls this when a sync changed data.json.
+  async onExternalSettingsChange() {
+    const data = await this.readData();
+    if (!data) return;
+    if (this.absorb(data)) this.saveSoon();
+    this.keepLocal();
+    this.refresh();
+  }
+};
+
+// src/history.js
+var winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 var withHistory = (Base) => class extends Base {
   notify(message, changes = []) {
-    if (!changes.length) return new import_obsidian5.Notice(message, 5e3);
+    if (!changes.length || !this.settings.undoToast) return new import_obsidian6.Notice(message, 5e3);
     const frag = document.createDocumentFragment();
     frag.createSpan({ text: `${message} ` });
     let notice = null;
@@ -526,18 +1018,23 @@ var withHistory = (Base) => class extends Base {
       notice?.hide();
       void this.run("Undo", () => this.undo(changes));
     });
-    return notice = new import_obsidian5.Notice(frag, 8e3);
+    return notice = new import_obsidian6.Notice(frag, 8e3);
   }
   async undo(changes) {
     for (const { file, content } of [...changes].reverse()) await this.app.vault.modify(file, content);
     const day = isoOf();
     for (const { file, content } of changes) {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      this.state.wins = this.state.wins.filter((w) => w.day !== day || w.path !== file.path || done.has(w.key));
+      this.state.wins = this.state.wins.filter((w) => {
+        if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
+        (this.state.gone ||= {})[winKey(w)] = Date.now();
+        this.log("reopened", w, file);
+        return false;
+      });
     }
     await this.save();
     this.refresh();
-    new import_obsidian5.Notice("Undone.");
+    new import_obsidian6.Notice("Undone.");
   }
   // ------------------------------------------------------------------- log & wins
   log(type, task, file, extra = {}) {
@@ -546,55 +1043,155 @@ var withHistory = (Base) => class extends Base {
     if (this.state.events.length > LOG_CAP) this.state.events.splice(0, this.state.events.length - LOG_CAP);
     this.saveSoon();
   }
+  // What a win shows: the task's %%fx%% effect, a fixed phrase for the chosen tone, or the task text.
+  winText(task) {
+    const s = this.settings;
+    if (!s.winPhrases) return task.title;
+    return task.effect || (s.tonePhrases ? tonePhrase(task.title, s.winTone) : task.title);
+  }
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    this.state.wins.push({ day, key: task.key, title: task.title, outcome: task.effect || task.title, path: file.path, ts: Date.now() });
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
-    this.log("completed", task, file);
+    this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
+    this.saveSoon();
+    this.refresh();
+    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
+  }
+  // The win is already listed; the LLM phrase replaces its text when it arrives.
+  async phraseWin(win) {
+    const outcome = await this.llm.winOutcome(win.title);
+    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win));
+    if (!now) return;
+    now.outcome = outcome;
+    now.phrased = true;
     this.saveSoon();
     this.refresh();
   }
-  async exportLog() {
-    const dir = (0, import_obsidian5.normalizePath)(this.settings.exportFolder || "RolloverPlus");
+  async clearLog() {
+    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
+    await this.save();
+    this.refresh();
+  }
+  exportLog() {
+    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), events: this.state.events, wins: this.state.wins });
+  }
+  async writeExport(name, data) {
+    const dir = (0, import_obsidian6.normalizePath)(this.settings.exportFolder || "RolloverPlus");
     if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
-    const path = `${dir}/rollover-plus-log-${isoOf()}.json`;
-    const json = JSON.stringify({ exportedAt: (/* @__PURE__ */ new Date()).toISOString(), events: this.state.events, wins: this.state.wins }, null, 2);
+    const path = (0, import_obsidian6.normalizePath)(`${dir}/${name}`);
+    const json = JSON.stringify(data, null, 2);
     const existing = this.app.vault.getAbstractFileByPath(path);
-    if (existing instanceof import_obsidian5.TFile) await this.app.vault.modify(existing, json);
+    if (existing instanceof import_obsidian6.TFile) await this.app.vault.modify(existing, json);
     else await this.app.vault.create(path, json);
-    new import_obsidian5.Notice(`Exported ${path}`);
+    new import_obsidian6.Notice(`Exported ${path}`);
   }
 };
 
+// src/block-guard.js
+var import_state = require("@codemirror/state");
+var import_obsidian7 = require("obsidian");
+var OPEN = /^```rollover-plus\s*$/;
+var INSIDE = /^\s*(limit:.*)?$/i;
+var CLOSE = /^```\s*$/;
+var REACH = 20;
+function blockAt(doc, pos) {
+  const at = doc.lineAt(pos).number;
+  let top = at;
+  for (; !OPEN.test(doc.line(top).text); top--) {
+    const { text } = doc.line(top);
+    if (top === 1 || at - top > REACH || !(INSIDE.test(text) || top === at && CLOSE.test(text))) return null;
+  }
+  for (let n = top + 1; n <= doc.lines && n - top <= REACH; n++) {
+    const { text, to } = doc.line(n);
+    if (CLOSE.test(text)) return n >= at ? { from: doc.line(top).from, to } : null;
+    if (!INSIDE.test(text)) return null;
+  }
+  return null;
+}
+function damages(tr) {
+  const { doc } = tr.startState;
+  let bad = false;
+  tr.changes.iterChanges((from, to, _a, _b, inserted) => {
+    for (const b of [blockAt(doc, from), blockAt(doc, to)]) {
+      if (!b || from <= b.from && to >= b.to && from < to) continue;
+      const text = inserted.toString();
+      if (from === to && (to === b.from && text.endsWith("\n") || from === b.to && text.startsWith("\n"))) continue;
+      bad = true;
+    }
+  });
+  return bad;
+}
+function outside(doc, block, was) {
+  const above = block.from > 0 ? block.from - 1 : null;
+  const below = block.to < doc.length ? block.to + 1 : null;
+  return was > block.to ? above ?? below : below ?? above;
+}
+var blockGuard = (livePreview = (state) => state.field(import_obsidian7.editorLivePreviewField, false)) => import_state.EditorState.transactionFilter.of((tr) => {
+  if (!livePreview(tr.startState)) return tr;
+  if (tr.docChanged && ["input", "delete", "move"].some((e) => tr.isUserEvent(e)) && damages(tr)) return [];
+  if (!tr.selection) return tr;
+  const doc = tr.newDoc;
+  const was = tr.docChanged ? tr.changes.mapPos(tr.startState.selection.main.head) : tr.startState.selection.main.head;
+  let moved = false, append = false;
+  const ranges = tr.newSelection.ranges.map((r) => {
+    const block = blockAt(doc, r.head);
+    if (!block || r.anchor < block.from || r.anchor > block.to) return r;
+    const to = outside(doc, block, was);
+    if (block.to === doc.length && was <= block.to && tr.isUserEvent("select")) append = true;
+    else if (to === null) return r;
+    moved = true;
+    return import_state.EditorSelection.cursor(append ? doc.length + 1 : to);
+  });
+  if (!moved) return tr;
+  const changes = append ? { from: doc.length, insert: "\n" } : void 0;
+  return [tr, { changes, selection: import_state.EditorSelection.create(ranges, tr.newSelection.mainIndex), sequential: true }];
+});
+function leaveBlock(cm, livePreview = (state) => state.field(import_obsidian7.editorLivePreviewField, false)) {
+  const inside = () => blockAt(cm.state.doc, cm.state.selection.main.head);
+  if (!cm || !livePreview(cm.state) || !inside()) return;
+  cm.dispatch({ selection: cm.state.selection });
+  if (inside()) cm.contentDOM.blur();
+}
+
 // src/queue.js
-var import_obsidian6 = require("obsidian");
+var import_obsidian8 = require("obsidian");
+var EDITING = "[contenteditable='true']";
 var withQueue = (Base) => class extends Base {
   refresh() {
     for (const r of [...this.renderers]) {
-      if (r.el.isConnected) void r.fn();
-      else this.renderers.delete(r);
+      if (!r.el.isConnected) this.renderers.delete(r);
+      else if (!r.el.querySelector(EDITING)) void r.fn();
     }
+    this.refreshGraph();
   }
   async renderQueue(el, limit) {
+    const s = this.settings;
+    if (!s.dashboard) return el.empty();
     const file = await this.queueFile();
     const today = isoOf();
     const content = file ? await this.app.vault.cachedRead(file) : "";
+    if (el.querySelector(EDITING)) return;
     el.empty();
     if (!file) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
-    const skips = this.state.skips[today] || {};
-    const queue = parseTasks(content, this.settings.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(this.settings.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today).sort((a, b) => b.ts - a.ts);
-    const grid = el.createDiv({ cls: "rp-dash" });
-    const qList = this.panel(grid, "Queue", queue.length - limit, () => this.later(file, queue[0]));
+    const skips = s.queueRotation && this.state.skips[today] || {};
+    const reviews = this.state.winReviews[today] || {};
+    const queue = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
+    const wins = this.state.wins.filter((w) => w.day === today).sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
+    const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
+    const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
-    const wList = this.panel(grid, "Wins", wins.length - limit);
+    if (!s.winsPanel) return;
+    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     for (const w of wins.slice(0, limit)) {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
-      (0, import_obsidian6.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
+      (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
       row.createSpan({ cls: "rp-text", text: w.outcome });
+      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
     }
   }
   panel(grid, label, hidden, onMore) {
@@ -607,15 +1204,21 @@ var withQueue = (Base) => class extends Base {
     return panel.createDiv({ cls: "rp-list" });
   }
   taskRow(list, file, task) {
+    const s = this.settings;
     const item = list.createDiv({ cls: "rp-item" });
-    this.attachSwipe(item, () => this.later(file, task));
+    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
-    row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
+    if (s.inlineEditing) this.attachEdit(text, file, task);
     const actions = row.createDiv({ cls: "rp-actions" });
-    for (const [icon, label, fn] of [["rotate-cw", "Later", () => this.later(file, task)], ["x", "Drop", () => this.drop(file, task)]]) {
+    const buttons = [
+      s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
+      s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
+    ].filter(Boolean);
+    for (const [icon, label, fn] of buttons) {
       const b = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
-      (0, import_obsidian6.setIcon)(b, icon);
+      (0, import_obsidian8.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
         fn();
@@ -625,15 +1228,55 @@ var withQueue = (Base) => class extends Base {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
       const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
       cb.checked = sub.status === "done";
-      cb.onchange = () => this.toggleSub(file, sub, cb.checked);
+      cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
     }
+  }
+  // Click a title to edit it. Enter or leaving the field saves, Escape cancels.
+  attachEdit(text, file, task) {
+    const editing = () => text.matches(EDITING);
+    const finish = (save) => {
+      if (!editing()) return;
+      const value = text.textContent.replace(/\s+/g, " ").trim();
+      text.removeAttribute("contenteditable");
+      if (save && value && value !== task.title) void this.editTitle(file, task, value);
+      else this.refresh();
+    };
+    text.addEventListener("click", () => {
+      if (editing()) return;
+      text.setAttribute("contenteditable", "true");
+      text.focus();
+    });
+    text.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.key !== "Enter" && e.key !== "Escape") return;
+      e.preventDefault();
+      finish(e.key === "Enter");
+    });
+    text.addEventListener("blur", () => finish(true));
+  }
+  // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
+  async editTitle(file, task, raw) {
+    const today = isoOf();
+    const p = this.parseTyped(raw, today);
+    if (rank(p.priority) <= rank(task.priority)) p.priority = null;
+    const change = await this.editLine(file, task, [formatLine(task, task.mark, rebuildBody(task.body, p.title, p))]);
+    if (!change) return;
+    const key = p.title.toLowerCase();
+    const skips = this.state.skips[today];
+    if (skips?.[task.key]) skips[key] = skips[task.key];
+    this.log("edited", { key, title: p.title }, file, { was: task.key });
+    if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
+    this.refresh();
+  }
+  parseTyped(raw, today) {
+    const s = this.settings;
+    return s.typeToSchedule ? parseTokens(raw, today, { implicit: s.implicitDates, languages: s.dateLanguages }) : { title: raw, changed: false };
   }
   // Horizontal swipe = Later. Ignores 28px screen edges (system gestures) and vertical scrolls.
   attachSwipe(el, onSwipe) {
     let sx = 0, sy = 0, dx = 0, active = false, horizontal = false;
     el.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("input, button") || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
+      if (e.target.closest(`input, button, ${EDITING}`) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
       sx = e.clientX;
       sy = e.clientY;
       dx = 0;
@@ -676,21 +1319,34 @@ var withQueue = (Base) => class extends Base {
       return all.join(nl);
     });
     if (old === null) {
-      new import_obsidian6.Notice("Rollover Plus: that task changed meanwhile. Nothing was edited.");
+      new import_obsidian8.Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
       return null;
     }
     return { file, content: old };
   }
   async complete(file, task) {
-    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks));
+    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks, this.settings.completionStamp));
     if (!change) return;
     this.addWin(file, task);
-    this.notify(`✓ ${task.effect || task.title}`, [change]);
+    this.notify(`✓ ${this.winText(task)}`, [change]);
   }
-  async toggleSub(file, sub, checked) {
-    const lines = checked ? completedLines(sub, isoOf(), false) : [formatLine(sub, " ", setField(sub.body, "completion", null))];
-    if (await this.editLine(file, sub, lines) && checked) this.addWin(file, sub);
+  async toggleSub(file, parent, sub, checked) {
+    const s = this.settings;
+    if (!checked) {
+      await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      return this.refresh();
+    }
+    const change = await this.editLine(file, sub, completedLines(sub, isoOf(), false, s.completionStamp));
+    if (!change) return;
+    this.addWin(file, sub);
+    this.refresh();
+    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
+    if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
+    const parentChange = await this.editLine(file, now, completedLines(now, isoOf(), s.recurringTasks, s.completionStamp));
+    if (!parentChange) return;
+    this.addWin(file, now);
+    this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
   }
   async drop(file, task) {
     const change = await this.editLine(file, task, [formatLine(task, "-", setField(task.body, "cancelled", isoOf()))]);
@@ -706,13 +1362,127 @@ var withQueue = (Base) => class extends Base {
     await this.save();
     this.refresh();
   }
+  // Sends a win to the end of today's list, so the hidden ones come up.
+  async reviewWin(win) {
+    const day = isoOf();
+    const reviews = (this.state.winReviews = { [day]: this.state.winReviews[day] || {} })[day];
+    reviews[win.id] = (reviews[win.id] || 0) + 1;
+    await this.save();
+    this.refresh();
+  }
 };
 
 // src/capture.js
-var import_obsidian7 = require("obsidian");
+var import_obsidian9 = require("obsidian");
+
+// src/commands.js
+var CANCEL_RE = /^(?:cancel|drop|delete|remove|отменить|отмени|удали|удалить|скасувати|скасуй|видали|anuluj|usuń|בטל|cancelar|cancela|absagen|annuler|annule)\s+(.+)$/iu;
+var MOVE_RES = [
+  /^(?:move|reschedule|postpone|shift)\s+(.+)\s+(?:to|for|until)\s+(.+)$/iu,
+  /^(?:перенести|перенеси|отложить|отложи|відклади)\s+(.+)\s+(?:на|до)\s+(.+)$/iu,
+  /^(?:przenieś|przesuń)\s+(.+)\s+na\s+(.+)$/iu,
+  /^(?:mover|mueve|posponer)\s+(.+)\s+(?:al|a|para)\s+(.+)$/iu,
+  /^(?:verschiebe|verschieben)\s+(.+)\s+auf\s+(.+)$/iu,
+  /^(?:déplacer|déplace|reporter|reporte)\s+(.+)\s+(?:au|à)\s+(.+)$/iu,
+  /^העבר\s+(.+)\s+ל(.+)$/u
+];
+function detectCommand(raw, today, languages) {
+  const text = String(raw).trim();
+  const cancel = text.match(CANCEL_RE);
+  if (cancel) return { mode: "cancel", query: cancel[1].trim() };
+  for (const re of MOVE_RES) {
+    const m = text.match(re);
+    const date = m && whenToIso(m[2], today, languages);
+    if (date) return { mode: "move", query: m[1].trim(), date };
+  }
+  return null;
+}
+function matchTask(query, items) {
+  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+  const same2 = (a, b) => a === b || a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4);
+  const q = words(query);
+  let best = null;
+  let bestScore = 0.5;
+  for (const item of items) {
+    const title = words(item.title);
+    const score = q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
+    if (score > bestScore) {
+      best = item;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+// src/capture.js
+var IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
+function locate(lines, block, near) {
+  let best = -1;
+  for (let i = 0; i + block.length <= lines.length; i++) {
+    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
+  }
+  return best;
+}
 var withCapture = (Base) => class extends Base {
+  registerCapture() {
+    this.captures = Promise.resolve();
+    this.fresh = null;
+    this.lastLine = null;
+    const { workspace } = this.app;
+    this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
+    this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
+    this.registerDomEvent(document, "focusout", (e) => {
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
+    });
+    this.registerDomEvent(document, "keydown", (e) => {
+      if (e.key !== "Enter" || this.enterUp) return;
+      this.enterUp = new Promise((resolve) => {
+        this.releaseEnter = () => {
+          this.enterUp = this.releaseEnter = null;
+          resolve();
+        };
+      });
+      setTimeout(this.releaseEnter, 400);
+    }, { capture: true });
+    this.registerDomEvent(document, "keyup", (e) => {
+      if (e.key === "Enter" && this.releaseEnter) setTimeout(this.releaseEnter, 0);
+    });
+  }
+  queueCapture(editor, file, n, info) {
+    const raw = editor.getLine(n);
+    const enterUp = this.enterUp;
+    this.captures = this.captures.then(async () => {
+      await enterUp;
+      const at = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [raw], n) : -1;
+      if (at >= 0) await this.capture(editor, file, at, info);
+    }).catch((error) => console.error("Rollover Plus Next: capture failed", error));
+  }
+  // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
+  trackFresh(editor, info, line, added) {
+    const read = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    const last = this.lastLine;
+    const task = read(line);
+    if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
+    if (!task || task.status !== "todo") {
+      if (this.fresh?.line === line) this.fresh = null;
+    } else if (!task.title) this.fresh = { editor, info, line };
+    else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
+    else if (added === 1 && this.fresh?.line === line - 1 && read(line - 1)?.title === "") this.fresh.line = line;
+    this.lastLine = { editor, line, text: editor.getLine(line) };
+  }
+  onCursorMove(editor) {
+    if (this.writing) return;
+    const { line } = editor.getCursor();
+    if (this.fresh?.editor === editor && this.fresh.line !== line) this.finishFresh();
+    this.lastLine = { editor, line, text: editor.getLine(line) };
+  }
+  finishFresh() {
+    const { editor, info, line } = this.fresh || {};
+    this.fresh = null;
+    if (info?.file && parseLine(editor.getLine(line), line, this.settings.doneStatusMarkers)?.title) this.queueCapture(editor, info.file, line, info);
+  }
   async snapshotDone(file) {
-    if (!(file instanceof import_obsidian7.TFile) || !this.isCaptureFile(file.path)) return;
+    if (!(file instanceof import_obsidian9.TFile) || !this.isCaptureFile(file.path)) return;
     this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
   }
   // key → number of finished tasks (counts, so a repeated task finished again still registers)
@@ -745,58 +1515,144 @@ var withCapture = (Base) => class extends Base {
   }
   onEditorChange(editor, info) {
     const file = info?.file;
-    if (this.writing || !(file instanceof import_obsidian7.TFile) || !this.isCaptureFile(file.path)) return;
+    if (this.writing || !(file instanceof import_obsidian9.TFile) || !this.isCaptureFile(file.path)) return;
     const count = editor.lineCount();
     const prev = this.lineCounts.get(editor);
     this.lineCounts.set(editor, count);
     const cursor = editor.getCursor();
-    if (prev !== void 0 && count === prev + 1 && cursor.line > 0) void this.capture(editor, file, cursor.line - 1);
+    const added = prev === void 0 ? 0 : count - prev;
+    if (added === 1 && cursor.line > 0) {
+      const done = parseLine(editor.getLine(cursor.line - 1), 0, this.settings.doneStatusMarkers);
+      if (done?.title) {
+        this.fresh = null;
+        this.queueCapture(editor, file, cursor.line - 1, info);
+      }
+    }
+    this.trackFresh(editor, info, cursor.line, added);
     clearTimeout(this.scanTimer);
     this.scanTimer = setTimeout(() => void this.scanCompletions(editor, file), 500);
   }
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
-  async capture(editor, file, n) {
+  async capture(editor, file, n, info = { file }) {
     if (!markdownMask(editor.getValue().split("\n"))[n]) return;
     const task = parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
     if (!task || task.status !== "todo" || !task.title) return;
     const today = isoOf();
-    const p = this.settings.typeToSchedule ? parseTokens(task.title, today) : { title: task.title, changed: false };
+    const command = this.settings.futureCommands && detectCommand(task.title, today, this.settings.dateLanguages);
+    if (command) {
+      if (await this.runCommand(editor, file, n, task.raw, command)) return;
+      n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
+      if (n < 0) return;
+    }
+    const p = this.parseTyped(task.title, today);
+    if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
     const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
     const title = parts ? parts[0] : p.title;
     let block = [task.raw];
-    if (p.changed || parts) {
+    if (p.changed || parts || task.raw.includes("[]")) {
       const subs = (parts || []).slice(1).map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`);
       block = [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs];
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
-      if (p.scheduled > today) new import_obsidian7.Notice(`Held until ${p.scheduled}: ${title}`);
+      if (p.scheduled > today) new import_obsidian9.Notice(`Held until ${p.scheduled}: ${title}`);
     }
-    const info = { key: title.toLowerCase(), title };
-    this.log("created", info, file, p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {});
-    if (this.settings.moveToQueue && !task.indent) await this.moveToQueue(editor, file, n, block, info);
+    const typed = { key: title.toLowerCase(), title };
+    this.log("created", typed, file, { heading: this.headingAbove(editor, n), ...p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {} });
+    for (const sub of (parts || []).slice(1)) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+    let home = file;
+    if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
+    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
   }
-  // Moves a typed task (block = its line plus any split subtasks) to the queue.
-  async moveToQueue(editor, file, n, block, info) {
+  headingAbove(editor, n) {
+    const lines = editor.getValue().split("\n").slice(0, n);
+    const at = headingLevels(lines).reduce((last, level, i) => level ? i : last, -1);
+    return at === -1 ? null : lines[at].replace(/^\s*#+\s+/, "").trim();
+  }
+  // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
+  async labelTask(editor, info, file, raw) {
+    const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
+    if (task.priority && task.effect) return;
+    const label = await this.llm.label(task.title, isoOf());
+    if (!label) return;
+    const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
+    const next = formatLine(task, task.mark, body);
+    if (info.file?.path === file.path) {
+      const line = editor.getValue().split("\n").indexOf(raw);
+      if (line >= 0) this.editorWrite(editor, () => editor.replaceRange(next, { line, ch: 0 }, { line, ch: raw.length }));
+      return;
+    }
+    await this.app.vault.process(file, (c) => {
+      const { lines, nl } = splitLines(c);
+      const line = lines.indexOf(raw);
+      if (line < 0) return c;
+      lines[line] = next;
+      return lines.join(nl);
+    });
+  }
+  // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note.
+  async heldTasks(file, text) {
+    const today = isoOf();
+    const held = [];
+    for (const f of this.app.vault.getMarkdownFiles()) {
+      if (f.path !== file.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
+      const content = f.path === file.path ? text : await this.app.vault.cachedRead(f);
+      for (const t of parseTasks(content, this.settings.doneStatusMarkers)) {
+        if (t.status === "todo" && t.scheduled > today) held.push({ ...t, file: f });
+      }
+    }
+    return held.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
+  }
+  // "cancel <task>" or "move <task> to friday". True when a held task matched; the typed line is then removed.
+  async runCommand(editor, file, n, raw, { mode, query, date }) {
+    const target = matchTask(query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+    const before = editor.getValue();
+    const lines = before.split("\n");
+    if (!target || lines[n] !== raw) return false;
+    const cancel = mode === "cancel";
+    const next = cancel ? formatLine(target, "-", setField(target.body, "cancelled", isoOf())) : formatLine(target, target.mark, setField(target.body, "scheduled", date));
+    const changes = [{ file, content: before }];
+    if (target.file.path === file.path) {
+      if (lines[target.line] !== target.raw) return false;
+      lines[target.line] = next;
+    } else {
+      const change = await this.editLine(target.file, target, [next]);
+      if (!change) return true;
+      changes.push(change);
+      if (editor.getValue() !== before) return true;
+    }
+    lines.splice(n, 1);
+    this.editorWrite(editor, () => this.editorReplace(editor, before, lines.join("\n")));
+    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
+    this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
+    return true;
+  }
+  // Moves a typed task (block = its line plus any split subtasks) to the queue. Returns the note it ends up in.
+  async moveToQueue(editor, file, n, block, typed, info) {
     const before = editor.getValue();
     const { lines } = splitLines(before);
-    if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) return;
+    if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) return file;
     const target = await this.queueFile();
     if (target?.path === file.path) {
       const section = this.taskSection(lines);
-      if (!section || n > section.start && n < section.end) return;
+      if (!section || n > section.start && n < section.end) return file;
       lines.splice(n, block.length);
       const after = this.insertTasks(lines.join("\n"), block).content;
-      return this.editorWrite(editor, () => this.editorReplace(editor, before, after));
+      this.editorWrite(editor, () => this.editorReplace(editor, before, after));
+      return file;
     }
-    const dest = target || await this.ensureDailyNote((0, import_obsidian7.moment)());
+    const dest = target || await this.ensureDailyNote((0, import_obsidian9.moment)());
     let old = null;
     await this.app.vault.process(dest, (c) => (old = c, this.insertTasks(c, block).content));
-    const { lines: now } = splitLines(editor.getValue());
-    if (now.slice(n, n + block.length).join("\n") === block.join("\n")) {
-      now.splice(n, block.length);
-      this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), now.join("\n")));
-    }
-    this.log("moved", info, dest, { from: file.path });
-    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${info.title}`, [{ file: dest, content: old }, { file, content: before }]);
+    const without = (text) => {
+      const { lines: now, nl } = splitLines(text);
+      const at = locate(now, block, n);
+      if (at >= 0) now.splice(at, block.length);
+      return now.join(nl);
+    };
+    if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
+    else await this.app.vault.process(file, without);
+    this.log("moved", typed, dest, { from: file.path });
+    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [{ file: dest, content: old }, { file, content: before }]);
+    return dest;
   }
   // Newly ticked tasks: stamp [completion::], add the next [repeat::] occurrence, record the win.
   async scanCompletions(editor, file) {
@@ -812,7 +1668,7 @@ var withCapture = (Base) => class extends Base {
       if (editor.getLine(t.line) !== t.raw) continue;
       const replace = (lines) => this.editorWrite(editor, () => editor.replaceRange(lines.join("\n"), { line: t.line, ch: 0 }, { line: t.line, ch: t.raw.length }));
       if (t.status === "done") {
-        if (!t.completion) replace(completedLines(t, today, this.settings.recurringTasks && !t.indent));
+        if (!t.completion) replace(completedLines(t, today, this.settings.recurringTasks && !t.indent && !this.hasNextOccurrence(editor, t), this.settings.completionStamp));
         this.addWin(file, t);
       } else if (!getField(t.body, "cancelled")) {
         replace([formatLine(t, t.mark, setField(t.body, "cancelled", today))]);
@@ -821,11 +1677,446 @@ var withCapture = (Base) => class extends Base {
     }
     this.doneSeen.set(file.path, this.doneCounts(editor.getValue()));
   }
+  // The Tasks plugin adds the next occurrence itself, right above or below the ticked line.
+  hasNextOccurrence(editor, task) {
+    return [task.line - 1, task.line + 1].some((n) => {
+      const t = n >= 0 && parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+      return t && t.status === "todo" && t.repeat && t.key === task.key;
+    });
+  }
+};
+
+// src/graph-view.js
+var import_obsidian10 = require("obsidian");
+
+// src/graph-data.js
+var CATEGORY_RULES = [
+  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
+  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
+  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
+  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
+  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
+  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
+  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
+  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
+  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
+  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
+  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null]
+];
+function classify(text) {
+  const src = String(text || "");
+  const categories = [];
+  let parentCategory = null;
+  for (const [re, cat, parent] of CATEGORY_RULES) {
+    if (!re.test(src)) continue;
+    if (!categories.includes(cat)) categories.push(cat);
+    if (parent && !parentCategory) parentCategory = parent;
+  }
+  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
+    parentCategory = "Expenses";
+  }
+  return { categories: categories.length ? categories : ["General"], parentCategory };
+}
+var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
+var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+var DAY_EDGE = {
+  created: "CREATED_ON",
+  completed: "DONE_ON",
+  dropped: "DROPPED_ON",
+  cancelled: "CANCELLED_ON",
+  rolled: "ROLLED_ON",
+  skipped: "SKIPPED_ON"
+};
+function taskRecords(events) {
+  const tasks = /* @__PURE__ */ new Map();
+  const steps = [];
+  for (const ev of events) {
+    if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
+      const renamed = tasks.get(ev.was);
+      tasks.delete(ev.was);
+      renamed.key = ev.key;
+      tasks.set(ev.key, renamed);
+    }
+    if (!tasks.has(ev.key)) {
+      tasks.set(ev.key, {
+        key: ev.key,
+        title: ev.title,
+        status: "open",
+        firstSeen: ev.day,
+        created: null,
+        completed: null,
+        rolled: 0,
+        skipped: 0,
+        path: null,
+        source: ev.from || ev.path || null,
+        heading: null,
+        parent: null
+      });
+    }
+    const r = tasks.get(ev.key);
+    if (ev.title) r.title = ev.title;
+    if (ev.path) r.path = ev.path;
+    if (ev.heading) r.heading ||= ev.heading;
+    if (ev.parent) r.parent = ev.parent;
+    if (ev.type === "created") {
+      r.created ||= ev.day;
+      r.status = "open";
+    } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
+    else if (ev.type === "completed") {
+      r.status = "completed";
+      r.completed = ev.day;
+    } else if (ev.type === "reopened") {
+      r.status = "open";
+      r.completed = null;
+    } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
+    steps.push({ ev, record: r });
+  }
+  return { tasks, steps };
+}
+function buildGraph({ events = [], wins = [] } = {}) {
+  const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
+  const nodes = /* @__PURE__ */ new Map();
+  const edges = /* @__PURE__ */ new Map();
+  const addNode = (id, type, label, meta = {}) => {
+    if (!nodes.has(id)) nodes.set(id, { id, type, label, meta });
+    return id;
+  };
+  const addEdge = (source, target, type, extra = {}) => {
+    const id = `${source}|${target}|${type}`;
+    if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
+    return edges.get(id);
+  };
+  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
+  for (const { ev, record } of steps) {
+    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
+    if (!DAY_EDGE[ev.type]) continue;
+    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
+    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
+  }
+  for (const r of tasks.values()) {
+    const { categories, parentCategory } = classify(r.title);
+    Object.assign(r, { categories, parentCategory });
+    const id = addNode(`task:${r.key}`, "Task", r.title, {
+      status: r.status,
+      firstSeen: r.firstSeen,
+      created: r.created,
+      completed: r.completed,
+      rolled: r.rolled,
+      skipped: r.skipped,
+      path: r.path,
+      source: r.source,
+      heading: r.heading,
+      categories,
+      parentCategory
+    });
+    for (const cat of categories) {
+      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
+      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
+      addEdge(id, catId, "BELONGS_TO");
+      if (parentCategory && EXPENSE_SUBS.has(cat)) {
+        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
+      }
+    }
+    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
+    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
+  }
+  for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
+  const lastWin = /* @__PURE__ */ new Map();
+  byTime2(wins).forEach((w, i) => {
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome });
+    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
+    if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
+    lastWin.set(w.day, id);
+  });
+  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+}
+function insights(tasks) {
+  const count = (status) => tasks.filter((t) => t.status === status).length;
+  const expensesBySub = {};
+  const doneByCategory = {};
+  const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
+  for (const t of tasks) {
+    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
+      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
+      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
+    }
+    if (t.status !== "completed") continue;
+    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
+    weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
+  }
+  const delays = (t) => t.rolled + t.skipped;
+  const hotspots = tasks.filter((t) => t.status === "open" && delays(t) >= 3).sort((a, b) => delays(b) - delays(a)).slice(0, 10).map(({ title, key, rolled, skipped }) => ({ title, key, rolled, skipped }));
+  return {
+    expensesBySub,
+    doneByCategory,
+    hotspots,
+    weekdayDone,
+    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
+  };
+}
+
+// src/graph-view.js
+var VIEW_TYPE_GRAPH = "rollover-plus-graph";
+var SelfStudyGraphView = class extends import_obsidian10.ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.graph = { nodes: [], edges: [], insights: null };
+    this.pos = /* @__PURE__ */ new Map();
+    this.selectedId = null;
+    this.dragNode = null;
+    this.raf = null;
+    this.still = 0;
+  }
+  getViewType() {
+    return VIEW_TYPE_GRAPH;
+  }
+  getDisplayText() {
+    return "Self-study graph";
+  }
+  getIcon() {
+    return "git-fork";
+  }
+  async onOpen() {
+    this.buildDOM();
+    this.refresh();
+  }
+  async onClose() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = null;
+  }
+  buildDOM() {
+    const root = this.containerEl.children[1];
+    root.empty();
+    root.addClass("rp-graph");
+    const bar = root.createDiv({ cls: "rp-toolbar" });
+    for (const type of Object.keys(this.filters)) {
+      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
+      chip.createSpan({ text: type });
+      chip.addEventListener("click", () => {
+        this.filters[type] = !this.filters[type];
+        chip.toggleClass("is-active", this.filters[type]);
+        this.kick();
+      });
+    }
+    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => {
+      this.pos.clear();
+      this.refresh();
+    });
+    bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
+    const body = root.createDiv({ cls: "rp-graph-body" });
+    this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
+    const side = body.createDiv({ cls: "rp-graph-side" });
+    this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
+    this.insightsEl = side.createDiv({ cls: "rp-side-box" });
+    const toCanvas = (e) => {
+      const r = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    this.canvas.addEventListener("pointerdown", (e) => {
+      const { x, y } = toCanvas(e);
+      const hit = [...this.visibleNodes()].reverse().find((n) => {
+        const p = this.pos.get(n.id);
+        return p && Math.hypot(p.x - x, p.y - y) <= 16;
+      });
+      if (!hit) return;
+      this.dragNode = hit;
+      this.selectedId = hit.id;
+      this.renderInspector(hit);
+      this.kick();
+    });
+    this.registerDomEvent(window, "pointermove", (e) => {
+      const p = this.dragNode && this.pos.get(this.dragNode.id);
+      if (!p) return;
+      Object.assign(p, toCanvas(e));
+      this.kick();
+    });
+    this.registerDomEvent(window, "pointerup", () => {
+      this.dragNode = null;
+    });
+  }
+  visibleNodes() {
+    return (this.graph.nodes || []).filter((n) => this.filters[n.type]);
+  }
+  refresh() {
+    this.graph = buildGraph(this.plugin.state);
+    const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 420;
+    for (const n of this.graph.nodes) {
+      if (this.pos.has(n.id)) continue;
+      const a = Math.random() * Math.PI * 2, r = 55 + Math.random() * 140;
+      this.pos.set(n.id, { x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 });
+    }
+    this.renderInsights();
+    this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
+    this.kick();
+  }
+  renderInspector(node) {
+    const el = this.inspectorEl;
+    el.empty();
+    el.createEl("h4", { text: "Node inspector" });
+    if (!node) {
+      el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." });
+      return;
+    }
+    el.createDiv({ text: `${node.type}: ${node.label}` });
+    for (const [k, v] of Object.entries(node.meta || {})) {
+      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
+      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    }
+  }
+  renderInsights() {
+    const el = this.insightsEl;
+    el.empty();
+    el.createEl("h4", { text: "Self-study insights" });
+    const i = this.graph.insights;
+    const kv = (o) => Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(" · ") || "none";
+    const hot = i.hotspots.map((h) => `${h.title} (${h.rolled + h.skipped})`).join("; ") || "none";
+    [
+      `Expenses: ${kv(i.expensesBySub)}`,
+      `Done by category: ${kv(i.doneByCategory)}`,
+      `Done by weekday: ${kv(i.weekdayDone)}`,
+      `Hotspots: ${hot}`,
+      `Tasks ${i.totals.tasks} · done ${i.totals.done} · dropped ${i.totals.dropped} · open ${i.totals.open}`
+    ].forEach((text) => el.createDiv({ cls: "rp-ins", text }));
+  }
+  // Restarts the loop (filters, drag, refresh); the loop stops itself once the layout has settled.
+  kick() {
+    this.still = 0;
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
+  }
+  tick() {
+    this.raf = null;
+    if (!this.canvas?.isConnected) return;
+    const ctx = this.canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const cw = this.canvas.clientWidth || 640, ch = this.canvas.clientHeight || 420;
+    if (this.canvas.width !== Math.floor(cw * dpr) || this.canvas.height !== Math.floor(ch * dpr)) {
+      this.canvas.width = Math.floor(cw * dpr);
+      this.canvas.height = Math.floor(ch * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const css = getComputedStyle(document.body);
+    const v = (name) => css.getPropertyValue(name).trim();
+    const typeColor = { Task: v("--interactive-accent"), Category: v("--color-orange"), Win: v("--color-green"), Day: v("--color-blue"), Note: v("--color-pink") };
+    const deadColor = v("--color-red"), edgeColor = v("--background-modifier-border"), labelColor = v("--text-muted");
+    ctx.font = `12px ${v("--font-interface") || "sans-serif"}`;
+    const vis = this.visibleNodes();
+    const ids = new Set(vis.map((n) => n.id));
+    const edges = (this.graph.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target));
+    const P = (id) => this.pos.get(id);
+    const pull = (a, b, f) => {
+      a.vx += f.x;
+      a.vy += f.y;
+      b.vx -= f.x;
+      b.vy -= f.y;
+    };
+    for (let i = 0; i < vis.length; i++) {
+      for (let j = i + 1; j < vis.length; j++) {
+        const a = P(vis[i].id), b = P(vis[j].id);
+        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        pull(a, b, { x: dx / d * f, y: dy / d * f });
+      }
+    }
+    for (const e of edges) {
+      const a = P(e.source), b = P(e.target);
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
+      pull(a, b, { x: -dx / d * f, y: -dy / d * f });
+    }
+    let energy = 0;
+    for (const n of vis) {
+      const p = P(n.id);
+      if (this.dragNode?.id === n.id) {
+        p.vx = 0;
+        p.vy = 0;
+        continue;
+      }
+      p.vx = (p.vx + (cw / 2 - p.x) * 25e-4) * 0.84;
+      p.vy = (p.vy + (ch / 2 - p.y) * 25e-4) * 0.84;
+      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx));
+      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy));
+      energy += Math.abs(p.vx) + Math.abs(p.vy);
+    }
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 1;
+    for (const e of edges) {
+      const a = P(e.source), b = P(e.target);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    for (const n of vis) {
+      const p = P(n.id);
+      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = dead ? deadColor : typeColor[n.type] || labelColor;
+      ctx.fill();
+      if (this.selectedId === n.id) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = labelColor;
+        ctx.stroke();
+      }
+      const label = String(n.label);
+      ctx.fillStyle = labelColor;
+      ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, p.x + r + 5, p.y + 3);
+    }
+    const settled = !this.dragNode && energy / Math.max(vis.length, 1) < 0.05;
+    this.still = settled ? this.still + 1 : 0;
+    if (this.still < 300) this.raf = requestAnimationFrame(() => this.tick());
+  }
+};
+
+// src/graph.js
+var withGraph = (Base) => class extends Base {
+  registerGraph() {
+    this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
+    this.syncRibbon();
+    const command = (id, name, fn) => this.addCommand({
+      id,
+      name,
+      checkCallback: (checking) => {
+        if (!this.settings.graphView) return false;
+        if (!checking) void fn();
+        return true;
+      }
+    });
+    command("open-self-study-graph", "Open self-study graph", () => this.openGraph());
+    command("export-self-study-graph", "Export self-study graph (JSON)", () => this.exportGraph());
+  }
+  syncRibbon() {
+    if (this.settings.graphView) this.ribbonEl ||= this.addRibbonIcon("git-fork", "Open self-study graph", () => void this.openGraph());
+    else {
+      this.ribbonEl?.remove();
+      this.ribbonEl = null;
+    }
+  }
+  async openGraph() {
+    const { workspace } = this.app;
+    let [leaf] = workspace.getLeavesOfType(VIEW_TYPE_GRAPH);
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true });
+    }
+    workspace.revealLeaf(leaf);
+  }
+  refreshGraph() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH)) leaf.view?.refresh?.();
+  }
+  exportGraph() {
+    return this.writeExport(`self-study-graph-${isoOf()}.json`, buildGraph(this.state));
+  }
 };
 
 // src/settings.js
-var import_obsidian8 = require("obsidian");
-var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
+var import_obsidian11 = require("obsidian");
+var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -833,8 +2124,8 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
   async templateHeadings() {
     const { template } = this.plugin.dailyConfig();
     if (!template) return [];
-    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian8.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
-    if (!(file instanceof import_obsidian8.TFile)) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian11.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof import_obsidian11.TFile)) return [];
     const { lines } = splitLines(await this.app.vault.read(file));
     const levels = headingLevels(lines);
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
@@ -847,11 +2138,15 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
     const save = async (key, value) => {
       s[key] = value;
       await this.plugin.save();
+      this.plugin.syncRibbon();
       this.plugin.refresh();
     };
-    const toggle = (key, name, desc) => new import_obsidian8.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
-    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian8.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
-    const dropdown = (key, name, desc, options) => new import_obsidian8.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange((v) => save(key, v)));
+    const toggle = (key, name, desc) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
+    const dropdown = (key, name, desc, options, then) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
+      await save(key, v);
+      await then?.(v);
+    }));
     const headingOptions = (selected, empty) => {
       const options = { none: empty, ...Object.fromEntries(headings.map((h) => [h, h])) };
       if (selected && !(selected in options)) options[selected] = `${selected} (saved setting)`;
@@ -891,14 +2186,33 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
     toggle("removeEmptyTodos", "Remove empty tasks in rollover", "Skip empty task boxes (and clean them from the source when moving).");
     toggle("rolloverChildren", "Roll over task children", "Move indented lines beneath a task together with it.");
     text("doneStatusMarkers", "Done status markers", "Checkbox characters that mean done. [-] always means dropped.", (v) => v || "xX-");
+    toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
-    new import_obsidian8.Setting(el).setHeading().setName("Typing");
+    new import_obsidian11.Setting(el).setHeading().setName("Typing");
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
-      "After Enter: @tomorrow, @friday, @2026-12-20, @daily, ! / !! / !!!, and words like завтра, jutro, מחר, next friday, in 3 days, every monday."
+      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! / !!! become task fields."
     );
+    toggle(
+      "implicitDates",
+      "Date words without @",
+      "Also read tomorrow, next friday, in 3 days, every monday, завтра, jutro, mañana, morgen, demain, מחר."
+    );
+    text(
+      "dateLanguages",
+      "Languages for date words",
+      "Comma list of language codes; add any, such as it or cs. English is always on. Fewer languages means fewer false matches.",
+      (v) => v.trim() || DATE_LANGUAGES,
+      DATE_LANGUAGES
+    );
+    toggle(
+      "futureCommands",
+      "Typed commands for held tasks",
+      "A new checkbox `cancel dentist` or `move dentist to friday` changes the matching held task instead of adding one."
+    );
+    toggle("smartPriority", "Guess high priority from words", "Typed tasks that mention rent, tax, passport, urgent and similar get high priority unless you set one.");
     toggle(
       "moveToQueue",
       "Move new checkboxes to the queue",
@@ -910,8 +2224,9 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
       "Commas make subtasks",
       "call Anna, ask about rent → task + subtask. Buy: eggs, milk, bread → Buy + 3 subtasks. 1,200 never splits."
     );
-    toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below.");
-    new import_obsidian8.Setting(el).setHeading().setName("Queue block");
+    toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below. Skipped when the Tasks plugin has already added it.");
+    toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
+    new import_obsidian11.Setting(el).setHeading().setName("Queue block");
     text(
       "taskFile",
       "Task file",
@@ -925,19 +2240,88 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
       "Add a rollover-plus code block to your daily template; optional `limit: 4` inside.",
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4))
     );
-    new import_obsidian8.Setting(el).setHeading().setName("Event log");
+    toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
+    toggle("winsPanel", "Wins panel", "Show today's finished tasks beside the queue.");
+    toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
+    toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
+    toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
+    toggle("dropTasks", "Drop button", "Mark a task [-] so it stops rolling over.");
+    toggle("completeParent", "Finish the parent with its last subtask", "Ticking the last open subtask in the queue also finishes the task above it.");
+    toggle("winPhrases", "Win phrases", "Show a win's %%fx: outcome%% (or the LLM's phrase) instead of the task text.");
+    toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
+    dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
+    if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
+    new import_obsidian11.Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
-    text("exportFolder", "Export folder", "Where the export command writes its JSON.", (v) => v.trim() || "RolloverPlus");
+    text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
+    toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
+    this.clearLogButton(el);
+    new import_obsidian11.Setting(el).setHeading().setName("LLM");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, and phrases for wins. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    dropdown(
+      "llmProvider",
+      "Provider",
+      "Choosing one fills in its address and model.",
+      Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])),
+      async (id) => {
+        const p = PROVIDERS[id];
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        await this.plugin.save();
+        await this.display();
+      }
+    );
+    const provider = PROVIDERS[s.llmProvider];
+    if (!provider?.endpoint) return;
+    if (provider.cli) {
+      dropdown(
+        "llmBridgeMode",
+        "Connection",
+        "The command line runner works on desktop only.",
+        { http: "Local HTTP bridge", cli: "Command line" },
+        () => this.display()
+      );
+    }
+    if (provider.cli && s.llmBridgeMode === "cli") {
+      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program.", void 0, provider.cli);
+      return;
+    }
+    text("llmEndpoint", "Address", "", void 0, provider.endpoint);
+    text("llmModel", "Model", "", void 0, provider.model);
+    new import_obsidian11.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
+      t.inputEl.type = "password";
+      t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
+    });
+  }
+  // First click arms the button for three seconds, the second clears.
+  clearLogButton(el) {
+    let armed = null;
+    new import_obsidian11.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
+      const reset = () => {
+        armed = null;
+        b.setButtonText("Clear");
+      };
+      if (!armed) {
+        armed = setTimeout(reset, 3e3);
+        return b.setButtonText("Click again to clear");
+      }
+      clearTimeout(armed);
+      reset();
+      await this.plugin.clearLog();
+    }));
   }
 };
 
 // src/plugin.js
-var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRollover(withNotes(import_obsidian9.Plugin))))) {
+var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian12.Plugin))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
-    for (const k of Object.keys(features || {})) if (k in DEFAULTS && !(k in saved)) this.settings[k] = features[k];
-    this.state = { skips: {}, wins: [], events: [], ..._state };
+    for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
+    for (const w of this.state.wins) w.id ||= winId();
+    this.savedSettings = structuredClone(this.settings);
+    this.restoreLocal();
+    this.llm = new LLM(() => this.settings);
     this.renderers = /* @__PURE__ */ new Set();
     this.lineCounts = /* @__PURE__ */ new WeakMap();
     this.doneSeen = /* @__PURE__ */ new Map();
@@ -945,6 +2329,7 @@ var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRol
     this.addSettingTab(new RolloverSettingTab(this.app, this));
     this.registerMarkdownCodeBlockProcessor("rollover-plus", async (src, el) => {
       const limit = Math.min(99, Math.max(1, Number(src.match(/limit:\s*(\d+)/i)?.[1] || this.settings.queueLimit)));
+      for (const type of ["mousedown", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
       const entry = { el, fn: () => this.renderQueue(el, limit) };
       this.renderers.add(entry);
       await entry.fn();
@@ -958,9 +2343,13 @@ var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRol
       void this.autoRollover(file);
       void this.snapshotDone(file);
     });
-    this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
+    this.registerCapture();
+    this.registerEditorExtension?.(blockGuard());
+    for (const event of ["file-open", "layout-change"]) {
+      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
+    }
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian9.moment)())?.path && file.path !== this.taskFilePath()) return;
+      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian12.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.refresh(), 300);
     }));
@@ -989,37 +2378,41 @@ var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRol
       }
     });
     this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
+    this.registerGraph();
   }
   onunload() {
     clearTimeout(this.refreshTimer);
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      void this.save();
-    }
-  }
-  async save() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    await this.saveData({ ...this.settings, _state: this.state });
-  }
-  saveSoon() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.save(), 1e3);
+    if (this.saveTimer) void this.save();
   }
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new import_obsidian9.Notice("Rollover Plus is already moving tasks.");
+    if (this.busy) return new import_obsidian12.Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try {
       return await fn();
     } catch (error) {
-      console.error(`Rollover Plus: ${name} failed`, error);
-      new import_obsidian9.Notice(`Rollover Plus: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
+      console.error(`Rollover Plus Next: ${name} failed`, error);
+      new import_obsidian12.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
     } finally {
       this.busy = false;
     }
   }
 };
-RolloverPlusPlugin.helpers = { splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines };
-var plugin_default = RolloverPlusPlugin;
+RolloverPlusNextPlugin.helpers = {
+  splitSubtasks,
+  parseTasks,
+  parseLine,
+  parseTokens,
+  nextOccurrence,
+  rebuildBody,
+  completedLines,
+  detectCommand,
+  matchTask,
+  buildGraph,
+  classify,
+  PROVIDERS,
+  mergeState,
+  blockGuard
+};
+var plugin_default = RolloverPlusNextPlugin;
 module.exports = module.exports.default;

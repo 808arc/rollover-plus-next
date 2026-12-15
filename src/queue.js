@@ -1,40 +1,51 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
-import { splitLines, setField, rank, parseTasks, formatLine, completedLines } from "./markdown";
+import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
+import { parseTokens } from "./dates";
+
+const EDITING = "[contenteditable='true']";
 
 export const withQueue = (Base) => class extends Base {
   refresh() {
     for (const r of [...this.renderers]) {
-      if (r.el.isConnected) void r.fn();
-      else this.renderers.delete(r);
+      if (!r.el.isConnected) this.renderers.delete(r);
+      else if (!r.el.querySelector(EDITING)) void r.fn(); // a title being edited is redrawn when the edit ends
     }
+    this.refreshGraph();
   }
 
   async renderQueue(el, limit) {
+    const s = this.settings;
+    if (!s.dashboard) return el.empty();
     const file = await this.queueFile();
     const today = isoOf();
     const content = file ? await this.app.vault.cachedRead(file) : "";
+    if (el.querySelector(EDITING)) return;
     el.empty(); // after the await, so overlapping renders cannot stack
     if (!file) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
-    const skips = this.state.skips[today] || {};
-    const queue = parseTasks(content, this.settings.doneStatusMarkers)
-      .filter((t) => t.status === "todo" && t.title && !(this.settings.holdScheduled && t.scheduled > today))
+    const skips = (s.queueRotation && this.state.skips[today]) || {};
+    const reviews = this.state.winReviews[today] || {};
+    const queue = parseTasks(content, s.doneStatusMarkers)
+      .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
       .sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority)
         || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today).sort((a, b) => b.ts - a.ts);
+    const wins = this.state.wins.filter((w) => w.day === today)
+      .sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
 
-    const grid = el.createDiv({ cls: "rp-dash" });
-    const qList = this.panel(grid, "Queue", queue.length - limit, () => this.later(file, queue[0]));
+    const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
+    const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
-    const wList = this.panel(grid, "Wins", wins.length - limit);
+    if (!s.winsPanel) return;
+    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     for (const w of wins.slice(0, limit)) {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
       setIcon(row.createSpan({ cls: "rp-check" }), "check");
       row.createSpan({ cls: "rp-text", text: w.outcome });
+      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
     }
   }
 
@@ -49,13 +60,19 @@ export const withQueue = (Base) => class extends Base {
   }
 
   taskRow(list, file, task) {
+    const s = this.settings;
     const item = list.createDiv({ cls: "rp-item" });
-    this.attachSwipe(item, () => this.later(file, task));
+    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
-    row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
+    if (s.inlineEditing) this.attachEdit(text, file, task);
     const actions = row.createDiv({ cls: "rp-actions" });
-    for (const [icon, label, fn] of [["rotate-cw", "Later", () => this.later(file, task)], ["x", "Drop", () => this.drop(file, task)]]) {
+    const buttons = [
+      s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
+      s.dropTasks && ["x", "Drop", () => this.drop(file, task)],
+    ].filter(Boolean);
+    for (const [icon, label, fn] of buttons) {
       const b = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
       setIcon(b, icon);
       b.onclick = (e) => { e.stopPropagation(); fn(); };
@@ -64,16 +81,59 @@ export const withQueue = (Base) => class extends Base {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
       const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
       cb.checked = sub.status === "done";
-      cb.onchange = () => this.toggleSub(file, sub, cb.checked);
+      cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
     }
+  }
+
+  // Click a title to edit it. Enter or leaving the field saves, Escape cancels.
+  attachEdit(text, file, task) {
+    const editing = () => text.matches(EDITING);
+    const finish = (save) => {
+      if (!editing()) return;
+      const value = text.textContent.replace(/\s+/g, " ").trim();
+      text.removeAttribute("contenteditable");
+      if (save && value && value !== task.title) void this.editTitle(file, task, value);
+      else this.refresh();
+    };
+    text.addEventListener("click", () => {
+      if (editing()) return;
+      text.setAttribute("contenteditable", "true");
+      text.focus();
+    });
+    text.addEventListener("keydown", (e) => {
+      if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+      e.preventDefault();
+      finish(e.key === "Enter");
+    });
+    text.addEventListener("blur", () => finish(true));
+  }
+
+  // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
+  async editTitle(file, task, raw) {
+    const today = isoOf();
+    const p = this.parseTyped(raw, today);
+    if (rank(p.priority) <= rank(task.priority)) p.priority = null;
+    const change = await this.editLine(file, task, [formatLine(task, task.mark, rebuildBody(task.body, p.title, p))]);
+    if (!change) return;
+    const key = p.title.toLowerCase();
+    const skips = this.state.skips[today];
+    if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
+    this.log("edited", { key, title: p.title }, file, { was: task.key });
+    if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
+    this.refresh();
+  }
+
+  parseTyped(raw, today) {
+    const s = this.settings;
+    return s.typeToSchedule ? parseTokens(raw, today, { implicit: s.implicitDates, languages: s.dateLanguages }) : { title: raw, changed: false };
   }
 
   // Horizontal swipe = Later. Ignores 28px screen edges (system gestures) and vertical scrolls.
   attachSwipe(el, onSwipe) {
     let sx = 0, sy = 0, dx = 0, active = false, horizontal = false;
     el.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("input, button") || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
+      if (e.target.closest(`input, button, ${EDITING}`) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
       sx = e.clientX; sy = e.clientY; dx = 0; active = true; horizontal = false;
     });
     el.addEventListener("pointermove", (e) => {
@@ -107,7 +167,7 @@ export const withQueue = (Base) => class extends Base {
       return all.join(nl);
     });
     if (old === null) {
-      new Notice("Rollover Plus: that task changed meanwhile. Nothing was edited.");
+      new Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
       return null;
     }
@@ -115,15 +175,29 @@ export const withQueue = (Base) => class extends Base {
   }
 
   async complete(file, task) {
-    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks));
+    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks, this.settings.completionStamp));
     if (!change) return;
     this.addWin(file, task);
-    this.notify(`✓ ${task.effect || task.title}`, [change]);
+    this.notify(`✓ ${this.winText(task)}`, [change]);
   }
 
-  async toggleSub(file, sub, checked) {
-    const lines = checked ? completedLines(sub, isoOf(), false) : [formatLine(sub, " ", setField(sub.body, "completion", null))];
-    if ((await this.editLine(file, sub, lines)) && checked) this.addWin(file, sub);
+  async toggleSub(file, parent, sub, checked) {
+    const s = this.settings;
+    if (!checked) {
+      await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      return this.refresh();
+    }
+    const change = await this.editLine(file, sub, completedLines(sub, isoOf(), false, s.completionStamp));
+    if (!change) return;
+    this.addWin(file, sub);
+    this.refresh();
+    // Last open subtask done → the parent is done too.
+    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
+    if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
+    const parentChange = await this.editLine(file, now, completedLines(now, isoOf(), s.recurringTasks, s.completionStamp));
+    if (!parentChange) return;
+    this.addWin(file, now);
+    this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
   }
 
   async drop(file, task) {
@@ -138,6 +212,15 @@ export const withQueue = (Base) => class extends Base {
     const skips = (this.state.skips = { [day]: this.state.skips[day] || {} })[day]; // keep today only
     skips[task.key] = (skips[task.key] || 0) + 1;
     this.log("skipped", task, file);
+    await this.save();
+    this.refresh();
+  }
+
+  // Sends a win to the end of today's list, so the hidden ones come up.
+  async reviewWin(win) {
+    const day = isoOf();
+    const reviews = (this.state.winReviews = { [day]: this.state.winReviews[day] || {} })[day];
+    reviews[win.id] = (reviews[win.id] || 0) + 1;
     await this.save();
     this.refresh();
   }

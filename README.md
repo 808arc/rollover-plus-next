@@ -1,28 +1,35 @@
-# Rollover Plus
+# Rollover Plus Next
 
-Move unfinished tasks between daily notes without copying and pasting. Rollover Plus has five commands:
+Move unfinished tasks between daily notes without copying and pasting. Rollover Plus Next has seven commands:
 
 - **Rollover to today:** Bring unfinished tasks from your most recent earlier daily note into today's list, or from the last seven daily notes if you choose that in settings.
 - **Rollover to-dos from the past week:** Bring unfinished tasks from the seven most recent earlier daily notes into today.
 - **Rollover to tomorrow:** Send every unfinished task in today's note to tomorrow's note.
 - **Send selection to tomorrow:** Send the selected task or tasks from any Markdown note to tomorrow's note, from the command palette, a hotkey, or the editor's right-click menu.
 - **Export event log (JSON):** Save the event log to a file. See [Event log](#event-log).
+- **Open self-study graph** and **Export self-study graph (JSON):** See [Self-study graph](#self-study-graph).
 
-![Rollover Plus moving sample tasks into today's note](assets/rollover-plus.gif)
+![Rollover Plus Next moving sample tasks into today's note](assets/rollover-plus.gif)
 
-The plugin uses the folder, filename format, and template from Obsidian's Daily Notes plugin or the daily-note settings in Periodic Notes. An optional folder override is available in Rollover Plus settings.
+The plugin uses the folder, filename format, and template from Obsidian's Daily Notes plugin or the daily-note settings in Periodic Notes. An optional folder override is available in Rollover Plus Next settings.
 
 ## Install
 
-1. Create a folder named `rollover-plus` inside `.obsidian/plugins/` in your vault.
+1. Create a folder named `rollover-plus-next` inside `.obsidian/plugins/` in your vault.
 2. Copy `main.js`, `styles.css` and `manifest.json` into that folder.
-3. Restart Obsidian, open **Settings > Community plugins**, and turn on **Rollover Plus**.
+3. Restart Obsidian, open **Settings > Community plugins**, and turn on **Rollover Plus Next**.
 
-Rollover Plus needs Obsidian 1.4.0 or newer.
+Rollover Plus Next needs Obsidian 1.4.0 or newer.
+
+### Moving from Rollover Plus
+
+Before 5.3.0 this plugin had the id `rollover-plus`. Obsidian treats the new id as a different plugin. To keep your settings, event log and wins, copy `data.json` from `.obsidian/plugins/rollover-plus/` into `.obsidian/plugins/rollover-plus-next/` before you turn the new plugin on. Turn the old one off first: both handle the same notes and code block. Hotkeys have to be set again.
+
+The `rollover-plus` code block and the `RolloverPlus/` folder keep their names, so your notes don't change.
 
 ## Where tasks go
 
-By default, tasks that Rollover Plus moves into your day go to a **task file**, `RolloverPlus/Tasks.md`. The file is created the first time it is needed, with a `## Tasks` heading. The Queue block reads from this file, so your daily notes keep only your text.
+By default, tasks that Rollover Plus Next moves into your day go to a **task file**, `RolloverPlus/Tasks.md`. The file is created the first time it is needed, with a `## Tasks` heading. The Queue block reads from this file, so your daily notes keep only your text.
 
 If you clear the **Task file** setting, tasks go under the **Roll over to heading** section of today's daily note instead (by default, the first heading that contains "task", or the end of the note if there is none). In that case today's daily note must already exist before you run a rollover to today.
 
@@ -80,7 +87,7 @@ After a rollover or a move, the notice shows an **Undo** link. Clicking it resto
 
 ## Task lines
 
-A task is a normal Markdown checkbox. Rollover Plus adds fields in square brackets at the end of the line:
+A task is a normal Markdown checkbox. Rollover Plus Next adds fields in square brackets at the end of the line:
 
 ```markdown
 - [ ] Call Anna %%fx: she said yes%% [scheduled:: 2026-12-20] [priority:: high] [repeat:: every monday]
@@ -91,16 +98,16 @@ A task is a normal Markdown checkbox. Rollover Plus adds fields in square bracke
 - **`%%fx: ...%%`** (optional): the outcome shown in the Wins list when you finish the task. If it's missing, the task text is shown instead. Obsidian hides `%%...%%` comments in reading view.
 - **`[scheduled:: YYYY-MM-DD]`** (optional): the day the task is due to appear. Until then it is held: it doesn't move on rollover and doesn't appear in the Queue. Needs **Hold scheduled tasks** on, which is the default.
 - **`[priority:: highest | high | medium | low | lowest]`** (optional): sets the order when tasks are rolled over and in the Queue. Tasks with `high` or `highest` are shown in bold in the Queue. Tasks without a priority sort between `medium` and `low`.
-- **`[repeat:: ...]`** (optional): when you finish the task, Rollover Plus adds its next occurrence below. Accepted values: `every day`, `every week`, `every month`, `every year`, `every 3 days` (or any number with days, weeks, months or years), and `every monday` (any weekday name). The next date is counted from the scheduled date if it is in the future, otherwise from today.
-- **`[completion:: YYYY-MM-DD]`**: added by Rollover Plus when you finish the task. You don't need to write it.
+- **`[repeat:: ...]`** (optional): when you finish the task, Rollover Plus Next adds its next occurrence below. Accepted values: `every day`, `every week`, `every month`, `every year`, `every 3 days` (or any number with days, weeks, months or years), `every monday` (any weekday name), `every monday and thursday`, `every weekday`, and `every month on the 15th`. The next date is counted from the scheduled date if it is in the future, otherwise from today.
+- **`[completion:: YYYY-MM-DD]`**: added by Rollover Plus Next when you finish the task. You don't need to write it.
 - **`[cancelled:: YYYY-MM-DD]`**: added when you drop a task. You don't need to write it.
 - **`^block-id`** at the end of the line is kept as it is.
 
-You can write the fields yourself, or let Rollover Plus write them from words you type (see below).
+You can write the fields yourself, or let Rollover Plus Next write them from words you type (see below).
 
 ## Typed tasks
 
-When you press Enter at the end of a checkbox line in a capture note (see **Capture from folders**), Rollover Plus reads that line and:
+When you press Enter at the end of a new checkbox line, or move the cursor off it, in a capture note (see **Capture from folders**), Rollover Plus Next reads that line and:
 
 - turns typed dates and priority into fields, and removes the typed words from the text;
 - splits the line into a task and subtasks if it has commas (see below);
@@ -115,20 +122,29 @@ Type a date as one word after `@`, or as a phrase without `@`:
 - `@today`, `@tomorrow` (or `@tmrw`), `@friday`, `@2026-12-20`
 - `on friday`: the next Friday after today.
 - `next friday`: the same, but if that Friday is within the next 3 days, the one after it.
-- `day after tomorrow`, `next week` (seven days from today)
-- `in 3 days`
+- `day after tomorrow`, `next week`, `next month`, `next year` (counted from today)
+- `in 3 days`, `in 2 weeks`, `in 3 months`, `in 2 years`, or `@in3d`, `@in2w`, `@in3m`, `@in2y`
+- `15 march`, `march 15`, `15 march 2027`: the next time that date comes, unless you give a year. A month first is read as a date only at the end of the text.
 - `@daily`, `@weekly`, `@monthly`, `@yearly` (these set the repeat)
 
 A weekday with `@` (such as `@friday`) means the next time that day comes, after today.
 
-Words in other languages work the same way:
+Other languages work the same way. These are on by default:
 
-- **Russian:** сегодня, завтра, послезавтра, на следующей неделе, через 3 дня, понедельник to воскресенье, в пятницу, ежедневно, еженедельно, ежемесячно, ежегодно, каждый день, каждую неделю, каждый понедельник.
-- **Ukrainian:** сьогодні, завтра, післязавтра, наступного тижня, через 3 дні, понеділок to неділя, у п'ятницю, щодня, щотижня, щомісяця, щороку, кожного дня, кожного тижня.
-- **Polish:** dziś, dzisiaj, jutro, pojutrze, w przyszłym tygodniu, za 3 dni, poniedziałek to niedziela, w piątek, codziennie, co tydzień, co miesiąc, co rok, każdego dnia, w każdy poniedziałek.
-- **Hebrew:** היום, מחר, מחרתיים, בשבוע הבא, בעוד 3 ימים, ראשון to שבת, ביום שני, כל יום, כל יום שני.
+| Language | Examples |
+|---|---|
+| English | `tomorrow`, `on friday`, `next friday`, `in 3 days`, `next week`, `every monday`, `every day` |
+| Russian | `завтра`, `в пятницу`, `через 3 дня`, `на следующей неделе`, `каждый понедельник`, `каждый день` |
+| Ukrainian | `завтра`, `у п'ятницю`, `через 3 дні`, `наступного тижня`, `кожного понеділка`, `кожного дня` |
+| Polish | `jutro`, `w piątek`, `za 3 dni`, `w przyszłym tygodniu`, `w każdy poniedziałek`, `każdego dnia` |
+| Hebrew | `מחר`, `ביום שישי`, `בעוד 3 ימים`, `בשבוע הבא`, `כל יום שני`, `כל יום` |
+| Spanish | `mañana`, `el viernes`, `en 3 días`, `la próxima semana`, `cada lunes`, `cada día` |
+| German | `morgen`, `am Freitag`, `in 3 Tagen`, `nächste Woche`, `jeden Montag`, `jeden Tag` |
+| French | `demain`, `le vendredi`, `dans 3 jours`, `la semaine prochaine`, `chaque lundi`, `chaque jour` |
 
-Words in a language are recognised whatever language the rest of the note is in.
+Most of these words come from the language data built into Obsidian, so you can add other languages. Put their codes, such as `it` or `cs`, in **Languages for date words**. Italian, Portuguese, Dutch, Czech, Swedish and Turkish also understand "every monday" and "every 2 weeks". Any other language understands tomorrow, next week, "in 3 days", dates such as "15 march", and weekdays typed with `@`.
+
+A task is checked against every language in the list, so a shorter list means fewer accidental matches. `morgen`, for example, also means "morning" in German.
 
 ### Priority
 
@@ -136,7 +152,16 @@ Type `!` (medium), `!!` (high) or `!!!` (highest) as its own word, or `!!` or `!
 
 ### Repeating
 
-Type `@daily`, `@weekly`, `@monthly` or `@yearly`, or a phrase such as `every monday`, `every day`, `every 2 weeks`, or the Russian, Ukrainian, Polish or Hebrew forms above. Each sets `[repeat:: ...]`.
+Type `@daily`, `@weekly`, `@monthly`, `@quarterly` or `@yearly`, or a phrase. Each sets `[repeat:: ...]`:
+
+- any weekday: `every monday`, `every monday and thursday`, `on mondays`
+- `every weekday` (Monday to Friday), `every weekend` (Saturday)
+- `every day`, `every week`, `every month`, `every year`
+- `every 2 weeks`, `every 3 months`, `every other week`
+- `every 15th` or `every month on the 15th`. In shorter months, the 31st means the last day.
+- `every year on march 15`
+
+Weekdays and units work in all the languages in the table above, for example `каждые 2 недели`, `co 3 miesiące`, `cada viernes`, `montags`.
 
 ### Commas make subtasks
 
@@ -147,6 +172,15 @@ With **Commas make subtasks** on (the default), a typed task with commas is spli
 - A comma between digits, such as `1,200`, never splits.
 
 This applies only to top-level tasks, not to tasks that are already indented.
+
+### Commands for held tasks
+
+A task scheduled for a later day is out of sight. To change it without looking for it, type a new checkbox:
+
+- `- [ ] cancel dentist` marks the held task "dentist" as dropped.
+- `- [ ] move dentist to friday` gives it a new date.
+
+The line you typed is then removed, and the notice has an **Undo** link. A held task matches when it shares more than half of the words you typed. If none matches, your line stays an ordinary task. This works in all eight languages above, for example `отмени врача` or `przenieś raport na piątek`.
 
 ## Queue and Wins block
 
@@ -160,10 +194,14 @@ limit: 4
 
 The `limit: 4` line is optional. It sets how many tasks each list shows, from 1 to 99. Without it, the **Visible tasks** setting is used (default 4). The two lists sit side by side, or one above the other on narrow screens.
 
-- **Queue:** open tasks from the task file (or from today's note, if the task file is blank). Tasks you postponed today come last. Otherwise the order is priority, then scheduled date, then position in the note. Held tasks are not shown. `+N` shows how many are hidden. Clicking `+N` in the Queue postpones the top task.
+- **Queue:** open tasks from the task file (or from today's note, if the task file is blank). Tasks you postponed today come last. Otherwise the order is priority, then scheduled date, then position in the note. Held tasks are not shown. `+N` shows how many are hidden. Clicking `+N` postpones the top task in the Queue, or shows the next win in Wins.
 - **Wins:** tasks you finished today, shown by their outcome text (or task text).
 
-Each Queue task has a checkbox (finish it), a **Later** button (move it down for today), and a **Drop** button (mark it dropped). Swiping a task sideways on a phone or tablet does the same as **Later**. Subtasks have their own checkboxes.
+Each Queue task has a checkbox (finish it), a **Later** button (move it down for today), and a **Drop** button (mark it dropped). Swiping a task sideways on a phone or tablet does the same as **Later**. Subtasks have their own checkboxes, and ticking the last open one also finishes the task above it.
+
+In Live Preview the block is protected: the cursor skips it and typing cannot change it. To change its `limit` or remove it, switch the note to Source mode.
+
+Click a task's text to edit it. Enter saves and Escape cancels. Typed dates and `!` work here too. An edit can raise a task's priority but not lower it.
 
 Finishing a task from the Queue or from the note adds `[completion:: ...]`, adds the next occurrence if the task repeats, and records a win. Ticking a task with `-` in the note drops it.
 
@@ -175,7 +213,7 @@ Checkboxes you type in the task file are read the same way as those in daily not
 
 ## Settings
 
-Default values are in brackets. Every setting is on the Rollover Plus settings tab.
+Default values are in brackets. Every setting is on the Rollover Plus Next settings tab.
 
 ### Rollover
 
@@ -189,32 +227,74 @@ Default values are in brackets. Every setting is on the Rollover Plus settings t
 - **Remove empty tasks in rollover** [on]: skip empty task boxes. When moving, they are also removed from the source.
 - **Roll over task children** [on]: move indented lines under a task together with it.
 - **Done status markers** [`xX-`]: characters that count as done. Any character listed here, such as `x` or `X`, counts as done. `[-]` is always treated as dropped.
+- **Undo link in notices** [on]: show an **Undo** link after a rollover, move or queue action.
 - **Hold scheduled tasks** [on]: a task with a `[scheduled::]` date later than the day it would move to stays where it is until that day.
 - **Most important first** [on]: rolled tasks are ordered by `[priority::]`. Tasks with the same priority keep their order.
 
 ### Typing
 
 - **Dates and priority in typed tasks** [on]: after Enter, turn typed `@` dates, phrases and `!` priorities into fields.
+- **Date words without @** [on]: also read words such as `tomorrow` or `next friday`. Off means only `@` dates are read.
+- **Languages for date words** [`en, ru, uk, pl, he, es, de, fr`]: see [Dates](#dates). English is always on.
+- **Typed commands for held tasks** [on]: see [Commands for held tasks](#commands-for-held-tasks).
+- **Guess high priority from words** [off]: typed tasks that mention rent, tax, passport, urgent and similar get high priority, unless you set one.
 - **Move new checkboxes to the queue** [on]: a top-level checkbox you type in a note moves to the task file (or under today's Tasks heading, if the task file is blank). Indented checkboxes stay where you type them.
 - **Capture from folders** [blank]: which notes count as capture notes. Blank means the daily notes folder, plus any note named as a date. `/` means the whole vault. A comma list of folders, such as `Journal, Inbox`, means only those folders. If your daily notes are in the vault root, blank means the whole vault.
 - **Commas make subtasks** [on]: split typed tasks at commas. See [Commas make subtasks](#commas-make-subtasks).
-- **Repeating tasks** [on]: when you finish a task with `[repeat::]`, add its next occurrence below.
+- **Repeating tasks** [on]: when you finish a task with `[repeat::]`, add its next occurrence below. If the Tasks plugin has already added it, a second one is not added.
+- **Completion date** [on]: finishing a task adds `[completion::]`. Repeating tasks always get it.
 
 ### Queue block
 
 - **Task file** [`RolloverPlus/Tasks.md`]: where typed checkboxes and rolled-over tasks go, and where the Queue reads from. Blank means tasks stay under today's Tasks heading.
 - **Visible tasks** [4]: how many tasks each list in the block shows by default. A `limit:` line in the block overrides it. Allowed values are 1 to 99.
+- **Show the block** [on]: off leaves the code blocks empty.
+- **Wins panel**, **Edit in the queue**, **Later button**, **Swipe for later**, **Drop button**, **Finish the parent with its last subtask** [all on]: turn off the parts you don't want.
+- **Win phrases** [on]: wins show the task's `%%fx: ...%%` outcome. Off shows the task text.
+- **Stock phrase for other wins** [off]: wins without an outcome show a fixed phrase, such as `Open loop closed`.
+- **Win tone** [Clinical / minimal]: the style of stock phrases and of LLM phrases.
 
 ### Event log
 
 - **Record events** [on]: keep a log of created, rolled, skipped, completed, dropped and moved tasks. Turning it off stops new events; existing ones stay.
-- **Export folder** [`RolloverPlus`]: where the export command writes its JSON file.
+- **Export folder** [`RolloverPlus`]: where the export commands write their JSON files.
+- **Self-study graph** [on]: the graph tab, its ribbon icon and its commands.
+- **Clear event log**: removes all recorded events and wins. It asks for a second click and cannot be undone.
+
+### LLM
+
+See [LLM](#llm-optional).
 
 ## Exporting the event log
 
-When **Record events** is on, Rollover Plus keeps a record of what happened to tasks: created, rolled over, moved, skipped (postponed), completed and dropped. It also keeps the list of wins. Both are stored in the plugin's data file, and each keeps the most recent 5,000 entries.
+When **Record events** is on, Rollover Plus Next keeps a record of what happened to tasks: created, edited, scheduled, rolled over, moved, skipped (postponed), completed, reopened by undo, dropped and cancelled. It also keeps the list of wins. Both are stored in the plugin's data file, and each keeps the most recent 5,000 entries.
+
+**Several devices:** the log, wins and settings are kept in the plugin's `data.json`. When a sync brings in another device's copy, the two are merged, so wins from both stay. Each device also keeps its own copy of the log in case a sync replaces the file. Your sync has to include plugin settings, and every device needs version 5.3.0 or later, because older versions still overwrite the file.
 
 Run **Export event log (JSON)** from the command palette to save them as `rollover-plus-log-YYYY-MM-DD.json` in the export folder. Running it again on the same day replaces that day's file.
+
+## Self-study graph
+
+**Open self-study graph** (also on the ribbon) draws your tasks, their categories, wins, days and notes as a graph. It is built from the event log, so it starts empty and needs **Record events** on.
+
+- Click a node to see its details, or drag it. The buttons at the top show or hide each kind of node.
+- **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
+- Categories such as Shelter, Food, Work or Health are guessed from words in the task text, mostly English, with some Russian, Ukrainian and Polish.
+
+**Export self-study graph (JSON)** saves it as `self-study-graph-YYYY-MM-DD.json` in the export folder.
+
+## LLM (optional)
+
+This is off by default, and while it is off the plugin sends nothing over the network. Turn on **Use an LLM** and choose a provider: Anthropic, Gemini, OpenAI, OpenRouter, Ollama, any OpenAI-compatible address, or a local bridge or command line for Claude Code or Google Antigravity. The command line works on desktop only.
+
+When it is on:
+
+- a task you type gets a suggested priority and outcome, unless it already has them;
+- a win without an outcome gets a short phrase in the **Win tone**.
+
+Tasks are saved first and the suggestion is added when it arrives, so a slow or failed request changes nothing.
+
+**Privacy:** the text of those tasks is sent to the provider you choose. The API key is stored as plain text in the plugin's `data.json`, so be careful if you sync or share your vault's `.obsidian` folder.
 
 ## Requirements
 
@@ -228,4 +308,4 @@ The source is in `src/`. Run `npm install`, then `npm run build` to bundle it in
 
 ## Attribution
 
-Rollover Plus is based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions. The upstream project is available under the MIT License. See [LICENSE](LICENSE).
+Rollover Plus Next is based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions. The upstream project is available under the MIT License. See [LICENSE](LICENSE).

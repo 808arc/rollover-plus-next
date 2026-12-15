@@ -107,7 +107,7 @@ export const withRollover = (Base) => class extends Base {
         else result.kept = true;
       }
     } catch (error) {
-      if (result.changes.length) this.notify("Rollover Plus: rollover stopped halfway.", result.changes);
+      if (result.changes.length) this.notify("Rollover Plus Next: rollover stopped halfway.", result.changes);
       throw error;
     }
     for (const b of moved) this.log("rolled", b, dest, { from: sources.find((src) => src.blocks.includes(b))?.file.path });
@@ -143,9 +143,9 @@ export const withRollover = (Base) => class extends Base {
 
   async rolloverToToday(count = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
     const dest = this.taskFilePath() ? await this.queueFile() : this.dailyNote(moment());
-    if (!dest) return new Notice("Rollover Plus: create or open today's daily note first.");
+    if (!dest) return new Notice("Rollover Plus Next: create or open today's daily note first.");
     const sources = await this.sourcesFrom(this.notesBefore(moment(), count), isoOf());
-    if (!sources.length) return new Notice("Rollover Plus: no unfinished tasks in earlier daily notes.");
+    if (!sources.length) return new Notice("Rollover Plus Next: no unfinished tasks in earlier daily notes.");
     this.report(await this.moveBlocks(sources, dest), this.taskFilePath() ? "the task file" : "today");
   }
 
@@ -172,11 +172,11 @@ export const withRollover = (Base) => class extends Base {
 
   async rolloverToTomorrow() {
     const src = this.dailyNote(moment());
-    if (!src) return new Notice("Rollover Plus: no daily note for today.");
+    if (!src) return new Notice("Rollover Plus Next: no daily note for today.");
     const tomorrow = moment().add(1, "day");
     const content = await this.app.vault.read(src);
     const blocks = this.collect(content, isoOf(tomorrow));
-    if (!blocks.length) return new Notice("Rollover Plus: no unfinished tasks in today's note.");
+    if (!blocks.length) return new Notice("Rollover Plus Next: no unfinished tasks in today's note.");
     const dest = await this.ensureDailyNote(tomorrow);
     this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
   }
@@ -191,10 +191,10 @@ export const withRollover = (Base) => class extends Base {
   async sendSelection(editor, file) {
     const content = editor.getValue();
     const blocks = this.selectedBlocks(editor);
-    if (!blocks.length) return new Notice("Rollover Plus: put the cursor on an unfinished task, or select some.");
+    if (!blocks.length) return new Notice("Rollover Plus Next: put the cursor on an unfinished task, or select some.");
     const tomorrow = moment().add(1, "day");
     const dest = await this.ensureDailyNote(tomorrow);
-    if (dest.path === file.path) return new Notice("Rollover Plus: these tasks are already in tomorrow's note.");
+    if (dest.path === file.path) return new Notice("Rollover Plus Next: these tasks are already in tomorrow's note.");
     const write = async (next) => {
       if (editor.getValue() !== content) return false;
       this.editorReplace(editor, content, next);

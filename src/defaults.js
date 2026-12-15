@@ -1,4 +1,5 @@
 import { moment } from "obsidian";
+import { DATE_LANGUAGES } from "./date-words";
 
 export const ISO = "YYYY-MM-DD";
 export const isoOf = (m = moment()) => m.format(ISO);
@@ -27,4 +28,29 @@ export const DEFAULTS = {
   queueLimit: 4,
   taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
+  undoToast: true,
+  implicitDates: true,
+  dateLanguages: DATE_LANGUAGES,
+  futureCommands: true,
+  completionStamp: true,
+  smartPriority: false,
+  dashboard: true,
+  winsPanel: true,
+  queueRotation: true,
+  swipeGestures: true,
+  inlineEditing: true,
+  dropTasks: true,
+  completeParent: true,
+  winPhrases: true,
+  tonePhrases: false,
+  graphView: true,
+  llm: false, // off = no network requests at all
+  llmProvider: "offline",
+  llmBridgeMode: "http",
+  llmCliCommand: "",
+  llmEndpoint: "",
+  llmApiKey: "",
+  llmModel: "",
+  winTone: "clinical",
+  customWinPrompt: "2-4 word concrete positive outcome in the same language as the task",
 };

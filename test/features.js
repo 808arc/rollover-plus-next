@@ -1,0 +1,644 @@
+// Tests for the features added in 5.3: languages, commands, graph, LLM, inline edit and the new switches.
+const assert = require("assert");
+const Module = require("module");
+const path = require("path");
+const { obsidian, makeApp, notices } = require("./mock-obsidian");
+const load = Module._load;
+Module._load = function (req, ...rest) { return req === "obsidian" ? obsidian : load.call(this, req, ...rest); };
+const Plugin = require(path.join(__dirname, "..", "main.js"));
+const { parseTokens, nextOccurrence, rebuildBody, detectCommand, matchTask, buildGraph, classify } = Plugin.helpers;
+const D = (n) => obsidian.moment().add(n, "day").format("YYYY-MM-DD");
+const TODAY = D(0);
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const TF = "RolloverPlus/Tasks.md";
+const NOTE = `Journal/${TODAY}.md`;
+console.warn = () => {};
+
+let pass = 0, fail = 0;
+async function t(name, fn) {
+  try { await fn(); pass++; }
+  catch (e) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 9).join("\n   ")); }
+}
+
+function fakeEditor(lines) {
+  const ed = {
+    cursor: { line: 0, ch: 0 },
+    getLine: (n) => lines[n] ?? "",
+    lineCount: () => lines.length,
+    getValue: () => lines.join("\n"),
+    getCursor: () => ed.cursor,
+    offsetToPos(off) { const b = lines.join("\n").slice(0, off).split("\n"); return { line: b.length - 1, ch: b.at(-1).length }; },
+    replaceRange(text, from, to = from) {
+      const src = lines.join("\n");
+      const off = (p) => lines.slice(0, p.line).reduce((s, l) => s + l.length + 1, 0) + p.ch;
+      lines.splice(0, lines.length, ...(src.slice(0, off(from)) + text + src.slice(off(to))).split("\n"));
+    },
+  };
+  return ed;
+}
+
+async function setup(tasks = "## Tasks\n", data = null) {
+  const app = makeApp("Journal");
+  await app.vault.createFolder("Journal");
+  await app.vault.createFolder("RolloverPlus");
+  await app.vault.create(TF, tasks);
+  await app.vault.create(NOTE, "");
+  const plugin = new Plugin(app, { id: "rollover-plus-next" });
+  plugin._data = data;
+  await plugin.onload();
+  const el = document.body.createDiv();
+  await plugin.processors["rollover-plus"]("", el, {});
+  const type = async (p, lines) => {
+    const file = app.vault.getAbstractFileByPath(p);
+    app.vault.set(p, lines.join("\n"));
+    const editor = fakeEditor(lines);
+    app.workspace.emit("editor-change", editor, { file });
+    lines.push(""); editor.cursor = { line: lines.length - 1, ch: 0 };
+    app.workspace.emit("editor-change", editor, { file });
+    await tick();
+    return lines;
+  };
+  return { app, plugin, el, type, get: (p) => app.vault.get(p), tasks: () => app.vault.get(TF) };
+}
+const tickBox = async (cb, on = true) => { cb.checked = on; cb.dispatchEvent(new window.Event("change")); await tick(); };
+const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { reply.calls.push(req); return { status, json }; }; reply.calls = []; };
+
+(async () => {
+  const R = "2026-12-13"; // Sunday
+  for (const [input, want] of [
+    ["dentist next tuesday", { title: "dentist", scheduled: "2026-12-22" }],
+    ["pan mañana", { title: "pan", scheduled: "2026-12-14" }],
+    ["banco el viernes", { title: "banco", scheduled: "2026-12-18" }],
+    ["pagar en 3 días", { title: "pagar", scheduled: "2026-12-16" }],
+    ["pagar dentro de 3 días", { title: "pagar", scheduled: "2026-12-16" }],
+    ["Brot übermorgen", { title: "Brot", scheduled: "2026-12-15" }],
+    ["Zahnarzt am Freitag", { title: "Zahnarzt", scheduled: "2026-12-18" }],
+    ["Bericht in 3 Tagen", { title: "Bericht", scheduled: "2026-12-16" }],
+    ["sport jeden Montag", { title: "sport", repeat: "every monday" }],
+    ["pain demain", { title: "pain", scheduled: "2026-12-14" }],
+    ["poste aujourd’hui", { title: "poste", scheduled: "2026-12-13" }],
+    ["sport chaque lundi", { title: "sport", repeat: "every monday" }],
+    ["в среду врач", { title: "врач", scheduled: "2026-12-16" }],
+    ["звіт за 3 дні", { title: "звіт", scheduled: "2026-12-16" }],
+    ["כל יום שני ספורט", { title: "ספורט", repeat: "every monday" }],
+    ["tea @in3d", { title: "tea", scheduled: "2026-12-16" }],
+    ["fix @constructor", { title: "fix @constructor", changed: false }],
+    ["write weekly report", { title: "write weekly report", changed: false }],
+  ]) {
+    await t(`date words: ${input}`, () => {
+      const got = parseTokens(input, R);
+      for (const [k, v] of Object.entries(want)) assert.strictEqual(got[k], v, `${k}: ${JSON.stringify(got)}`);
+    });
+  }
+  const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  await t("every weekday name, in every language", () => {
+    const rows = {
+      en: ["every", "sunday monday tuesday wednesday thursday friday saturday"],
+      ru: ["", "каждое_воскресенье каждый_понедельник каждый_вторник каждую_среду каждый_четверг каждую_пятницу каждую_субботу"],
+      uk: ["", "кожної_неділі кожного_понеділка кожного_вівторка кожної_середи кожного_четверга кожної_п’ятниці кожної_суботи"],
+      pl: ["", "w_każdą_niedzielę w_każdy_poniedziałek w_każdy_wtorek w_każdą_środę w_każdy_czwartek w_każdy_piątek w_każdą_sobotę"],
+      he: ["כל יום", "ראשון שני שלישי רביעי חמישי שישי שבת"],
+      es: ["cada", "domingo lunes martes miércoles jueves viernes sábado"],
+      de: ["jeden", "Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag"],
+      fr: ["chaque", "dimanche lundi mardi mercredi jeudi vendredi samedi"],
+      it: ["ogni", "domenica lunedì martedì mercoledì giovedì venerdì sabato"],
+      cs: ["", "každou_neděli každé_pondělí každé_úterý každou_středu každý_čtvrtek každý_pátek každou_sobotu"],
+    };
+    for (const [lang, [every, days]] of Object.entries(rows)) {
+      days.split(" ").forEach((d, i) => {
+        const got = parseTokens(`x ${every} ${d.replace(/_/g, " ")}`, R, { languages: lang });
+        assert.deepStrictEqual([got.title, got.repeat], ["x", `every ${DAYS[i]}`], `${lang} ${d}`);
+      });
+    }
+  });
+  await t("every day, week, month and year, also by number", () => {
+    const rows = {
+      en: "every day|every week|every month|every year|every 2 weeks|every 3 months",
+      ru: "каждый день|каждую неделю|каждый месяц|каждый год|каждые 2 недели|каждые 3 месяца",
+      uk: "кожен день|кожного тижня|кожного місяця|кожного року|кожні 2 тижні|кожні 3 місяці",
+      pl: "każdego dnia|co tydzień|co miesiąc|co rok|co 2 tygodnie|co 3 miesiące",
+      he: "כל יום|כל שבוע|כל חודש|כל שנה|כל שבועיים|כל 3 חודשים",
+      es: "cada día|cada semana|cada mes|cada año|cada 2 semanas|cada 3 meses",
+      de: "jeden Tag|jede Woche|jeden Monat|jedes Jahr|alle 2 Wochen|alle 3 Monate",
+      fr: "chaque jour|chaque semaine|chaque mois|chaque année|toutes les 2 semaines|tous les 3 mois",
+      it: "ogni giorno|ogni settimana|ogni mese|ogni anno|ogni 2 settimane|ogni 3 mesi",
+      pt: "cada dia|cada semana|cada mês|cada ano|cada 2 semanas|cada 3 meses",
+      nl: "elke dag|elke week|elke maand|elk jaar|elke 2 weken|elke 3 maanden",
+      sv: "varje dag|varje vecka|varje månad|varje år|var 2 veckor|var 3 månader",
+      tr: "her gün|her hafta|her ay|her yıl|her 2 hafta|her 3 ay",
+    };
+    for (const [lang, list] of Object.entries(rows)) {
+      const got = list.split("|").map((p) => { const r = parseTokens(`x ${p}`, R, { languages: lang }); return r.title === "x" ? r.repeat : `${p}: ${JSON.stringify(r)}`; });
+      assert.deepStrictEqual(got, ["every day", "every week", "every month", "every year", "every 2 weeks", "every 3 months"], lang);
+    }
+  });
+  await t("in N weeks, months, years and next week, month, year", () => {
+    const rows = {
+      en: "in 2 weeks|in 3 months|in 2 years|next week|next month|next year",
+      ru: "через 2 недели|через 3 месяца|через 2 года|на следующей неделе|в следующем месяце|в следующем году",
+      uk: "через 2 тижні|за 3 місяці|через 2 роки|наступного тижня|наступного місяця|наступного року",
+      pl: "za 2 tygodnie|za 3 miesiące|za 2 lata|w przyszłym tygodniu|w przyszłym miesiącu|w przyszłym roku",
+      he: "בעוד שבועיים|בעוד 3 חודשים|בעוד 2 שנים|בשבוע הבא|בחודש הבא|בשנה הבאה",
+      es: "en 2 semanas|en 3 meses|en 2 años|la próxima semana|el próximo mes|el próximo año",
+      de: "in 2 Wochen|in 3 Monaten|in 2 Jahren|nächste Woche|nächsten Monat|nächstes Jahr",
+      fr: "dans 2 semaines|dans 3 mois|dans 2 ans|la semaine prochaine|le mois prochain|l’année prochaine",
+      tr: "2 hafta sonra|3 ay sonra|2 yıl sonra|gelecek hafta|gelecek ay|gelecek yıl",
+    };
+    for (const [lang, list] of Object.entries(rows)) {
+      const got = list.split("|").map((p) => { const r = parseTokens(`x ${p}`, R, { languages: lang }); return r.title === "x" ? r.scheduled : `${p}: ${JSON.stringify(r)}`; });
+      assert.deepStrictEqual(got, ["2026-12-27", "2027-03-13", "2028-12-13", "2026-12-20", "2027-01-13", "2027-12-13"], lang);
+    }
+  });
+  for (const [input, want] of [
+    ["gym every monday and thursday", { title: "gym", repeat: "every monday and thursday" }],
+    ["gym every monday, wednesday and friday", { title: "gym", repeat: "every monday, wednesday and friday" }],
+    ["спорт каждый понедельник и среду", { title: "спорт", repeat: "every monday and wednesday" }],
+    ["standup every weekday", { title: "standup", repeat: "every weekday" }],
+    ["зарядка по будням", { title: "зарядка", repeat: "every weekday" }],
+    ["trash on mondays", { title: "trash", repeat: "every monday" }],
+    ["rent every 15th", { title: "rent", repeat: "every month on the 15th" }],
+    ["rent every month on 1", { title: "rent", repeat: "every month on the 1st" }],
+    ["оренда кожного 5 числа", { title: "оренда", repeat: "every month on the 5th" }],
+    ["call every other week", { title: "call", repeat: "every 2 weeks" }],
+    ["report @quarterly", { title: "report", repeat: "every 3 months" }],
+    ["tax 15 march", { title: "tax", scheduled: "2027-03-15" }],
+    ["tax on march 15th", { title: "tax", scheduled: "2027-03-15" }],
+    ["tax dec 20", { title: "tax", scheduled: "2026-12-20" }],
+    ["отчёт 15 марта", { title: "отчёт", scheduled: "2027-03-15" }],
+    ["raport 15 marca 2028", { title: "raport", scheduled: "2028-03-15" }],
+    ["Steuer am 15. März", { title: "Steuer", scheduled: "2027-03-15" }],
+    ["impuesto 15 de marzo", { title: "impuesto", scheduled: "2027-03-15" }],
+    ["מס 15 במרץ", { title: "מס", scheduled: "2027-03-15" }],
+    ["birthday every year on march 15", { title: "birthday", repeat: "every year", scheduled: "2027-03-15" }],
+    ["trip @in2w", { title: "trip", scheduled: "2026-12-27" }],
+    ["trip @in3m", { title: "trip", scheduled: "2027-03-13" }],
+    ["may 5 people come", { title: "may 5 people come", changed: false }],
+    ["party 31 february", { title: "party 31 february", changed: false }],
+    ["run every 0 days", { title: "run every 0 days", changed: false }],
+    ["buy 2 months supply", { title: "buy 2 months supply", changed: false }],
+  ]) {
+    await t(`dates: ${input}`, () => {
+      const got = parseTokens(input, R);
+      for (const [k, v] of Object.entries(want)) assert.strictEqual(got[k], v, `${k}: ${JSON.stringify(got)}`);
+      if (got.repeat) assert.ok(nextOccurrence(R, got.repeat) > R, "the repeat has a next date");
+    });
+  }
+  await t("next dates for the new repeats", () => {
+    const next = (r, from = R) => nextOccurrence(from, r);
+    assert.deepStrictEqual([next("every monday and thursday"), next("every monday and thursday", "2026-12-14")], ["2026-12-14", "2026-12-17"]);
+    assert.deepStrictEqual([next("every weekday"), next("every weekday", "2026-12-18")], ["2026-12-14", "2026-12-21"]);
+    assert.deepStrictEqual([next("every month on the 15th"), next("every month on the 15th", "2026-12-15")], ["2026-12-15", "2027-01-15"]);
+    assert.deepStrictEqual([next("every month on the 31st", "2027-01-31"), next("every month on the 31st", "2027-02-28")], ["2027-02-28", "2027-03-31"]);
+    assert.deepStrictEqual([next("every month on the 40th"), next("every blue moon"), next("every 0 days")], [null, null, null]);
+  });
+  await t("date words: any Intl language can be added, unlisted ones are ignored", () => {
+    assert.strictEqual(parseTokens("pane domani", R).changed, false);
+    assert.strictEqual(parseTokens("pane domani", R, { languages: "it" }).scheduled, "2026-12-14");
+    assert.strictEqual(parseTokens("chleba za 3 dny", R, { languages: "cs, not a code" }).scheduled, "2026-12-16");
+    assert.strictEqual(parseTokens("pan mañana", R, { languages: "en" }).changed, false);
+    assert.strictEqual(parseTokens("milk tomorrow", R, { languages: "it" }).scheduled, "2026-12-14");
+  });
+  await t("date words: implicit off keeps @ only", () => {
+    assert.strictEqual(parseTokens("milk tomorrow", R, { implicit: false }).changed, false);
+    assert.strictEqual(parseTokens("milk @tomorrow", R, { implicit: false }).scheduled, "2026-12-14");
+  });
+  await t("repeat forms from older versions", () => {
+    assert.strictEqual(nextOccurrence(R, "daily"), "2026-12-14");
+    assert.strictEqual(nextOccurrence(R, "weekly"), "2026-12-20");
+    assert.strictEqual(nextOccurrence(R, "weekly:5"), "2026-12-18");
+  });
+  await t("rebuildBody keeps comments and Tasks dates", () => {
+    assert.strictEqual(rebuildBody("a %%note%% 📅 2026-12-20 [id:: 1] ^x", "b", { priority: "high" }), "b [priority:: high] [id:: 1] %%note%% 📅 2026-12-20 ^x");
+  });
+
+  await t("commands: detect", () => {
+    assert.deepStrictEqual(detectCommand("cancel dentist", R), { mode: "cancel", query: "dentist" });
+    assert.deepStrictEqual(detectCommand("move notes to folder to friday", R), { mode: "move", query: "notes to folder", date: "2026-12-18" });
+    assert.deepStrictEqual(detectCommand("перенеси врача на завтра", R), { mode: "move", query: "врача", date: "2026-12-14" });
+    assert.deepStrictEqual(detectCommand("przenieś raport na piątek", R), { mode: "move", query: "raport", date: "2026-12-18" });
+    assert.strictEqual(detectCommand("move boxes to garage", R), null);
+    assert.strictEqual(detectCommand("buy milk", R), null);
+  });
+  await t("commands: match needs more than half the words", () => {
+    const items = [{ title: "gym" }, { title: "call the dentist" }];
+    assert.strictEqual(matchTask("gym membership", items), null);
+    assert.strictEqual(matchTask("dentist", items), items[1]);
+  });
+  await t("commands: cancel and move held tasks in the task file, undo restores both notes", async () => {
+    const start = `## Tasks\n- [ ] dentist [scheduled:: ${D(5)}]\n- [ ] report [scheduled:: ${D(6)}] ^r\n`;
+    const { plugin, app, type, tasks, get } = await setup(start);
+    let undo;
+    plugin.notify = (_, changes) => { undo = changes; };
+    let lines = await type(NOTE, ["x", "- [ ] cancel dentist"]);
+    assert.ok(tasks().includes(`- [-] dentist [scheduled:: ${D(5)}] [cancelled:: ${TODAY}]`), tasks());
+    assert.ok(!lines.join().includes("cancel"));
+    await plugin.undo(undo);
+    assert.strictEqual(tasks(), start);
+    assert.ok(get(NOTE).includes("- [ ] cancel dentist"));
+    lines = await type(NOTE, ["x", "- [ ] move report to tomorrow"]);
+    assert.ok(tasks().includes(`- [ ] report [scheduled:: ${D(1)}] ^r`) && !lines.join().includes("move"), tasks());
+    await type(NOTE, ["x", "- [ ] cancel subscription"]);
+    assert.ok(tasks().includes("- [ ] cancel subscription"), "no match: an ordinary task");
+    app.vault.set(TF, start);
+    plugin.settings.futureCommands = false;
+    await type(NOTE, ["x", "- [ ] cancel dentist"]);
+    assert.ok(tasks().includes("- [ ] cancel dentist") && tasks().includes(`- [ ] dentist [scheduled:: ${D(5)}]`));
+  });
+  await t("commands: typed in the same file as the held task", async () => {
+    const { type } = await setup();
+    const lines = await type(TF, ["## Tasks", `- [ ] dentist [scheduled:: ${D(5)}]`, "- [ ] move dentist to tomorrow"]);
+    assert.deepStrictEqual(lines, ["## Tasks", `- [ ] dentist [scheduled:: ${D(1)}]`, ""]);
+  });
+
+  await t("queue: edit a title, dates work, priority only goes up, Escape cancels", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] milk [priority:: high] ^m\n");
+    const edit = async (value, key) => {
+      const text = el.querySelector(".rp-row .rp-text");
+      text.click();
+      assert.strictEqual(text.getAttribute("contenteditable"), "true");
+      text.textContent = value;
+      plugin.refresh(); await tick();
+      assert.ok(text.isConnected, "a refresh does not interrupt the edit");
+      text.dispatchEvent(new window.KeyboardEvent("keydown", { key }));
+      await tick();
+    };
+    await edit("nothing", "Escape");
+    assert.strictEqual(tasks(), "## Tasks\n- [ ] milk [priority:: high] ^m\n");
+    assert.strictEqual(el.querySelector(".rp-row .rp-text").textContent, "milk");
+    await edit("oat milk !", "Enter");
+    assert.strictEqual(tasks(), "## Tasks\n- [ ] oat milk [priority:: high] ^m\n");
+    await edit("oat milk !!! @tomorrow", "Enter");
+    assert.strictEqual(tasks(), `## Tasks\n- [ ] oat milk [scheduled:: ${D(1)}] [priority:: highest] ^m\n`);
+    assert.ok(el.textContent.includes("Clear for today."));
+    assert.ok(plugin.state.events.some((e) => e.type === "edited" && e.was === "milk"));
+  });
+  await t("queue: last subtask finishes the parent, undo reopens both", async () => {
+    const start = "## Tasks\n- [ ] trip\n    - [ ] tickets\n    - [ ] bags\n";
+    const { plugin, el, tasks } = await setup(start);
+    let undo;
+    plugin.notify = (_, changes) => { undo = changes; };
+    await tickBox(el.querySelectorAll(".rp-sub input")[0]);
+    assert.ok(tasks().includes("- [ ] trip"));
+    plugin.settings.completeParent = false;
+    await tickBox(el.querySelectorAll(".rp-sub input")[1]);
+    assert.ok(tasks().includes("- [ ] trip"), "off: parent stays open");
+    await tickBox(el.querySelectorAll(".rp-sub input")[1], false);
+    plugin.settings.completeParent = true;
+    const before = tasks();
+    plugin.state.wins = plugin.state.wins.filter((w) => w.key !== "bags");
+    await tickBox(el.querySelectorAll(".rp-sub input")[1]);
+    assert.ok(tasks().includes(`- [x] trip [completion:: ${TODAY}]`), tasks());
+    assert.deepStrictEqual(plugin.state.wins.map((w) => w.key), ["tickets", "bags", "trip"]);
+    await plugin.undo(undo);
+    assert.strictEqual(tasks(), before);
+    assert.deepStrictEqual(plugin.state.wins.map((w) => w.key), ["tickets"]);
+  });
+  await t("queue: switches hide the wins panel, buttons, or the block", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n");
+    Object.assign(plugin.settings, { winsPanel: false, queueRotation: false, dropTasks: false, inlineEditing: false });
+    plugin.refresh(); await tick();
+    assert.ok(el.querySelector(".rp-single") && !el.textContent.includes("Wins") && !el.querySelector(".rp-actions button"));
+    el.querySelector(".rp-text").click();
+    assert.ok(!el.querySelector("[contenteditable]"));
+    plugin.settings.dashboard = false;
+    plugin.refresh(); await tick();
+    assert.strictEqual(el.childElementCount, 0);
+  });
+  await t("wins: +N rotates to the hidden ones", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n");
+    plugin.settings.queueLimit = 1;
+    const e2 = document.body.createDiv();
+    await plugin.processors["rollover-plus"]("limit: 1", e2, {});
+    await tickBox(el.querySelector(".rp-row input"));
+    await tick();
+    await tickBox(el.querySelector(".rp-row input"));
+    const shown = () => e2.querySelector(".rp-win .rp-text").textContent;
+    const first = shown();
+    e2.querySelectorAll(".rp-panel")[1].querySelector(".rp-more").click();
+    await tick();
+    assert.notStrictEqual(shown(), first);
+  });
+  await t("win text: effect, stock phrase, or plain title", async () => {
+    const { plugin } = await setup();
+    assert.strictEqual(plugin.winText({ title: "eat", effect: "fed" }), "fed");
+    assert.strictEqual(plugin.winText({ title: "eat" }), "eat");
+    Object.assign(plugin.settings, { tonePhrases: true, winTone: "rpg" });
+    assert.strictEqual(plugin.winText({ title: "eat" }), "+20 XP · Quest Cleared");
+    assert.strictEqual(plugin.winText({ title: "поесть" }), "+20 XP · Квест закрыт");
+    plugin.settings.winPhrases = false;
+    assert.strictEqual(plugin.winText({ title: "eat", effect: "fed" }), "eat");
+  });
+  await t("completion date off: only repeating tasks are stamped", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] gym [repeat:: daily]\n");
+    plugin.settings.completionStamp = false;
+    await tickBox(el.querySelector(".rp-row input"));
+    await tickBox(el.querySelector(".rp-row input"));
+    assert.strictEqual(tasks(), `## Tasks\n- [x] a\n- [x] gym [repeat:: daily] [completion:: ${TODAY}]\n- [ ] gym [repeat:: daily] [scheduled:: ${D(1)}]\n`);
+  });
+  await t("ticking: no second occurrence when the Tasks plugin added one", async () => {
+    const { plugin, app } = await setup();
+    const lines = ["- [ ] gym [repeat:: every day]", "- [x] gym [repeat:: every day]"];
+    plugin.doneSeen.set(TF, new Map());
+    await plugin.scanCompletions(fakeEditor(lines), app.vault.getAbstractFileByPath(TF));
+    assert.strictEqual(lines.length, 2, lines.join("|"));
+  });
+  await t("typing: priority guessed only when the switch is on", async () => {
+    const { plugin, type, tasks } = await setup();
+    await type(NOTE, ["x", "- [ ] pay rent"]);
+    assert.ok(tasks().includes("- [ ] pay rent\n") || tasks().endsWith("- [ ] pay rent"));
+    plugin.settings.smartPriority = true;
+    await type(NOTE, ["x", "- [ ] renew passport"]);
+    await type(NOTE, ["x", "- [ ] read current article"]);
+    assert.ok(tasks().includes("- [ ] renew passport [priority:: high]") && !tasks().includes("article ["), tasks());
+  });
+
+  const open = async (body) => {
+    const x = await setup();
+    const lines = body.slice();
+    const editor = fakeEditor(lines);
+    const info = { file: x.app.vault.getAbstractFileByPath(NOTE) };
+    x.app.vault.set(NOTE, lines.join("\n"));
+    const edit = (line, text, added = 0) => {
+      if (added) lines.splice(line, 0, text); else lines[line] = text;
+      editor.cursor = { line, ch: text.length };
+      x.app.workspace.emit("editor-change", editor, info);
+    };
+    const go = (line) => { editor.cursor = { line, ch: 0 }; x.app.workspace.emit("editor-selection-change", editor, info); };
+    return { ...x, lines, editor, info, edit, go };
+  };
+  await t("capture: a new checkbox left without Enter is moved, an old one is not", async () => {
+    const x = await open(["a", "", "- [ ] old"]);
+    x.go(1);
+    for (const s of ["-", "- [ ] ", "- [ ] buy: tea, jam"]) x.edit(1, s);
+    await tick();
+    assert.ok(!x.tasks().includes("buy"), "not while the cursor is on it");
+    x.go(0); await tick();
+    assert.ok(x.tasks().includes("- [ ] buy\n    - [ ] tea\n    - [ ] jam"), x.tasks());
+    x.go(1); x.edit(1, "- [ ] old, edited"); x.go(0); await tick();
+    assert.deepStrictEqual(x.lines, ["a", "- [ ] old, edited"]);
+  });
+  await t("capture: text turned into a checkbox, and Enter before the text", async () => {
+    const x = await open(["a", "call Anna"]);
+    x.go(1); x.edit(1, "- [ ] call Anna"); x.go(0); await tick();
+    assert.ok(x.tasks().includes("- [ ] call Anna") && x.lines.length === 1, x.lines.join("|"));
+    const y = await open(["a", ""]);
+    y.go(1); y.edit(1, "- [ ] "); y.edit(1, "- [ ] ten");
+    y.lines[1] = "- [ ] "; y.edit(2, "- [ ] ten", 1); await tick();
+    assert.ok(!y.tasks().includes("ten"));
+    y.go(0); await tick();
+    assert.ok(y.tasks().includes("- [ ] ten") && !y.lines.includes("- [ ] ten"));
+  });
+  await t("capture: two tasks in quick succession both move", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    x.edit(1, "- [ ] one"); x.edit(2, "- [ ] ", 1); x.edit(2, "- [ ] two"); x.edit(3, "- [ ] ", 1);
+    await tick();
+    assert.ok(x.tasks().includes("- [ ] one\n- [ ] two"), x.tasks());
+    assert.deepStrictEqual(x.lines, ["a", "- [ ] "]);
+  });
+  await t("capture: another note opened during the move leaves no copy behind", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    const real = x.app.vault.process;
+    x.app.vault.process = async (f, fn) => { const r = await real(f, fn); x.info.file = x.app.vault.getAbstractFileByPath(TF); return r; };
+    x.edit(1, "- [ ] one"); x.edit(2, "", 1); await tick();
+    assert.ok(x.tasks().includes("- [ ] one") && !x.get(NOTE).includes("one"), x.get(NOTE));
+  });
+  await t("capture: waits for the Enter key to be released", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    const press = (type) => document.dispatchEvent(new window.KeyboardEvent(type, { key: "Enter" }));
+    x.edit(1, "- [ ] one"); press("keydown"); x.edit(2, "- [ ] ", 1); await tick();
+    assert.ok(x.lines.includes("- [ ] one"));
+    press("keyup"); await tick();
+    assert.ok(!x.lines.includes("- [ ] one") && x.tasks().includes("one"));
+  });
+
+  // ---- several devices, one data.json
+  const { mergeState } = Plugin.helpers;
+  const win = (key, ts, extra = {}) => ({ id: `w-${key}-${ts}`, day: TODAY, key, title: key, outcome: key, path: TF, ts, ...extra });
+  const keys = (s) => s.wins.map((w) => w.key).join();
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  await t("sync: merging is the same from both sides and settles", () => {
+    const a = { wins: [win("a", 1), win("same", 5)], events: [{ ts: 1, type: "completed", key: "a" }], skips: { [TODAY]: { x: 2 } } };
+    const b = { wins: [win("b", 2), win("same", 4, { outcome: "Done", phrased: true })], events: [{ ts: 2, type: "completed", key: "b" }], skips: { [D(-1)]: { y: 1 }, [TODAY]: { x: 1, z: 1 } } };
+    const m = mergeState(a, b);
+    assert.deepStrictEqual(m, mergeState(b, a));
+    assert.deepStrictEqual(m, mergeState(m, a));
+    assert.strictEqual(keys(m), "a,b,same");
+    assert.strictEqual(m.events.length, 2);
+    assert.deepStrictEqual(m.skips, { [TODAY]: { x: 2, z: 1 } });
+  });
+  await t("sync: undone and cleared wins do not come back, a later one does", () => {
+    const old = { wins: [win("a", 10), win("b", 11)], events: [{ ts: 10, type: "completed", key: "a" }] };
+    const undone = { wins: [win("b", 11)], gone: { [`${TODAY}|a|${TF}`]: 20 } };
+    assert.strictEqual(keys(mergeState(old, undone)), "b");
+    assert.strictEqual(keys(mergeState(old, { ...undone, wins: [win("a", 30)] })), "b,a");
+    const cleared = mergeState(old, { cleared: 15, wins: [win("c", 16)] });
+    assert.strictEqual(keys(cleared), "c");
+    assert.strictEqual(cleared.events.length, 0);
+  });
+  await t("sync: two devices saving in turn keep both wins", async () => {
+    const A = await setup(), B = await setup();
+    const file = { path: TF };
+    A.plugin.addWin(file, { key: "one", title: "one" });
+    await A.plugin.save();
+    await tick(5); // wins in the same millisecond have no fixed order
+    B.plugin.addWin(file, { key: "two", title: "two" }); // B has not seen A's win yet
+    B.plugin._data = copy(A.plugin._data);
+    await B.plugin.save();
+    assert.strictEqual(keys(B.plugin._data._state), "one,two");
+    A.plugin._data = copy(B.plugin._data);
+    await A.plugin.onExternalSettingsChange();
+    assert.strictEqual(keys(A.plugin.state), "one,two");
+    assert.ok(!A.plugin.saveTimer, "nothing to write back");
+  });
+  await t("sync: a device that overwrote data.json gets the missing win back", async () => {
+    const A = await setup();
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    await A.plugin.save();
+    A.plugin._data = { ...copy(A.plugin._data), _state: { wins: [win("two", Date.now() + 5)], events: [] } };
+    await A.plugin.onExternalSettingsChange();
+    assert.ok(A.plugin.saveTimer, "writes the merged log");
+    await A.plugin.save();
+    assert.strictEqual(keys(A.plugin._data._state), "one,two");
+  });
+  await t("sync: the local copy restores wins lost while closed; clearing clears it", async () => {
+    const A = await setup(), store = {};
+    Object.assign(A.app, { loadLocalStorage: (k) => (store[k] ? JSON.parse(store[k]) : null), saveLocalStorage: (k, v) => { store[k] = JSON.stringify(v); } });
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    await A.plugin.save();
+    const again = async () => { const p = new Plugin(A.app, { id: "x" }); p._data = { _state: { wins: [win("two", Date.now() + 5)] } }; await p.onload(); clearTimeout(p.saveTimer); return p; };
+    assert.strictEqual(keys((await again()).state), "one,two");
+    await A.plugin.clearLog();
+    assert.ok(!keys((await again()).state).includes("one"));
+  });
+  await t("sync: a setting changed elsewhere is kept, one changed here wins", async () => {
+    const A = await setup();
+    await A.plugin.save();
+    A.plugin._data.queueLimit = 9; A.plugin._data.taskFile = "Other.md";
+    A.plugin.settings.taskFile = "Mine.md";
+    await A.plugin.save();
+    assert.strictEqual(A.plugin._data.queueLimit, 9);
+    assert.strictEqual(A.plugin._data.taskFile, "Mine.md");
+  });
+  await t("sync: an unreadable data.json does not lose the log", async () => {
+    const A = await setup();
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    A.plugin.loadData = async () => { throw new SyntaxError("half a file"); };
+    await A.plugin.save();
+    assert.strictEqual(keys(A.plugin._data._state), "one");
+  });
+
+  // ---- the block cannot be edited by accident
+  await t("block guard: cursor skips the block, edits bounce off, whole removal and source mode work", () => {
+    const { EditorState } = require("@codemirror/state");
+    const B = "```rollover-plus\nlimit: 4\n```";
+    const make = (doc, pos, live = true) => EditorState.create({ doc, selection: { anchor: pos }, extensions: Plugin.helpers.blockGuard(() => live) });
+    const doc = `top\n${B}\nend`, from = 4, to = 4 + B.length;
+    const head = (s, spec) => s.update(spec).state.selection.main.head;
+    const after = (s, changes, userEvent = "input.type") => s.update({ changes, userEvent }).state.doc.toString();
+    assert.strictEqual(head(make(doc, 0), { selection: { anchor: from + 5 } }), to + 1);
+    assert.strictEqual(head(make(doc, to + 2), { selection: { anchor: to } }), from - 1);
+    assert.strictEqual(head(make(doc, 0, false), { selection: { anchor: from + 5 } }), from + 5);
+    const s = make(doc, 0);
+    assert.strictEqual(after(s, { from: from + 5, insert: "x" }), doc);
+    assert.strictEqual(after(s, { from: to, to: to + 1 }, "delete.backward"), doc);
+    assert.strictEqual(after(s, { from: from - 1, to: from }, "delete.forward"), doc);
+    assert.strictEqual(after(s, { from, to }, "delete.selection"), "top\n\nend");
+    assert.strictEqual(after(s, { from: 0, insert: "x" }), "x" + doc);
+    assert.strictEqual(after(s, { from: to + 1, insert: "x" }), doc.replace("end", "xend"));
+    assert.strictEqual(after(make(doc, 0, false), { from: from + 5, insert: "x" }).length, doc.length + 1);
+    assert.strictEqual(s.update({ changes: { from: from + 5, insert: "x" } }).state.doc.length, doc.length + 1, "plugins and sync may write");
+    const last = make(`top\n${B}`, 0).update({ selection: { anchor: from + 2 }, userEvent: "select" }).state;
+    assert.strictEqual(last.doc.toString(), `top\n${B}\n`, "a way to write below a block that ends the note");
+    assert.strictEqual(last.selection.main.head, last.doc.length);
+    const other = "```rollover-plus\ncode\n```";
+    assert.strictEqual(head(make(`a\n${other}`, 0), { selection: { anchor: 8 } }), 8, "an opening fence above other text is not a block");
+  });
+
+  await t("graph: categories", () => {
+    assert.deepStrictEqual(classify("Pay rent"), { categories: ["Shelter", "Expenses"], parentCategory: "Expenses" });
+    assert.ok(classify("Оплатить интернет").categories.includes("Utilities"));
+    const pr = classify("Merge OAuth PR").categories;
+    assert.ok(pr.includes("Work") && pr.includes("Valuable"));
+    assert.deepStrictEqual(classify("zzz").categories, ["General"]);
+  });
+  await t("graph: renames keep one history, reopened is open, old wins without id work", () => {
+    const ev = (ts, type, key, extra = {}) => ({ ts, day: "2026-12-14", type, key, title: key, path: "T.md", ...extra });
+    const g = buildGraph({
+      events: [
+        ev(1, "created", "milk", { path: "J/a.md", heading: "Ideas" }), ev(2, "skipped", "milk"), ev(3, "skipped", "milk"), ev(4, "rolled", "milk"),
+        ev(5, "edited", "oat milk", { was: "milk" }), ev(6, "completed", "oat milk"), ev(7, "reopened", "oat milk"),
+        ev(8, "completed", "bag", { parent: "oat milk" }),
+      ],
+      wins: [{ day: "2026-12-14", key: "bag", title: "bag", outcome: "packed", ts: 8 }, { day: "2026-12-14", key: "x", title: "x", ts: 9 }],
+    });
+    const tasks = g.nodes.filter((n) => n.type === "Task");
+    assert.deepStrictEqual(tasks.map((n) => [n.id, n.meta.status]), [["task:oat milk", "open"], ["task:bag", "completed"]]);
+    const has = (type) => g.edges.find((e) => e.type === type);
+    assert.strictEqual(has("SKIPPED_ON").count, 2);
+    assert.strictEqual(has("CREATED_IN").heading, "Ideas");
+    assert.ok(has("SUBTASK_OF") && has("YIELDED") && has("PRECEDED"));
+    assert.deepStrictEqual(g.insights.hotspots.map((h) => h.key), ["oat milk"]);
+    const ids = new Set(g.nodes.map((n) => n.id));
+    assert.ok(g.edges.every((e) => ids.has(e.source) && ids.has(e.target)), "no dangling edges");
+    assert.strictEqual(buildGraph().nodes.length, 0);
+  });
+  await t("graph: view opens, filters, export, switch", async () => {
+    const { plugin, el, app } = await setup("## Tasks\n- [ ] pay rent\n");
+    await tickBox(el.querySelector(".rp-row input"));
+    const view = plugin.views["rollover-plus-graph"]({});
+    document.body.appendChild(view.containerEl);
+    await view.onOpen();
+    assert.ok(view.containerEl.textContent.includes("Done by category: Shelter: 1"));
+    assert.ok(view.visibleNodes().length > 3);
+    view.containerEl.querySelector(".rp-chip").click();
+    assert.ok(!view.visibleNodes().some((n) => n.type === "Task"));
+    await tick();
+    await view.onClose();
+    await plugin.exportGraph();
+    const json = JSON.parse(app.vault.get(`RolloverPlus/self-study-graph-${TODAY}.json`));
+    assert.ok(json.nodes.length && json.insights.totals.done === 1);
+    const cmd = plugin.commands.find((c) => c.id === "open-self-study-graph");
+    assert.strictEqual(cmd.checkCallback(true), true);
+    plugin.settings.graphView = false;
+    plugin.syncRibbon();
+    assert.ok(cmd.checkCallback(true) === false && plugin.ribbonEl === null);
+  });
+  await t("clear log", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n");
+    await tickBox(el.querySelector(".rp-row input"));
+    await plugin.clearLog();
+    assert.deepStrictEqual([plugin._data._state.events, plugin._data._state.wins], [[], []]);
+  });
+
+  const claude = (o) => ({ content: [{ type: "thinking", thinking: "" }, { type: "text", text: `Here: ${JSON.stringify(o)}` }] });
+  await t("LLM off: no request at all", async () => {
+    const { type, el } = await setup("## Tasks\n- [ ] a\n", { llmProvider: "anthropic", llmApiKey: "k" });
+    reply(claude({ priority: "high" }));
+    await type(NOTE, ["x", "- [ ] lunch"]);
+    await tickBox(el.querySelector(".rp-row input"));
+    assert.strictEqual(reply.calls.length, 0);
+  });
+  await t("LLM on: labels the moved task, typed priority wins", async () => {
+    const { type, tasks } = await setup(undefined, { llm: true, llmProvider: "anthropic", llmApiKey: "k" });
+    reply(claude({ priority: "high", effect: "hunger %% ]gone" }));
+    await type(NOTE, ["x", "- [ ] lunch"]);
+    assert.ok(tasks().includes("- [ ] lunch %%fx: hunger gone%% [priority:: high]"), tasks());
+    const body = JSON.parse(reply.calls[0].body);
+    assert.ok(reply.calls[0].headers["x-api-key"] === "k" && body.model === "claude-haiku-5-5" && !("temperature" in body));
+    await type(NOTE, ["x", "- [ ] dinner !"]);
+    assert.ok(tasks().includes("- [ ] dinner %%fx: hunger gone%% [priority:: medium]"), tasks());
+  });
+  await t("LLM on: labels a task that stays in the open editor", async () => {
+    const { type } = await setup(undefined, { llm: true, llmProvider: "openai", llmApiKey: "k" });
+    reply({ choices: [{ message: { content: '{"priority":"low","effect":null}' } }] });
+    const lines = await type(TF, ["## Tasks", "- [ ] direct"]);
+    assert.strictEqual(lines[1], "- [ ] direct [priority:: low]");
+  });
+  await t("LLM on: win phrase replaces the title; gemini key stays out of the URL", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] lunch\n", { llm: true, llmProvider: "gemini", llmApiKey: "secret" });
+    reply({ candidates: [{ content: { parts: [{ text: '{"outcome":"Well fed"}' }] } }] });
+    await tickBox(el.querySelector(".rp-row input"));
+    assert.strictEqual(plugin.state.wins[0].outcome, "Well fed");
+    assert.ok(el.querySelector(".rp-win").textContent.includes("Well fed") && !reply.calls[0].url.includes("secret"));
+  });
+  await t("LLM down or refusing: task and win are kept as typed", async () => {
+    for (const fake of [() => reply(null, 500), () => reply({ content: [], stop_reason: "refusal" }), () => { obsidian.requestUrl = async () => { throw new Error("offline"); }; }]) {
+      fake();
+      const { plugin, type, el, tasks } = await setup("## Tasks\n- [ ] a\n", { llm: true, llmProvider: "anthropic" });
+      await type(NOTE, ["x", "- [ ] lunch"]);
+      await tickBox(el.querySelector(".rp-row input"));
+      assert.ok(/- \[.\] lunch( \[completion|$|\n)/.test(tasks()), tasks());
+      assert.strictEqual(plugin.state.wins[0].outcome, "a");
+    }
+  });
+  await t("LLM command line: refused on mobile", async () => {
+    const { plugin } = await setup(undefined, { llm: true, llmProvider: "claude-code", llmBridgeMode: "cli" });
+    assert.strictEqual(await plugin.llm.callJSON("a", "b"), null);
+  });
+
+  await t("data from 1.0, 4.0 and 5.2 is taken over", async () => {
+    const { plugin } = await setup(undefined, {
+      winTone: "warm", settings: { llmModel: "m1", winTone: "rpg", journalFolder: "J" }, features: { winsPanel: false, dashboard: true },
+      _state: { wins: [{ day: TODAY, key: "a", title: "a", outcome: "a", ts: 1 }], events: [] },
+    });
+    assert.deepStrictEqual([plugin.settings.winTone, plugin.settings.llmModel, plugin.settings.winsPanel, plugin.settings.llm], ["warm", "m1", false, false]);
+    assert.ok(plugin.state.wins[0].id);
+    await plugin.save();
+    assert.strictEqual(plugin._data.settings.journalFolder, "J", "unknown saved data is kept");
+  });
+  await t("settings tab renders for every provider", async () => {
+    const { plugin } = await setup();
+    for (const llmProvider of Object.keys(Plugin.helpers.PROVIDERS)) {
+      Object.assign(plugin.settings, { llmProvider, winTone: "custom" });
+      await plugin.settingTab.display();
+      assert.ok(plugin.settingTab.containerEl.childElementCount > 40);
+    }
+  });
+  await t("renamed", () => {
+    const manifest = require("../manifest.json");
+    assert.deepStrictEqual([manifest.id, manifest.name, manifest.version], ["rollover-plus-next", "Rollover Plus Next", require("../package.json").version]);
+  });
+
+  console.log(`features: ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.log("CRASH", e); process.exit(1); });
