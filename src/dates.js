@@ -1,50 +1,10 @@
-// Dates typed in tasks: EN RU UK PL HE. No \b (it fails next to non-Latin letters).
+// Dates, priority and repeats typed in tasks. The words themselves are in date-words.js.
 import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
+import { dateWords, normWord } from "./date-words";
 
-const dict = (pairs) => Object.fromEntries(pairs.flatMap(([v, words]) => words.map((w) => [w, v])));
-const alt = (words) => [...words].sort((a, b) => b.length - a.length)
-  .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
-const END = "(?=\\s|$|[.,;:!?])";
-const norm = (s) => s.toLowerCase().replace(/\s+/g, " ");
-
-const WEEKDAYS = dict([
-  [0, ["sunday", "sun", "воскресенье", "неділя", "неділю", "неділі", "niedziela", "niedzielę", "ראשון"]],
-  [1, ["monday", "mon", "понедельник", "понеділок", "понеділка", "poniedziałek", "שני"]],
-  [2, ["tuesday", "tue", "вторник", "вівторок", "вівторка", "wtorek", "שלישי"]],
-  [3, ["wednesday", "wed", "среда", "среду", "середа", "середу", "середи", "środa", "środę", "רביעי"]],
-  [4, ["thursday", "thu", "четверг", "четвер", "четверга", "czwartek", "חמישי"]],
-  [5, ["friday", "fri", "пятница", "пятницу", "п'ятниця", "п'ятницю", "п'ятниці", "piątek", "שישי"]],
-  [6, ["saturday", "sat", "суббота", "субботу", "субота", "суботу", "суботи", "sobota", "sobotę", "שבת"]],
-]);
-const OFFSETS = dict([
-  [0, ["today", "сегодня", "сьогодні", "dziś", "dzisiaj", "היום"]],
-  [1, ["tomorrow", "tmrw", "завтра", "jutro", "מחר"]],
-  [2, ["day after tomorrow", "послезавтра", "післязавтра", "pojutrze", "מחרתיים"]],
-  [7, ["next week", "next-week", "на следующей неделе", "наступного тижня", "w przyszłym tygodniu", "בשבוע הבא"]],
-]);
-const AT_REPEAT = dict([
-  ["day", ["daily", "ежедневно", "щодня", "codziennie"]],
-  ["week", ["weekly", "еженедельно", "щотижня"]],
-  ["month", ["monthly", "ежемесячно", "щомісяця"]],
-  ["year", ["yearly", "ежегодно", "щороку"]],
-]);
-const REPEAT_PHRASES = dict([
-  ["day", ["every day", "каждый день", "кожного дня", "każdego dnia", "כל יום"]],
-  ["week", ["every week", "каждую неделю", "кожного тижня", "co tydzień"]],
-  ["month", ["every month", "каждый месяц", "кожного місяця", "co miesiąc"]],
-  ["year", ["every year", "каждый год", "кожного року", "co rok"]],
-]);
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const WD = alt(Object.keys(WEEKDAYS));
-const RE = {
-  repeatWeekday: new RegExp(`(?:^|\\s)(?:every|каждый|каждую|каждое|кожного|кожну|кожен|w każdy|w każdą|każdy|każdą|כל)\\s+(?:יום\\s+)?(${WD})${END}`, "iu"),
-  repeatPhrase: new RegExp(`(?:^|\\s)(${alt(Object.keys(REPEAT_PHRASES))})${END}`, "iu"),
-  repeatN: new RegExp(`(?:^|\\s)every\\s+(\\d+)\\s+(days?|weeks?|months?|years?)${END}`, "iu"),
-  offset: new RegExp(`(?:^|\\s)(${alt(Object.keys(OFFSETS))})${END}`, "iu"),
-  inDays: new RegExp(`(?:^|\\s)(?:in|через|za|בעוד)\\s+(\\d+)\\s+(?:days?|дн(?:ей|я|ь|і|ів)|dni|ימים)${END}`, "iu"),
-  weekday: new RegExp(`(?:^|\\s)(next|on|в|во|на|у|w|we|ביום)\\s+(${WD})${END}`, "iu"),
-};
+const REPEAT_N_RE = /(?:^|\s)every\s+(\d+)\s+(days?|weeks?|months?|years?)(?=\s|$|[.,;:!?])/iu;
 
 const addDays = (iso, n) => isoOf(moment(iso, ISO).add(n, "day"));
 // Strictly after iso; `far` pushes a day within 3 days into the following week ("next friday").
@@ -56,15 +16,20 @@ function nextWeekday(iso, dow, far = false) {
 }
 
 export function nextOccurrence(baseIso, repeat) {
-  const r = norm(String(repeat)).trim();
+  const r = normWord(repeat).replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`); // "daily": data from older versions
+  const old = r.match(/^weekly:([0-6])$/u);
+  if (old) return nextWeekday(baseIso, Number(old[1]));
   const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);
   if (n) return isoOf(moment(baseIso, ISO).add(Number(n[1] || 1), n[2])); // moment clamps month ends
   const wd = r.match(/^every (\S+)$/u);
-  return wd && WEEKDAYS[wd[1]] !== undefined ? nextWeekday(baseIso, WEEKDAYS[wd[1]]) : null;
+  const day = wd && dateWords().weekdays.get(wd[1]);
+  return day === null || day === undefined ? null : nextWeekday(baseIso, day);
 }
 
 // "buy bread @tomorrow !!" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
-export function parseTokens(raw, today) {
+// implicit = also read date words without @ · languages = codes such as "en, de"
+export function parseTokens(raw, today, { implicit = true, languages } = {}) {
+  const words = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
   let priority = null, scheduled = null, repeat = null;
   const take = (re, fn) => {
@@ -78,21 +43,35 @@ export function parseTokens(raw, today) {
 
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
-    const date = OFFSETS[w] !== undefined ? addDays(today, OFFSETS[w])
-      : WEEKDAYS[w] !== undefined ? nextWeekday(today, WEEKDAYS[w])
-      : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : null;
+    const date = words.offsets.has(w) ? addDays(today, words.offsets.get(w))
+      : words.weekdays.has(w) ? nextWeekday(today, words.weekdays.get(w))
+      : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w
+      : /^in\d{1,4}d$/.test(w) ? addDays(today, Number(w.slice(2, -1))) : null;
     if (date) { scheduled ||= date; return " "; }
-    if (AT_REPEAT[w]) { repeat ||= `every ${AT_REPEAT[w]}`; return " "; }
+    if (words.repeats.has(w)) { repeat ||= `every ${words.repeats.get(w)}`; return " "; }
     return whole;
   });
 
-  repeat ||= take(RE.repeatWeekday, (m) => `every ${DAY_NAMES[WEEKDAYS[norm(m[1])]]}`)
-    || take(RE.repeatPhrase, (m) => `every ${REPEAT_PHRASES[norm(m[1])]}`)
-    || take(RE.repeatN, (m) => `every ${m[1]} ${m[2].toLowerCase()}`);
-  scheduled ||= take(RE.offset, (m) => addDays(today, OFFSETS[norm(m[1])]))
-    || take(RE.inDays, (m) => addDays(today, Number(m[1])))
-    || take(RE.weekday, (m) => nextWeekday(today, WEEKDAYS[norm(m[2])], norm(m[1]) === "next"));
+  if (implicit) {
+    const day = (m) => words.weekdays.get(normWord(m[2]));
+    repeat ||= take(words.everyRe, (m) => `every ${DAY_NAMES[day(m)]}`)
+      || take(words.repeatRe, (m) => `every ${words.repeats.get(normWord(m[1]))}`)
+      || take(REPEAT_N_RE, (m) => `every ${m[1]} ${m[2].toLowerCase()}`);
+    scheduled ||= take(words.offsetRe, (m) => addDays(today, words.offsets.get(normWord(m[1]))));
+    for (const re of words.inDays) scheduled ||= take(re, (m) => addDays(today, Number(m[1])));
+    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m), true)) || take(words.onRe, (m) => nextWeekday(today, day(m)));
+  }
 
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
+}
+
+// The "when" of a typed command: friday, next friday, tomorrow, in 3 days, 2026-12-20. Null if other words remain.
+export function whenToIso(text, today, languages) {
+  const when = normWord(text).replace(/[.,;:!?]+$/u, "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  const { weekdays } = dateWords(languages);
+  if (weekdays.has(when)) return nextWeekday(today, weekdays.get(when));
+  const p = parseTokens(when, today, { languages });
+  return p.title === when ? p.scheduled : null; // parseTokens gives the text back when nothing is left over
 }

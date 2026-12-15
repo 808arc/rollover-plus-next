@@ -2,10 +2,13 @@
 import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, LOG_CAP } from "./defaults";
 import { parseTasks, flatTasks } from "./markdown";
+import { tonePhrase } from "./llm";
+
+export const winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export const withHistory = (Base) => class extends Base {
   notify(message, changes = []) {
-    if (!changes.length) return new Notice(message, 5000);
+    if (!changes.length || !this.settings.undoToast) return new Notice(message, 5000);
     const frag = document.createDocumentFragment();
     frag.createSpan({ text: `${message} ` });
     let notice = null;
@@ -23,7 +26,11 @@ export const withHistory = (Base) => class extends Base {
     const day = isoOf();
     for (const { file, content } of changes) {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      this.state.wins = this.state.wins.filter((w) => w.day !== day || w.path !== file.path || done.has(w.key));
+      this.state.wins = this.state.wins.filter((w) => {
+        if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
+        this.log("reopened", w, file);
+        return false;
+      });
     }
     await this.save();
     this.refresh();
@@ -38,21 +45,50 @@ export const withHistory = (Base) => class extends Base {
     this.saveSoon();
   }
 
+  // What a win shows: the task's %%fx%% effect, a fixed phrase for the chosen tone, or the task text.
+  winText(task) {
+    const s = this.settings;
+    if (!s.winPhrases) return task.title;
+    return task.effect || (s.tonePhrases ? tonePhrase(task.title, s.winTone) : task.title);
+  }
+
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    this.state.wins.push({ day, key: task.key, title: task.title, outcome: task.effect || task.title, path: file.path, ts: Date.now() });
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
-    this.log("completed", task, file);
+    this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
+    this.saveSoon();
+    this.refresh();
+    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
+  }
+
+  // The win is already listed; the LLM phrase replaces its text when it arrives.
+  async phraseWin(win) {
+    const outcome = await this.llm.winOutcome(win.title);
+    if (!outcome || !this.state.wins.includes(win)) return;
+    win.outcome = outcome;
     this.saveSoon();
     this.refresh();
   }
 
-  async exportLog() {
+  async clearLog() {
+    this.state.events = [];
+    this.state.wins = [];
+    await this.save();
+    this.refresh();
+  }
+
+  exportLog() {
+    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: new Date().toISOString(), events: this.state.events, wins: this.state.wins });
+  }
+
+  async writeExport(name, data) {
     const dir = normalizePath(this.settings.exportFolder || "RolloverPlus");
     if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
-    const path = `${dir}/rollover-plus-log-${isoOf()}.json`;
-    const json = JSON.stringify({ exportedAt: new Date().toISOString(), events: this.state.events, wins: this.state.wins }, null, 2);
+    const path = normalizePath(`${dir}/${name}`);
+    const json = JSON.stringify(data, null, 2);
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFile) await this.app.vault.modify(existing, json);
     else await this.app.vault.create(path, json);

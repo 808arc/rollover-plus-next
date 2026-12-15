@@ -1,5 +1,33 @@
 # Changelog
 
+## 5.3.0
+
+The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next`. Obsidian treats it as a different plugin: copy `data.json` from the old folder to keep your settings, and set your hotkeys again. See **Moving from Rollover Plus** in the README.
+
+### Changes to existing behaviour
+
+- Ticking the last open subtask in the Queue also finishes the task above it. Turn off **Finish the parent with its last subtask** to stop this.
+- A new checkbox such as `cancel dentist` or `move dentist to friday` changes a matching held task. Turn off **Typed commands for held tasks** to stop this.
+- Spanish, German and French date words are read by default. Shorten **Languages for date words** if they match text you didn't mean as a date.
+- A ribbon icon opens the self-study graph. Turn off **Self-study graph** to remove it.
+
+### Added
+
+- Self-study graph of tasks, categories, wins, days and notes, with insights and a JSON export.
+- Editing a task's text in the Queue.
+- Optional LLM for priority, outcomes and win phrases. Off by default.
+- Any language for date words, by adding its code. Weekdays, tomorrow, next week and "in 3 days" now come from the language data built into Obsidian instead of a fixed list.
+- `@in3d`, and repeat values from older versions (`daily`, `weekly:1`).
+- Switches for each part of the Queue block, undo links, completion dates, win phrases and date words without `@`.
+- Wins beyond the visible limit can be reached with `+N`.
+- **Clear event log**.
+
+### Fixed
+
+- Editing or parsing a typed task keeps its comments and Tasks plugin dates (`📅 2026-12-20`).
+- A repeating task is not added twice when the Tasks plugin has already added it.
+- Unticking a subtask and ticking it again straight away works.
+
 ## 5.2.0
 
 If you are upgrading from 3.1, read the first section. These changes affect how your notes behave.

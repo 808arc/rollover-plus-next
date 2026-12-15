@@ -1,13 +1,13 @@
 {
-  "name": "rollover-plus",
-  "version": "5.2.0",
+  "name": "rollover-plus-next",
+  "version": "5.3.0",
   "private": true,
   "description": "Roll unfinished tasks between daily notes.",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/test.js",
+    "test": "node test/test.js && node test/features.js",
     "gate": "node tools/gate.js",
     "lint": "eslint src manifest.json --max-warnings 0",
     "check": "npm run build && git diff --exit-code -- main.js && npm test"

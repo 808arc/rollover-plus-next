@@ -1,0 +1,193 @@
+// The self-study graph tab: filters, canvas with a small force layout, inspector and insights.
+import { ItemView } from "obsidian";
+import { buildGraph } from "./graph-data";
+
+export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
+
+export class SelfStudyGraphView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.graph = { nodes: [], edges: [], insights: null };
+    this.pos = new Map();
+    this.selectedId = null;
+    this.dragNode = null;
+    this.raf = null;
+    this.still = 0;
+  }
+
+  getViewType() { return VIEW_TYPE_GRAPH; }
+  getDisplayText() { return "Self-study graph"; }
+  getIcon() { return "git-fork"; }
+  async onOpen() { this.buildDOM(); this.refresh(); }
+  async onClose() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = null; }
+
+  buildDOM() {
+    const root = this.containerEl.children[1];
+    root.empty();
+    root.addClass("rp-graph");
+
+    const bar = root.createDiv({ cls: "rp-toolbar" });
+    for (const type of Object.keys(this.filters)) {
+      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
+      chip.createSpan({ text: type });
+      chip.addEventListener("click", () => {
+        this.filters[type] = !this.filters[type];
+        chip.toggleClass("is-active", this.filters[type]);
+        this.kick();
+      });
+    }
+    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.refresh(); });
+    bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
+
+    const body = root.createDiv({ cls: "rp-graph-body" });
+    this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
+    const side = body.createDiv({ cls: "rp-graph-side" });
+    this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
+    this.insightsEl = side.createDiv({ cls: "rp-side-box" });
+
+    const toCanvas = (e) => { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    this.canvas.addEventListener("pointerdown", (e) => {
+      const { x, y } = toCanvas(e);
+      const hit = [...this.visibleNodes()].reverse().find((n) => { const p = this.pos.get(n.id); return p && Math.hypot(p.x - x, p.y - y) <= 16; });
+      if (!hit) return;
+      this.dragNode = hit;
+      this.selectedId = hit.id;
+      this.renderInspector(hit);
+      this.kick();
+    });
+    this.registerDomEvent(window, "pointermove", (e) => {
+      const p = this.dragNode && this.pos.get(this.dragNode.id);
+      if (!p) return;
+      Object.assign(p, toCanvas(e));
+      this.kick();
+    });
+    this.registerDomEvent(window, "pointerup", () => { this.dragNode = null; });
+  }
+
+  visibleNodes() { return (this.graph.nodes || []).filter((n) => this.filters[n.type]); }
+
+  refresh() {
+    this.graph = buildGraph(this.plugin.state);
+    const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 420;
+    for (const n of this.graph.nodes) {
+      if (this.pos.has(n.id)) continue;
+      const a = Math.random() * Math.PI * 2, r = 55 + Math.random() * 140;
+      this.pos.set(n.id, { x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 });
+    }
+    this.renderInsights();
+    this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
+    this.kick();
+  }
+
+  renderInspector(node) {
+    const el = this.inspectorEl;
+    el.empty();
+    el.createEl("h4", { text: "Node inspector" });
+    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." }); return; }
+    el.createDiv({ text: `${node.type}: ${node.label}` });
+    for (const [k, v] of Object.entries(node.meta || {})) {
+      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
+      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    }
+  }
+
+  renderInsights() {
+    const el = this.insightsEl;
+    el.empty();
+    el.createEl("h4", { text: "Self-study insights" });
+    const i = this.graph.insights;
+    const kv = (o) => Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(" · ") || "none";
+    const hot = i.hotspots.map((h) => `${h.title} (${h.rolled + h.skipped})`).join("; ") || "none";
+    [
+      `Expenses: ${kv(i.expensesBySub)}`,
+      `Done by category: ${kv(i.doneByCategory)}`,
+      `Done by weekday: ${kv(i.weekdayDone)}`,
+      `Hotspots: ${hot}`,
+      `Tasks ${i.totals.tasks} · done ${i.totals.done} · dropped ${i.totals.dropped} · open ${i.totals.open}`,
+    ].forEach((text) => el.createDiv({ cls: "rp-ins", text }));
+  }
+
+  // Restarts the loop (filters, drag, refresh); the loop stops itself once the layout has settled.
+  kick() {
+    this.still = 0;
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
+  }
+
+  tick() {
+    this.raf = null;
+    if (!this.canvas?.isConnected) return;
+    const ctx = this.canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const cw = this.canvas.clientWidth || 640, ch = this.canvas.clientHeight || 420;
+    if (this.canvas.width !== Math.floor(cw * dpr) || this.canvas.height !== Math.floor(ch * dpr)) {
+      this.canvas.width = Math.floor(cw * dpr);
+      this.canvas.height = Math.floor(ch * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Theme colours are read once per frame from Obsidian variables.
+    const css = getComputedStyle(document.body);
+    const v = (name) => css.getPropertyValue(name).trim();
+    const typeColor = { Task: v("--interactive-accent"), Category: v("--color-orange"), Win: v("--color-green"), Day: v("--color-blue"), Note: v("--color-pink") };
+    const deadColor = v("--color-red"), edgeColor = v("--background-modifier-border"), labelColor = v("--text-muted");
+    ctx.font = `12px ${v("--font-interface") || "sans-serif"}`;
+
+    const vis = this.visibleNodes();
+    const ids = new Set(vis.map((n) => n.id));
+    const edges = (this.graph.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target));
+    const P = (id) => this.pos.get(id);
+    const pull = (a, b, f) => { a.vx += f.x; a.vy += f.y; b.vx -= f.x; b.vy -= f.y; };
+
+    // Simple O(n^2) force layout (fine for personal task graphs)
+    for (let i = 0; i < vis.length; i++) {
+      for (let j = i + 1; j < vis.length; j++) {
+        const a = P(vis[i].id), b = P(vis[j].id);
+        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        pull(a, b, { x: (dx / d) * f, y: (dy / d) * f });
+      }
+    }
+    for (const e of edges) {
+      const a = P(e.source), b = P(e.target);
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
+      pull(a, b, { x: (-dx / d) * f, y: (-dy / d) * f });
+    }
+    let energy = 0;
+    for (const n of vis) {
+      const p = P(n.id);
+      if (this.dragNode?.id === n.id) { p.vx = 0; p.vy = 0; continue; }
+      p.vx = (p.vx + (cw / 2 - p.x) * 0.0025) * 0.84;
+      p.vy = (p.vy + (ch / 2 - p.y) * 0.0025) * 0.84;
+      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx));
+      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy));
+      energy += Math.abs(p.vx) + Math.abs(p.vy);
+    }
+
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 1;
+    for (const e of edges) {
+      const a = P(e.source), b = P(e.target);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for (const n of vis) {
+      const p = P(n.id);
+      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = dead ? deadColor : typeColor[n.type] || labelColor;
+      ctx.fill();
+      if (this.selectedId === n.id) { ctx.lineWidth = 2; ctx.strokeStyle = labelColor; ctx.stroke(); }
+      const label = String(n.label);
+      ctx.fillStyle = labelColor;
+      ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, p.x + r + 5, p.y + 3);
+    }
+
+    const settled = !this.dragNode && energy / Math.max(vis.length, 1) < 0.05;
+    this.still = settled ? this.still + 1 : 0;
+    if (this.still < 300) this.raf = requestAnimationFrame(() => this.tick());
+  }
+}

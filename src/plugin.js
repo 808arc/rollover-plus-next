@@ -1,8 +1,9 @@
 /*
- * Rollover Plus 5.0.0
+ * Rollover Plus Next
  * Rolls unfinished tasks between daily notes (held while scheduled later, most important first),
  * renders a ```rollover-plus``` Queue/Wins block, turns typed @dates and ! into Dataview fields,
- * moves typed checkboxes under today's Tasks heading, repeats [repeat::] tasks, logs events.
+ * moves typed checkboxes to the queue, repeats [repeat::] tasks, logs events, draws a self-study graph
+ * and can ask an LLM for priorities and win phrases (off by default).
  * Task line: - [ ] text %%fx: effect%% [scheduled:: 2026-12-20] [priority:: high] [repeat:: every monday]
  */
 import { Plugin, Notice, moment } from "obsidian";
@@ -11,17 +12,24 @@ import { parseLine, parseTasks, rebuildBody, completedLines, splitSubtasks } fro
 import { nextOccurrence, parseTokens } from "./dates";
 import { withNotes } from "./notes";
 import { withRollover } from "./rollover";
-import { withHistory } from "./history";
+import { withHistory, winId } from "./history";
 import { withQueue } from "./queue";
 import { withCapture } from "./capture";
+import { withGraph } from "./graph";
+import { buildGraph, classify } from "./graph-data";
+import { detectCommand, matchTask } from "./commands";
+import { LLM, PROVIDERS } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusPlugin extends withCapture(withQueue(withHistory(withRollover(withNotes(Plugin))))) {
+class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory(withRollover(withNotes(Plugin)))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };
-    for (const k of Object.keys(features || {})) if (k in DEFAULTS && !(k in saved)) this.settings[k] = features[k]; // 4.0 data
-    this.state = { skips: {}, wins: [], events: [], ..._state };
+    // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
+    for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
+    for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
+    this.llm = new LLM(() => this.settings);
     this.renderers = new Set();
     this.lineCounts = new WeakMap();
     this.doneSeen = new Map();
@@ -75,6 +83,7 @@ class RolloverPlusPlugin extends withCapture(withQueue(withHistory(withRollover(
       },
     });
     this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
+    this.registerGraph();
   }
 
   onunload() {
@@ -95,15 +104,18 @@ class RolloverPlusPlugin extends withCapture(withQueue(withHistory(withRollover(
 
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new Notice("Rollover Plus is already moving tasks.");
+    if (this.busy) return new Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try { return await fn(); }
     catch (error) {
-      console.error(`Rollover Plus: ${name} failed`, error);
-      new Notice(`Rollover Plus: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8000);
+      console.error(`Rollover Plus Next: ${name} failed`, error);
+      new Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8000);
     } finally { this.busy = false; }
   }
 }
 
-RolloverPlusPlugin.helpers = { splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines };
-export default RolloverPlusPlugin;
+RolloverPlusNextPlugin.helpers = {
+  splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
+  detectCommand, matchTask, buildGraph, classify, PROVIDERS,
+};
+export default RolloverPlusNextPlugin;

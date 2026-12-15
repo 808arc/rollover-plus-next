@@ -1,9 +1,9 @@
 {
-  "id": "rollover-plus",
-  "name": "Rollover Plus",
-  "version": "5.2.0",
+  "id": "rollover-plus-next",
+  "name": "Rollover Plus Next",
+  "version": "5.3.0",
   "minAppVersion": "1.4.0",
-  "description": "Roll unfinished tasks between daily notes (scheduled ones held until due, most important first), a Queue/Wins block, typed @dates and ! priorities, repeating tasks and an event log.",
+  "description": "Roll unfinished tasks between daily notes (scheduled ones held until due, most important first), a Queue/Wins block, typed @dates and ! priorities, repeating tasks, an event log with a self-study graph, and an optional LLM.",
   "author": "Wren",
   "isDesktopOnly": false
 }

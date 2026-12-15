@@ -80,7 +80,7 @@ export function parseTasks(content, markers) {
     const t = parseLine(line, i, markers);
     if (parent && width > parent.indent.length) {
       parent.end = i;
-      if (t) parent.children.push(t);
+      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key }));
       return;
     }
     parent = t;
@@ -91,21 +91,23 @@ export function parseTasks(content, markers) {
 export const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 export const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
 
-// New body for a parsed title, keeping effect, other fields and block id.
-export function rebuildBody(oldBody, title, { scheduled, priority, repeat } = {}) {
+// New body for a parsed title, keeping effect, other fields, comments, Tasks emoji dates and block id.
+export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
-  const effect = getEffect(oldBody);
+  const hidden = oldBody.match(/%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu) || [];
   let body = effect ? `${title} %%fx: ${effect}%%` : title;
   body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
   body = setField(body, "priority", priority || getField(oldBody, "priority"));
   body = setField(body, "repeat", repeat || getField(oldBody, "repeat"));
-  return [body, ...extras, id].filter(Boolean).join(" ");
+  return [body, ...extras, ...hidden, id].filter(Boolean).join(" ");
 }
 
 // [doneLine] or [doneLine, nextOccurrence] for a [repeat::] task.
-export function completedLines(t, today, recur) {
-  const done = formatLine(t, "x", t.completion ? t.body : setField(t.body, "completion", today));
+// Without `stamp` only repeating tasks get the completion date: it marks them as handled.
+export function completedLines(t, today, recur, stamp = true) {
+  const dated = !t.completion && (stamp || (recur && t.repeat));
+  const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
   const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
