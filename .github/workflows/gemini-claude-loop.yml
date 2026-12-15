@@ -46,6 +46,9 @@ jobs:
       - name: Run Gemini Architect review
         uses: google-github-actions/run-gemini-cli@v0
         id: gemini
+        # The CLI refuses to run headless in a checkout it has not been told to trust.
+        env:
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           prompt: |
