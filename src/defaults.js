@@ -23,6 +23,7 @@ export const DEFAULTS = {
   moveToQueue: true,
   captureFolders: "",
   recurringTasks: true,
+  tasksHandover: true, // finish tasks through the Tasks plugin when it is on
   splitSubtasks: true,
   eventLog: true,
   queueLimit: 4,

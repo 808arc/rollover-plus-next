@@ -271,6 +271,8 @@ var DEFAULTS = {
   moveToQueue: true,
   captureFolders: "",
   recurringTasks: true,
+  tasksHandover: true,
+  // finish tasks through the Tasks plugin when it is on
   splitSubtasks: true,
   eventLog: true,
   queueLimit: 4,
@@ -323,7 +325,7 @@ function calendarDate(today, day, month, year) {
   return null;
 }
 function nextOccurrence(baseIso, repeat) {
-  const r = normWord(repeat).replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`);
+  const r = normWord(repeat).replace(/\s+when done$/u, "").replace(/^every week on /u, "every ").replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`);
   const old = r.match(/^weekly:([0-6])$/u);
   if (old) return nextWeekday(baseIso, Number(old[1]));
   const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);
@@ -438,8 +440,9 @@ function setField(text, name, value) {
   return `${head.trimEnd()}${head.trim() ? " " : ""}[${name}:: ${value}]${id}`;
 }
 var getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
+var EMOJI_REPEAT = /🔁\uFE0F?\s*every [a-z0-9, ]+/giu;
 function stripMeta(body) {
-  return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
+  return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(EMOJI_REPEAT, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
 }
 var PRIORITY_RANK = { highest: 5, high: 4, medium: 3, low: 1, lowest: 0 };
 var rank = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
@@ -494,6 +497,7 @@ function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = get
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
   const hidden = oldBody.match(/%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu) || [];
+  hidden.unshift(...(oldBody.match(EMOJI_REPEAT) || []).map((r) => r.trim()));
   let body = effect ? `${title} %%fx: ${effect}%%` : title;
   body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
   body = setField(body, "priority", priority || getField(oldBody, "priority"));
@@ -503,7 +507,7 @@ function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = get
 function completedLines(t, today, recur, stamp = true) {
   const dated = !t.completion && (stamp || recur && t.repeat);
   const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
-  const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
+  const next = recur && t.repeat && nextOccurrence(t.scheduled > today && !/when done\s*$/iu.test(t.repeat) ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
@@ -1158,6 +1162,32 @@ function leaveBlock(cm, livePreview = (state) => state.field(import_obsidian7.ed
 
 // src/queue.js
 var import_obsidian8 = require("obsidian");
+
+// src/tasks-plugin.js
+var DATES = ["scheduled", "due", "start"];
+function finishWithTasks(app, file, task, markers) {
+  const api = app.plugins?.plugins?.["obsidian-tasks-plugin"]?.apiV1;
+  if (!api?.executeToggleTaskDoneCommand) return null;
+  let text;
+  try {
+    text = api.executeToggleTaskDoneCommand(task.raw, file.path);
+  } catch (error) {
+    console.warn("Rollover Plus Next: the Tasks plugin could not finish the task", error);
+    return null;
+  }
+  if (typeof text !== "string") return null;
+  const lines = text ? text.split("\n") : [];
+  const parsed = lines.map((l, i) => parseLine(l, i, markers));
+  const done = parsed.find((t) => t?.status === "done");
+  const next = parsed.find((t) => t?.status === "todo");
+  const deletes = /\[onCompletion::\s*delete|🏁\s*delete/iu.test(task.body);
+  if (!done && !deletes) return null;
+  if (task.repeat && !(next && DATES.some((d) => getField(next.body, d)))) return null;
+  if (done && !next && !done.completion && !done.body.includes("✅")) return null;
+  return lines;
+}
+
+// src/queue.js
 var EDITING = "[contenteditable='true']";
 var withQueue = (Base) => class extends Base {
   refresh() {
@@ -1325,8 +1355,14 @@ var withQueue = (Base) => class extends Base {
     }
     return { file, content: old };
   }
+  // A subtask never repeats on its own (recur = false).
+  finishedLines(file, task, recur) {
+    const s = this.settings;
+    const viaTasks = s.tasksHandover && (recur || !task.repeat) && finishWithTasks(this.app, file, task, s.doneStatusMarkers);
+    return viaTasks || completedLines(task, isoOf(), recur && s.recurringTasks, s.completionStamp);
+  }
   async complete(file, task) {
-    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks, this.settings.completionStamp));
+    const change = await this.editLine(file, task, this.finishedLines(file, task, true));
     if (!change) return;
     this.addWin(file, task);
     this.notify(`✓ ${this.winText(task)}`, [change]);
@@ -1337,13 +1373,13 @@ var withQueue = (Base) => class extends Base {
       await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
       return this.refresh();
     }
-    const change = await this.editLine(file, sub, completedLines(sub, isoOf(), false, s.completionStamp));
+    const change = await this.editLine(file, sub, this.finishedLines(file, sub, false));
     if (!change) return;
     this.addWin(file, sub);
     this.refresh();
     const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
-    const parentChange = await this.editLine(file, now, completedLines(now, isoOf(), s.recurringTasks, s.completionStamp));
+    const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
     if (!parentChange) return;
     this.addWin(file, now);
     this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
@@ -2225,6 +2261,11 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       "call Anna, ask about rent → task + subtask. Buy: eggs, milk, bread → Buy + 3 subtasks. 1,200 never splits."
     );
     toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below. Skipped when the Tasks plugin has already added it.");
+    toggle(
+      "tasksHandover",
+      "Finish tasks with the Tasks plugin",
+      "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
+    );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
     new import_obsidian11.Setting(el).setHeading().setName("Queue block");
     text(

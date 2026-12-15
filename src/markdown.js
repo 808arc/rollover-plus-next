@@ -38,11 +38,14 @@ export function setField(text, name, value) {
 }
 export const getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
 
+const EMOJI_REPEAT = /🔁\uFE0F?\s*every [a-z0-9, ]+/giu; // Tasks emoji format
+
 // Visible title: body without fields, comments, block id, Tasks emoji dates.
 export function stripMeta(body) {
   return String(body)
     .replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ")
     .replace(/(?:^|\s)\^[\w-]+\s*$/u, " ")
+    .replace(EMOJI_REPEAT, " ")
     .replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -96,6 +99,7 @@ export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effec
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
   const hidden = oldBody.match(/%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu) || [];
+  hidden.unshift(...(oldBody.match(EMOJI_REPEAT) || []).map((r) => r.trim()));
   let body = effect ? `${title} %%fx: ${effect}%%` : title;
   body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
   body = setField(body, "priority", priority || getField(oldBody, "priority"));
@@ -108,7 +112,7 @@ export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effec
 export function completedLines(t, today, recur, stamp = true) {
   const dated = !t.completion && (stamp || (recur && t.repeat));
   const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
-  const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
+  const next = recur && t.repeat && nextOccurrence(t.scheduled > today && !/when done\s*$/iu.test(t.repeat) ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }

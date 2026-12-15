@@ -14,6 +14,8 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 
 ### Added
 
+- If the Tasks plugin is on, finishing a task in the Queue goes through it, so its own dates and repeat rules apply. Turn off **Finish tasks with the Tasks plugin** to keep the built-in way.
+- Repeat rules ending in `when done`.
 - Self-study graph of tasks, categories, wins, days and notes, with insights and a JSON export.
 - Editing a task's text in the Queue.
 - Optional LLM for priority, outcomes and win phrases. Off by default.
@@ -27,7 +29,7 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 
 ### Fixed
 
-- Editing or parsing a typed task keeps its comments and Tasks plugin dates (`📅 2026-12-20`).
+- Editing or parsing a typed task keeps its comments and Tasks plugin dates and repeats (`📅 2026-12-20`, `🔁 every week`).
 - A repeating task is not added twice when the Tasks plugin has already added it.
 - Unticking a subtask and ticking it again straight away works.
 - A new checkbox also moves to the Queue when you leave its line without pressing Enter, or when you turn existing text into a checkbox. Before, it stayed in the note.

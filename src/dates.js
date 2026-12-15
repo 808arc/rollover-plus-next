@@ -25,7 +25,7 @@ function calendarDate(today, day, month, year) {
 // Next date after baseIso for: every day / 2 weeks / month / year, every monday, every monday and friday,
 // every weekday, every month on the 15th. Null for anything else.
 export function nextOccurrence(baseIso, repeat) {
-  const r = normWord(repeat).replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`); // "daily": data from older versions
+  const r = normWord(repeat).replace(/\s+when done$/u, "").replace(/^every week on /u, "every ") /* as Tasks writes it */.replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`); // "daily": data from older versions
   const old = r.match(/^weekly:([0-6])$/u);
   if (old) return nextWeekday(baseIso, Number(old[1]));
   const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);

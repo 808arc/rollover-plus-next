@@ -82,6 +82,8 @@ export class RolloverSettingTab extends PluginSettingTab {
     toggle("splitSubtasks", "Commas make subtasks",
       "call Anna, ask about rent → task + subtask. Buy: eggs, milk, bread → Buy + 3 subtasks. 1,200 never splits.");
     toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below. Skipped when the Tasks plugin has already added it.");
+    toggle("tasksHandover", "Finish tasks with the Tasks plugin",
+      "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one.");
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
 
     new Setting(el).setHeading().setName("Queue block");

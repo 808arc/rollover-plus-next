@@ -514,6 +514,66 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(head(make(`a\n${other}`, 0), { selection: { anchor: 8 } }), 8, "an opening fence above other text is not a block");
   });
 
+  // ---- finishing through the Tasks plugin
+  const withTasks = async (body, toggle, settings = {}) => {
+    const x = await setup(`## Tasks\n${body}\n`, settings);
+    const calls = [];
+    x.app.plugins.plugins = { "obsidian-tasks-plugin": { apiV1: { executeToggleTaskDoneCommand: (line, path) => { calls.push([line, path]); return toggle(line); } } } };
+    await x.plugin.renderers.values().next().value.fn();
+    return { ...x, calls, lines: () => x.tasks().trim().split("\n").slice(1) };
+  };
+  const doneBy = (l) => `${l.replace("[ ]", "[x]")}  [completion:: ${TODAY}]`;
+  await t("tasks: the queue writes what the Tasks plugin returns, and undo works", async () => {
+    const line = `- [ ] run [repeat:: every week] [scheduled:: ${D(-1)}]`;
+    const x = await withTasks(line, (l) => `${l.replace(D(-1), D(6))}\n${doneBy(l)}`);
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.deepStrictEqual(x.calls, [[line, TF]]);
+    assert.deepStrictEqual(x.lines(), [line.replace(D(-1), D(6)), doneBy(line)]);
+    assert.strictEqual(x.plugin.state.wins.length, 1);
+    await x.plugin.undo([{ file: x.app.vault.getAbstractFileByPath(TF), content: `## Tasks\n${line}\n` }]);
+    assert.strictEqual(x.plugin.state.wins.length, 0);
+  });
+  await t("tasks: subtasks and their parent go through it, a repeating subtask does not", async () => {
+    const x = await withTasks("- [ ] trip\n    - [ ] pack\n    - [ ] water [repeat:: every day]", doneBy);
+    await tickBox(x.el.querySelectorAll(".rp-sub input")[0]);
+    await tickBox(x.el.querySelectorAll(".rp-sub input")[1]);
+    assert.deepStrictEqual(x.calls.map(([l]) => l.trim()), ["- [ ] pack", "- [ ] trip"]);
+    assert.strictEqual(x.lines().length, 3);
+    assert.ok(x.lines().every((l) => l.includes("[x]")), x.lines().join("|"));
+  });
+  await t("tasks: the built-in way takes over when Tasks cannot do it", async () => {
+    const plain = [`- [x] a [completion:: ${TODAY}]`];
+    for (const [name, toggle, settings] of [
+      ["error", () => { throw new Error("x"); }],
+      ["line ignored by the global filter", (l) => l.replace("[ ]", "[x]")],
+      ["next status is not done", (l) => l.replace("[ ]", "[/]")],
+      ["nothing returned", () => ""],
+      ["switched off", (l) => `${l} wrong`, { tasksHandover: false }],
+    ]) {
+      const x = await withTasks("- [ ] a", toggle, settings);
+      await tickBox(x.el.querySelector(".rp-row input"));
+      assert.deepStrictEqual(x.lines(), plain, name);
+    }
+    const r = await withTasks("- [ ] a [repeat:: every day]", doneBy); // the repeat would be lost
+    await tickBox(r.el.querySelector(".rp-row input"));
+    assert.ok(r.lines().includes(`- [ ] a [repeat:: every day] [scheduled:: ${D(1)}]`), r.lines().join("|"));
+  });
+  await t("tasks: onCompletion delete removes the line; when done is understood", async () => {
+    const x = await withTasks("- [ ] a [onCompletion:: delete]\n- [ ] b", () => "");
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.deepStrictEqual(x.lines(), ["- [ ] b"]);
+    assert.strictEqual(nextOccurrence("2026-12-13", "every 2 weeks when done"), "2026-12-27");
+    assert.strictEqual(nextOccurrence("2026-12-13", "every week on Monday, Thursday"), "2026-12-14");
+  });
+
+  await t("tasks: an emoji repeat rule survives a rewrite of the line", () => {
+    const { parseLine } = Plugin.helpers;
+    const task = parseLine("- [ ] water 🔁 every 2 weeks when done 📅 2026-12-20 ^ab", 0, "x");
+    assert.strictEqual(task.title, "water");
+    assert.strictEqual(rebuildBody(task.body, "water plants", {}), "water plants 🔁 every 2 weeks when done 📅 2026-12-20 ^ab");
+    assert.strictEqual(rebuildBody("x 🔁 every week", "x", { priority: "high" }), "x [priority:: high] 🔁 every week");
+  });
+
   await t("graph: categories", () => {
     assert.deepStrictEqual(classify("Pay rent"), { categories: ["Shelter", "Expenses"], parentCategory: "Expenses" });
     assert.ok(classify("Оплатить интернет").categories.includes("Utilities"));
