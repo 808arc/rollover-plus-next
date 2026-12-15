@@ -49,7 +49,7 @@ export const withQueue = (Base) => class extends Base {
 
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.sendToEnd("winReviews", wins[0].id));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
   }
@@ -242,19 +242,15 @@ export const withQueue = (Base) => class extends Base {
   }
 
   async later(file, task) {
-    const day = isoOf();
-    const skips = (this.state.skips = { [day]: this.state.skips[day] || {} })[day]; // keep today only
-    skips[task.key] = (skips[task.key] || 0) + 1;
     this.log("skipped", task, file);
-    await this.save();
-    this.refresh();
+    await this.sendToEnd("skips", task.key);
   }
 
-  // Sends a win to the end of today's list, so the hidden ones come up.
-  async reviewWin(win) {
+  // Sends a task ("skips") or a win ("winReviews") to the end of today's list, so the hidden ones come up.
+  async sendToEnd(list, key) {
     const day = isoOf();
-    const reviews = (this.state.winReviews = { [day]: this.state.winReviews[day] || {} })[day];
-    reviews[win.id] = (reviews[win.id] || 0) + 1;
+    const counts = (this.state[list] = { [day]: this.state[list][day] || {} })[day]; // keep today only
+    counts[key] = (counts[key] || 0) + 1;
     await this.save();
     this.refresh();
   }
