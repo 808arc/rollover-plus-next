@@ -331,6 +331,14 @@ var import_obsidian3 = require("obsidian");
 
 // src/dates.js
 var import_obsidian2 = require("obsidian");
+function isIsoDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = m.slice(1).map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return y >= 1 && days !== void 0 && d >= 1 && d <= days;
+}
 var addTo = (iso, n, unit = "day") => isoOf((0, import_obsidian2.moment)(iso, ISO).add(n, unit));
 function nextWeekday(iso, dow, far = false) {
   const m = (0, import_obsidian2.moment)(iso, ISO);
@@ -388,7 +396,7 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
     const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
-    const date = offset(w) || (words2.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
+    const date = offset(w) || (words2.weekdays.has(w) ? nextWeekday(today, day(w)) : isIsoDate(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) {
       scheduled ||= date;
       return " ";
@@ -420,7 +428,7 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
 }
 function whenToIso(text, today, languages) {
   const when = normWord(text).replace(/[.,;:!?]+$/u, "");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(when)) return isIsoDate(when) ? when : null;
   const { weekdays } = dateWords(languages);
   if (weekdays.has(when)) return nextWeekday(today, weekdays.get(when));
   const p = parseTokens(when, today, { languages });
