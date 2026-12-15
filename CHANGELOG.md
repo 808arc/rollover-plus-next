@@ -8,7 +8,7 @@
 - The self-study graph is now called **Trail**. Hotkeys keep working. Its export is named `trail-YYYY-MM-DD.json`.
 - In Trail, the Day and Note nodes are replaced by **Time**: each task leads to the minute it was added, inside its hour, day, month and year.
 - In Trail a finished task is one green node. Its page lists when you finished it and the win phrases. Exports still have wins as separate nodes.
-- **Later** and **Drop** are always visible in the Queue, and stand below the matching buttons of its header.
+- **Later** and **Drop** are always visible in the Queue, dimmed until you point at them, and stand below the matching buttons of its header.
 - Exports show times to the minute.
 - Text settings are saved when you pause typing or leave the field, not on every letter.
 

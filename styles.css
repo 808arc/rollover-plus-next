@@ -19,9 +19,11 @@
 .rp-sub.is-done span { text-decoration: line-through; }
 /* Buttons of the block. One width for all, so those of the header stand above those of the rows. */
 .rp-actions { display: flex; }
-.rp-dash .clickable-icon { box-sizing: border-box; flex: none; width: 28px; height: 24px; padding: 0; justify-content: center; color: var(--text-muted); opacity: 1; --icon-size: 16px; }
-.rp-dash .clickable-icon:hover, .rp-dash .clickable-icon:focus-visible { color: var(--text-on-accent); background: var(--interactive-accent); }
-@media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; --icon-size: 18px; } }
+.rp-dash .clickable-icon { box-sizing: border-box; flex: none; width: 28px; height: 24px; padding: 0; justify-content: center; color: var(--text-muted); opacity: .7; transition: opacity .12s, color .12s; --icon-size: 16px; } /* .7 keeps a contrast of 3:1 */
+.rp-dash .rp-more, .rp-row:hover .clickable-icon, .rp-row:focus-within .clickable-icon { opacity: 1; }
+.rp-dash .clickable-icon:hover, .rp-dash .clickable-icon:focus-visible { opacity: 1; color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.rp-dash .rp-drop:hover, .rp-dash .rp-drop:focus-visible { color: var(--text-error); }
+@media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; opacity: 1; --icon-size: 18px; } } /* no hover to bring them up */
 .rp-item { touch-action: pan-y; }
 .rp-reroll { margin-left: auto; }
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }

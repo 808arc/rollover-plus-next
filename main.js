@@ -1643,7 +1643,7 @@ var withQueue = (Base) => class extends Base {
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
     ].filter(Boolean);
     for (const [icon, label, fn] of buttons) {
-      const b = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+      const b = actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } });
       (0, import_obsidian9.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
