@@ -53,7 +53,7 @@ export class SelfStudyGraphView extends ItemView {
         this.kick(0.6);
       });
     }
-    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.view = { x: 0, y: 0, k: 1 }; this.refresh(); });
+    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.shape = null; this.view = { x: 0, y: 0, k: 1 }; this.refresh(); });
     this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
     this.regenEl.addEventListener("click", () => this.regenMenu());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());

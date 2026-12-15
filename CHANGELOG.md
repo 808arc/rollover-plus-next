@@ -17,6 +17,8 @@
 - Typing a task file path in settings created a file or folder for every letter while a Queue block was open.
 - Ticking a task in the Queue works when other lines were added above it in the meantime.
 - The self-study graph kept redrawing for as long as it was open when it had many nodes, which used battery. It now stops after about five seconds.
+- Finishing a monthly task whose scheduled date is not a date, such as `[scheduled:: tomorrow]`, froze Obsidian.
+- Switching to another note within half a second of an edit could record its old finished tasks as today's wins.
 - An LLM request that gets no answer is given up after two minutes.
 
 ## 5.4.0
