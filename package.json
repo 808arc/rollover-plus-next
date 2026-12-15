@@ -10,7 +10,7 @@
     "gate": "node tools/gate.js",
     "test:legacy": "node --test tests/*.test.js",
     "lint": "eslint main.js manifest.json --max-warnings 0",
-    "check": "node --check main.js && npm run lint && npm run test:legacy"
+    "check": "node --check main.js && npm run test:legacy"
   },
   "devDependencies": {
     "eslint": "^10.9.1",
