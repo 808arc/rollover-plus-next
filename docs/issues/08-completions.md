@@ -1,6 +1,6 @@
 # Step 08: Ticking in the editor
 Labels: step, feat · Branch: `step/08-completions`
-Modules: `src/capture.js`, `src/main.js`
+Modules: `src/capture.js`, `src/plugin.js`
 
 ## Port verbatim
 `doneSeen` in `onload`, `snapshotDone` (+ its calls on `file-open` / `onLayoutReady`), `doneCounts`, `scanCompletions`, the `scanTimer` lines in `onEditorChange`.
