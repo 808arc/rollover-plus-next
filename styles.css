@@ -1,0 +1,18 @@
+/* Rollover Plus — Queue/Wins block. Obsidian variables only. */
+.rp-dash { display: grid; grid-template-columns: 1fr 1fr; gap: var(--size-4-4); }
+@media (max-width: 600px) { .rp-dash { grid-template-columns: 1fr; } }
+.rp-head { display: flex; justify-content: space-between; padding-bottom: var(--size-4-1); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
+.rp-list { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.rp-row, .rp-win, .rp-sub { display: flex; align-items: center; gap: var(--size-4-2); }
+.rp-text { flex: 1; min-width: 0; }
+.rp-high { font-weight: var(--font-semibold); }
+.rp-win .rp-text, .rp-sub { color: var(--text-muted); }
+.rp-check { color: var(--color-green); }
+.rp-sub { padding-left: var(--size-4-6); }
+.rp-sub.is-done span { text-decoration: line-through; }
+.rp-actions { display: flex; opacity: 0; }
+.rp-item:hover .rp-actions, .rp-item:focus-within .rp-actions { opacity: 1; }
+@media (hover: none) { .rp-actions { opacity: .6; } }
+.rp-item { touch-action: pan-y; }
+.rp-more { background: none; box-shadow: none; padding: 0; height: auto; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.rp-empty { color: var(--text-faint); }
