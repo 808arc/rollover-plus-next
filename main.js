@@ -1237,6 +1237,10 @@ var withSync = (Base) => class extends Base {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.save(), 1e3);
   }
+  stateChanged() {
+    this.saveSoon();
+    this.refresh();
+  }
   // Obsidian calls this when a sync changed data.json.
   async onExternalSettingsChange() {
     const data = await this.readData();
@@ -1303,8 +1307,7 @@ var withHistory = (Base) => class extends Base {
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]);
   }
   // The task is open again: takes back `win`.
@@ -2305,8 +2308,7 @@ var withRegenerate = (Base) => class extends Base {
         w.describedAt = Date.now();
       }
     });
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     return true;
   }
   async connectTasks(tasks, from, size, cleared, since) {
@@ -2317,8 +2319,7 @@ var withRegenerate = (Base) => class extends Base {
       const { key } = tasks[from + i];
       this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
     });
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     return true;
   }
   // What a run would cover. all = redo instead of only filling gaps; keys = only these tasks.
@@ -2801,7 +2802,7 @@ var withTagEdits = (Base) => class extends Base {
     const link = Object.hasOwn(links, key) ? links[key] : { ...classify(title), related: [], at: Date.now() };
     const { fixed, ...said } = link;
     links[key] = { ...said, fixed: { ...fixed, ...values, at: Date.now() } };
-    this.tagsChanged();
+    this.stateChanged();
   }
   // Up to two subjects: adding a third replaces the oldest.
   toggleSubject(key, title, id, area) {
@@ -2834,11 +2835,7 @@ var withTagEdits = (Base) => class extends Base {
   fixTopic(id, values) {
     const { fixed, ...said } = this.state.topics[id];
     this.state.topics[id] = { ...said, fixed: { ...values, at: Date.now() } };
-    this.tagsChanged();
-  }
-  tagsChanged() {
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
   }
 };
 

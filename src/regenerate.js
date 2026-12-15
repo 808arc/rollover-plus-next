@@ -62,8 +62,7 @@ export const withRegenerate = (Base) => class extends Base {
         w.describedAt = Date.now();
       }
     });
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     return true;
   }
 
@@ -75,8 +74,7 @@ export const withRegenerate = (Base) => class extends Base {
       const { key } = tasks[from + i];
       this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
     });
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     return true;
   }
 

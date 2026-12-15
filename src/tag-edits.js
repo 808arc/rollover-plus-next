@@ -20,7 +20,7 @@ export const withTagEdits = (Base) => class extends Base {
     const link = Object.hasOwn(links, key) ? links[key] : { ...classify(title), related: [], at: Date.now() };
     const { fixed, ...said } = link;
     links[key] = { ...said, fixed: { ...fixed, ...values, at: Date.now() } };
-    this.tagsChanged();
+    this.stateChanged();
   }
 
   // Up to two subjects: adding a third replaces the oldest.
@@ -59,11 +59,6 @@ export const withTagEdits = (Base) => class extends Base {
   fixTopic(id, values) {
     const { fixed, ...said } = this.state.topics[id];
     this.state.topics[id] = { ...said, fixed: { ...values, at: Date.now() } };
-    this.tagsChanged();
-  }
-
-  tagsChanged() {
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
   }
 };

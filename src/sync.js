@@ -128,6 +128,11 @@ export const withSync = (Base) => class extends Base {
     this.saveTimer = setTimeout(() => void this.save(), 1000);
   }
 
+  stateChanged() {
+    this.saveSoon();
+    this.refresh();
+  }
+
   // Obsidian calls this when a sync changed data.json.
   async onExternalSettingsChange() {
     const data = await this.readData();
