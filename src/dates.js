@@ -46,7 +46,7 @@ export function nextOccurrence(baseIso, repeat) {
   return days.includes(undefined) ? null : days.map((d) => nextWeekday(baseIso, d)).sort()[0];
 }
 
-const ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+export const ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 
 // "buy bread @tomorrow !!" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
 // implicit = also read date words without @ · languages = codes such as "en, de"

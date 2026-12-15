@@ -9,11 +9,13 @@
 .rp-text[contenteditable="true"] { outline: none; background: var(--background-modifier-hover); border-radius: var(--radius-s); }
 .rp-high { font-weight: var(--font-semibold); }
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
-.rp-win.is-link { cursor: pointer; }
+.rp-win { cursor: pointer; }
 .rp-win .rp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-when { margin-left: auto; white-space: nowrap; }
 .rp-note, .rp-details { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .rp-details { padding-left: var(--size-4-6); overflow-wrap: anywhere; }
+.rp-gain { display: flex; align-items: center; gap: var(--size-4-2); color: var(--text-muted); }
+.rp-block .rp-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-check { display: flex; color: var(--color-green); }
 .rp-sub { padding-left: calc(var(--size-4-6) * (1 + var(--rp-depth, 0))); }
 .rp-dash .rp-fold { flex: none; height: 20px; padding: 0 var(--size-4-2); border-radius: 10px; background: var(--background-modifier-border); box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }

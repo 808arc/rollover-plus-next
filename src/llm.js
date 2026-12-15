@@ -188,12 +188,12 @@ export class LLM {
     const j = await this.graphJSON(
       'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
       + graphRules(s.graphPrompt) + knownTopics(topics)
-      + `outcome = ${VOICE}Brackets hold what the graph knows: tags from general to specific, how often it was done, how many steps it had. Base the buff on them: what is done often builds up, many steps make a bigger win. Tasks with the same tags still get different buffs. `
-      + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
+      + `outcome = ${VOICE}Brackets hold what the graph knows: tags from general to specific, how often it was done, the steps it had. A vague task is explained by its steps (buy; steps: milk, eggs = groceries). Base the buff on them: what is done often builds up, many steps make a bigger win. Tasks with the same tags still get different buffs. `
+      + "buff = one more plain sentence, at most 8 words and 60 characters: why it was worth doing, what the person can now enjoy, feel or stop worrying about. Warm, not a report "
       + '("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. '
       + `Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(tasks.map((t) => {
-        const facts = [t.path?.join(" > "), t.times > 1 && `done ${t.times} times`, t.steps > 1 && `${t.steps} steps`].filter(Boolean).join("; ");
+        const facts = [t.path?.join(" > "), t.times > 1 && `done ${t.times} times`, t.steps?.length && `steps: ${t.steps.slice(0, 8).join(", ")}`].filter(Boolean).join("; ");
         return facts ? `${t.title} [${facts}]` : t.title;
       })),
     );

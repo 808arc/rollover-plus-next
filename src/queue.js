@@ -235,12 +235,6 @@ export const withQueue = (Base) => class extends Base {
   winRow(list, w, open, onFold) {
     const text = this.winLabel(w);
     const date = w.day !== isoOf() && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
-    const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
-    const details = [
-      [text !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
-      path.join(" › "),
-      w.buff,
-    ].filter(Boolean);
     const item = list.createDiv({ cls: "rp-item" });
     const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
     setIcon(row.createSpan({ cls: "rp-check" }), "check");
@@ -248,10 +242,16 @@ export const withQueue = (Base) => class extends Base {
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
     if (w.steps) this.foldButton(row, w.steps.length, open, onFold);
     if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
-    if (details.length || w.steps) { row.addClass("is-link"); row.onclick = onFold; }
+    row.onclick = onFold;
     if (!open) return item;
     const about = item.createDiv({ cls: "rp-details" });
-    for (const line of details) about.createDiv({ text: line });
+    // What it was good for comes first. Its time stands under its date.
+    const gain = w.buff || this.winProgress(w), first = about.createDiv({ cls: "rp-gain" });
+    first.createSpan({ text: gain });
+    if (date && time) first.createSpan({ cls: "rp-note rp-when", text: time });
+    const { path, area } = categorize(w.title, w.key, this.state.links, this.state.topics);
+    const what = [text !== w.title && w.title, !gain.includes(` ${area} `) && area].filter(Boolean).join(" · ");
+    if (what) about.createDiv({ cls: "rp-what", text: what, attr: { title: path.join(" › ") } });
     for (const { title, depth } of w.steps || []) {
       const step = item.createDiv({ cls: "rp-sub" });
       step.style.setProperty("--rp-depth", String(depth));

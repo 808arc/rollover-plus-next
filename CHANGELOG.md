@@ -7,7 +7,7 @@
 - Drag a task up or down to make your own order. On a touch screen, hold it first. The order is kept on the next days and becomes a choice of the sort button.
 - Both lists scroll, so tasks and wins that do not fit can be reached without opening the window. On a phone, use `+N`.
 - Sort buttons at the top of the Queue (by priority, newest first or oldest first) and Wins (newest or oldest first). The sign on the button shows the order: `!`, ↓ or ↑. The new order also appears next to the title for a moment. The choice is remembered.
-- Wins show what got better, in two to four words, such as `Health improved`. The LLM bases this on the tags in Trail, how often you did the task and its subtasks. Without an LLM, or if its answer only repeats the task, the task's area decides. Click the win to see the task.
+- Wins show what got better, in two to four words, such as `Health improved`. The LLM bases this on the tags in Trail, how often you did the task and the names of its finished subtasks. Without an LLM, or if its answer only repeats the task, the task's area decides. Click the win to see the task.
 - A win with subtasks shows how many you finished. They no longer take up lines of their own.
 - A sand timer at the top of Wins shows when the next win comes up. Click it to pause.
 - The time stands still while a win is open, the list is scrolled down or Obsidian is hidden.
@@ -24,7 +24,7 @@
 - Subtasks in the Queue are folded, so each task takes one line. A count such as `1/3` shows how many are done. Click it to see only that task with its subtasks, in the same space. Click again to go back.
 - The Queue is titled **Inbox** in the block. Settings and commands still call it Queue.
 - No frame appears around the block when you point at it.
-- A click on a win shows only that win, with its details and subtasks, in the same space. Click again to go back.
+- A click on a win shows only that win, in the same space: what it was good for, or how it adds up (`3rd Work win in a week`), then its task, area and subtasks. Click again to go back.
 - Wins that don't fit come up one at a time, every 30 seconds. Before, all of them changed every five minutes. **Rotate wins** is now in seconds and starts at 30, unless you had turned it off.
 - `+N` at the top of the Queue or Wins opens all tasks or all wins in a window. You can tick, edit, put off and drop tasks there too. Before, it only showed the next ones.
 

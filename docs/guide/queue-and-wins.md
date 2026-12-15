@@ -64,7 +64,7 @@ When you finish a task, the plugin adds the finish date, adds the next one if th
 
 Wins are your finished tasks, the newest first. Each takes one line: the text and when you finished it. This is the time for today, and the date for earlier days. A task you finished several times is shown once, with a number such as `×3`.
 
-- **Click a win** to see its task, date, tags, subtasks and second line, if it has them. The other wins are hidden until you click it again. The second line is written by the [LLM](llm.md).
+- **Click a win** to see what it was good for, its task and area, and the subtasks you finished. The other wins are hidden until you click it again. The first line is written by the [LLM](llm.md). Without one, it is a fact from your history, such as `3rd Work win in a week`.
 - **The text** says what got better, such as `Health improved`. It is the result you wrote in `%%fx: ...%%`, or the [LLM](llm.md)'s text, or a fixed one for the task's area in [Trail](trail.md). If none of these is known, you see the task itself.
 - **A number** such as `6` is how many subtasks you finished with it. Unfinished ones are not shown.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.

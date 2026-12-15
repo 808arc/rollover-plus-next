@@ -13,7 +13,7 @@ An LLM is an AI model that reads and writes text. The plugin works without one. 
 ## What it adds
 
 - **New tasks** get a priority and a result text for Wins, if you did not write them yourself.
-- **Wins** get two to four words about what got better, such as "Health improved" or "Secured big financial goal", and a second line when you click them. This is based on the task's tags in Trail, how often you did it and its subtasks. You can choose the style in **Win tone**. If you wrote a result in `%%fx: ...%%`, it stays.
+- **Wins** get two to four words about what got better, such as "Health improved" or "Secured big financial goal", and a second line when you click them. This is based on the task's tags in Trail, how often you did it and the names of its finished subtasks, so a short task such as "buy" is understood too. You can choose the style in **Win tone**. If you wrote a result in `%%fx: ...%%`, it stays.
 - **[Trail](trail.md)** gets tags, actions, links between tasks, short labels and names in your language. It also finds duplicates that are written differently.
 
 Your task is saved first, and the LLM's part is added when it arrives. A slow or failed request does not change your task. After two minutes without an answer, the plugin gives up.

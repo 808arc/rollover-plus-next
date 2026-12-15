@@ -2,6 +2,7 @@
 import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, minuteOf, LOG_CAP } from "./defaults";
 import { parseTasks, flatTasks, nested } from "./markdown";
+import { ordinal } from "./dates";
 import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
@@ -68,6 +69,20 @@ export const withHistory = (Base) => class extends Base {
     const s = this.settings;
     if (!s.winPhrases || w.outcome !== w.title || !/^[^\p{L}]*\p{Script=Latin}/u.test(w.title)) return w.outcome; // the phrases are English
     return AREA_BUFFS[categorize(w.title, w.key, this.state.links, this.state.topics).area] || w.outcome;
+  }
+
+  // A true, encouraging fact about a win, for when there is no sentence about it: how it adds up.
+  winProgress(w) {
+    const { links, topics } = this.state;
+    const until = this.state.wins.filter((x) => !x.parent && x.ts <= w.ts);
+    const week = until.filter((x) => x.ts > w.ts - 7 * 86400000);
+    const again = week.filter((x) => x.key === w.key).length;
+    if (again > 1) return `${ordinal(again)} time in a week`;
+    const { area } = categorize(w.title, w.key, links, topics);
+    const alike = area ? week.filter((x) => categorize(x.title, x.key, links, topics).area === area).length : 0;
+    if (alike > 1) return `${ordinal(alike)} ${area} win in a week`;
+    const day = Math.max(1, until.filter((x) => x.day === w.day).length);
+    return day > 1 ? `${ordinal(day)} win of the day` : "First win of the day";
   }
 
   addWin(file, task) {
