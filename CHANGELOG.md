@@ -16,7 +16,6 @@
 
 ### Changed
 
-- A single `!` now means high priority, and `!!` highest. Before, they meant medium and high. `!!!` still means highest. Tasks you already have keep their priority.
 - Subtasks in the Queue are folded, so each task takes one line. A count such as `1/3` shows how many are done. Click it to see only that task with its subtasks, in the same space. Click again to go back.
 - The Queue is titled **Inbox** in the block. Settings and commands still call it Queue.
 - No frame appears around the block when you point at it.

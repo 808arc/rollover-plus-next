@@ -378,7 +378,7 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
     if (v) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     return v || null;
   };
-  const level = (m) => m[1] === "!" ? "high" : "highest";
+  const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => {
     const o = words2.offsets.get(normWord(word));
@@ -2441,7 +2441,7 @@ var CaptureModal = class extends import_obsidian12.Modal {
   }
   onOpen() {
     this.titleEl?.setText("Quick capture task");
-    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !", "aria-label": "Task", enterkeyhint: "done" } });
+    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
@@ -3767,7 +3767,7 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
-      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! become task fields."
+      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! / !!! become task fields."
     );
     toggle(
       "implicitDates",

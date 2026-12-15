@@ -8,7 +8,7 @@ class CaptureModal extends Modal {
   constructor(app, onSubmit) { super(app); this.onSubmit = onSubmit; }
   onOpen() {
     this.titleEl?.setText("Quick capture task");
-    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !", "aria-label": "Task", enterkeyhint: "done" } });
+    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();

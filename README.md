@@ -21,7 +21,7 @@ More: [Queue and Wins](docs/guide/queue-and-wins.md)
 
 ### Type a task with a date
 
-Type a checkbox as you always do, for example `- [ ] call Anna tomorrow !`. When you press Enter, the plugin reads the date and the priority, and moves the task to your task list. It stays hidden until that day. English, Russian, Ukrainian, Polish, Hebrew, Spanish, German and French work from the start.
+Type a checkbox as you always do, for example `- [ ] call Anna tomorrow !!`. When you press Enter, the plugin reads the date and the priority, and moves the task to your task list. It stays hidden until that day. English, Russian, Ukrainian, Polish, Hebrew, Spanish, German and French work from the start.
 
 ![Two tasks are typed in a note, "call Anna !!" and "water the plants tomorrow". Each one leaves the note for the task list.](docs/images/typing.gif)
 

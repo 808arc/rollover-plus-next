@@ -48,7 +48,7 @@ export function nextOccurrence(baseIso, repeat) {
 
 const ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 
-// "buy bread @tomorrow !" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
+// "buy bread @tomorrow !!" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
 // implicit = also read date words without @ · languages = codes such as "en, de"
 export function parseTokens(raw, today, { implicit = true, languages } = {}) {
   const words = dateWords(languages);
@@ -60,7 +60,7 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
     if (v) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     return v || null;
   };
-  const level = (m) => (m[1] === "!" ? "high" : "highest");
+  const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => { const o = words.offsets.get(normWord(word)); return o && addTo(today, o.n, o.unit); };
   const day = (word) => words.weekdays.get(normWord(word));

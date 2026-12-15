@@ -699,7 +699,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const body = JSON.parse(reply.calls[0].body);
     assert.ok(reply.calls[0].headers["x-api-key"] === "k" && body.model === "claude-haiku-5-5" && !("temperature" in body));
     await type(NOTE, ["x", "- [ ] dinner !"]);
-    assert.ok(tasks().includes("- [ ] dinner %%fx: hunger gone%% [priority:: high]"), tasks());
+    assert.ok(tasks().includes("- [ ] dinner %%fx: hunger gone%% [priority:: medium]"), tasks());
   });
   await t("LLM on: labels a task that stays in the open editor", async () => {
     const { type } = await setup(undefined, { llm: true, llmProvider: "openai", llmApiKey: "k" });
@@ -1188,7 +1188,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.notify = (_, changes) => { undo = changes; };
     await plugin.quickCapture("  ");
     await plugin.quickCapture("- [ ] call Anna tomorrow !!");
-    assert.ok(tasks().includes(`- [ ] call Anna [scheduled:: ${D(1)}] [priority:: highest]`), tasks());
+    assert.ok(tasks().includes(`- [ ] call Anna [scheduled:: ${D(1)}] [priority:: high]`), tasks());
     await plugin.quickCapture("Buy: eggs, milk, bread");
     assert.ok(/- \[ \] Buy\n +- \[ \] eggs\n +- \[ \] milk/.test(tasks()), tasks());
     await plugin.undo(undo);

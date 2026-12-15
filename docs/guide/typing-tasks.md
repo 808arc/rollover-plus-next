@@ -71,10 +71,11 @@ Every language in the list is checked for every task. If words are read as dates
 
 | You type | Priority |
 |---|---|
-| `!` | High |
-| `!!` | Highest |
+| `!` | Medium |
+| `!!` | High |
+| `!!!` | Highest |
 
-Put a space before it. `!!` also works right after the last word: `buy milk!!`. A single `!` after a word is only punctuation.
+Put a space before it. `!!` and `!!!` also work right after the last word: `buy milk!!`. A single `!` after a word is only punctuation.
 
 ## Repeating
 
@@ -117,7 +118,7 @@ A held task is found when more than half of the words you typed are in it. If no
 
 Run **Quick capture task** to add a task without opening a note. Type one line and press Enter. It is read in the same way as a checkbox in a note:
 
-- `call Anna tomorrow !` gets a date and a priority.
+- `call Anna tomorrow !!` gets a date and a priority.
 - `Buy: eggs, milk, bread` becomes a task with three subtasks.
 - `move dentist to friday` changes the held task.
 
