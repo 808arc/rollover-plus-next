@@ -62,7 +62,7 @@ const claude = program("claude"), other = program("other-cli");
   });
 
   await t("migration: values in data.json move to this device once, and leave data.json", async () => {
-    const { app, plugin } = await setup({ llm: true, llmProvider: "anthropic", ...mine });
+    const { app, plugin } = await setup({ llm: true, llmProvider: "claude-code", ...mine }); // mine.llmEndpoint is its own address
     assert.deepStrictEqual(pick(plugin.settings), mine, "existing users keep their config");
     await plugin.save();
     for (const k of DEVICE) assert.ok(!(k in plugin._data), `${k} moved out of data.json`);
@@ -90,6 +90,18 @@ const claude = program("claude"), other = program("other-cli");
     const b = await setup({ llm: true, llmProvider: "anthropic", ...mine }, lying);
     await b.plugin.save();
     assert.deepStrictEqual(pick(b.plugin._data), mine, "read-back check");
+  });
+
+  await t("a failed local save on first run keeps a custom address in data.json", async () => {
+    const app = makeApp("Journal");
+    app.saveLocalStorage = () => { throw new Error("QuotaExceededError"); };
+    const custom = { llm: true, llmProvider: "custom-openai", llmEndpoint: "https://my-host.example/v1/chat/completions", llmApiKey: "sk-test-000" };
+    const { plugin } = await setup(custom, app);
+    await plugin.save();
+    assert.strictEqual(plugin._data.llmEndpoint, custom.llmEndpoint, "not blanked");
+    const again = await setup(plugin._data, app);
+    await again.plugin.save();
+    assert.strictEqual(again.plugin._data.llmEndpoint, custom.llmEndpoint, "still there after a restart");
   });
 
   // Launch: a modal asks first, and shows the full path of what will run.
@@ -240,6 +252,35 @@ const claude = program("claude"), other = program("other-cli");
     press(opened[1], "Cancel");
     await second;
     assert.strictEqual(runs.length, 1);
+  });
+
+  await t("migration: another provider's address needs confirmation too", async () => {
+    opened.length = 0;
+    reply.calls = [];
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-test-000", llmEndpoint: "https://openrouter.ai/api/v1/chat/completions" });
+    assert.strictEqual(plugin.settings.llmEndpoint, "");
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 1, "asked");
+    assert.ok(opened[0].contentEl.textContent.includes("openrouter.ai"));
+    press(opened[0], "Cancel");
+    await call;
+    assert.ok(reply.calls.every((r) => !r.url.includes("openrouter.ai")), "the key never went there");
+  });
+
+  await t("launch: on Windows, PATHEXT extensions come before the bare name", async () => {
+    runs.length = opened.length = 0;
+    program("wintool"); // the bare name exists too
+    const cmd = program("wintool.CMD");
+    window.process = { env: { PATH: bin, PATHEXT: ".EXE;.CMD" }, platform: "win32" };
+    try {
+      const { plugin } = await setup(cli({ llmCliCommand: "wintool" }));
+      const call = plugin.llm.duplicates(["a", "b"]);
+      await new Promise((r) => setTimeout(r, 10));
+      assert.ok(opened[0].contentEl.textContent.includes(cmd), opened[0].contentEl.textContent);
+      press(opened[0], "Cancel");
+      await call;
+    } finally { window.process = process; }
   });
 
   obsidian.Modal.prototype.open = realOpen;

@@ -67,14 +67,14 @@ export const withDevice = (Base) => class extends Base {
 
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
   // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`).
-  loadDevice(saved = {}, presets = []) {
+  loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
     let local = store?.load(DEVICE_KEY);
     const first = !local || typeof local !== "object";
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
       const endpoint = local.llmEndpoint;
-      if (typeof endpoint === "string" && endpoint && !presets.includes(endpoint)) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
+      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
     }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
@@ -82,6 +82,11 @@ export const withDevice = (Base) => class extends Base {
     this.denied = new Set(); // programs refused in this session
     if (first) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon(); // out of data.json
+  }
+
+  // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
+  deviceFallback() {
+    return { ...this.settings, ...(this.device?.pendingEndpoint && !this.settings.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }) };
   }
 
   // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.

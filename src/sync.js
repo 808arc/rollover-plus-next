@@ -117,7 +117,7 @@ export const withSync = (Base) => class extends Base {
     const local = this.keepDevice(); // only what is safely on this device leaves data.json
     const write = async () => {
       this.absorb(await this.readData());
-      await this.saveData({ ...(local ? withoutDevice(this.settings) : this.settings), _state: this.state });
+      await this.saveData({ ...(local ? withoutDevice(this.settings) : this.deviceFallback()), _state: this.state });
       this.keepLocal();
     };
     const run = (this.saving || Promise.resolve()).then(write);

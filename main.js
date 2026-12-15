@@ -1086,14 +1086,14 @@ var withDevice = (Base) => class extends Base {
   }
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
   // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`).
-  loadDevice(saved = {}, presets = []) {
+  loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
     let local = store?.load(DEVICE_KEY);
     const first = !local || typeof local !== "object";
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
       const endpoint = local.llmEndpoint;
-      if (typeof endpoint === "string" && endpoint && !presets.includes(endpoint)) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
+      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
     }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
@@ -1101,6 +1101,10 @@ var withDevice = (Base) => class extends Base {
     this.denied = /* @__PURE__ */ new Set();
     if (first) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
+  }
+  // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
+  deviceFallback() {
+    return { ...this.settings, ...this.device?.pendingEndpoint && !this.settings.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint } };
   }
   // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.
   keepDevice() {
@@ -1511,7 +1515,7 @@ var withSync = (Base) => class extends Base {
     const local = this.keepDevice();
     const write = async () => {
       this.absorb(await this.readData());
-      await this.saveData({ ...local ? withoutDevice(this.settings) : this.settings, _state: this.state });
+      await this.saveData({ ...local ? withoutDevice(this.settings) : this.deviceFallback(), _state: this.state });
       this.keepLocal();
     };
     const run = (this.saving || Promise.resolve()).then(write);
@@ -4270,7 +4274,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
-    this.loadDevice(saved, Object.values(PROVIDERS).map((p) => p.endpoint));
+    this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
     this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
