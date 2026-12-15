@@ -1041,6 +1041,32 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     tab.saveLater("exportFolder", "X"); await tab.display();
     assert.strictEqual(plugin.settings.exportFolder, "X", "redrawing the tab keeps what was typed");
   });
+  await t("settings: a daily note folder that does not exist gets a warning, and is not replaced", async () => {
+    const { plugin, app } = await setup("", { dailyNoteFolder: "journal" });
+    const tab = plugin.settingTab, warning = () => tab.containerEl.querySelector(".rp-warning").textContent;
+    const core = app.internalPlugins.getPluginById("daily-notes").instance.options;
+    app.internalPlugins.getPluginById = () => ({ instance: { options: core } });
+    const type = async (v) => { tab.saveLater("dailyNoteFolder", v); await tab.saveTyped(); };
+    await tab.display();
+    assert.strictEqual(warning(), 'There is no folder "journal", so no daily notes are found. Leave this blank to use "Journal".');
+    assert.strictEqual(plugin.dailyConfig().folder, "journal", "no other folder is used silently");
+    await type("Journal");
+    assert.strictEqual(warning(), "", "gone once the folder is right, without opening the tab again");
+    await type("Later");
+    assert.ok(warning().startsWith('There is no folder "Later"'));
+    await app.vault.createFolder("Later"); await tab.display();
+    assert.strictEqual(warning(), "");
+    await type("");
+    assert.strictEqual(warning(), "");
+    await type("/");
+    assert.strictEqual(warning(), "", "the main folder of the vault always exists");
+    core.folder = ""; await type("Typo");
+    assert.ok(warning().endsWith("Leave this blank to use the main folder of the vault."));
+    core.folder = "Gone"; await type("Typo/");
+    assert.strictEqual(warning(), 'There is no folder "Typo", so no daily notes are found.', "a folder that is missing too is no advice");
+    await app.vault.create("Typo", ""); await tab.display();
+    assert.ok(warning(), "a file with that name is not a folder");
+  });
   await t("undo takes back one change and keeps later ones", async () => {
     const { takeBack, parseTasks } = Plugin.helpers;
     assert.strictEqual(takeBack("a\nb\nc", "a\nc", "a\nc\nd"), "a\nb\nc\nd");

@@ -21,7 +21,7 @@ How this works: [Tasks and rollover](tasks-and-rollover.md).
 |---|---|---|
 | **Automatic rollover on daily note open** | Off | Brings in open tasks when you open today's daily note, once a day. |
 | **Automatic rollover source** | Yesterday | **Yesterday** looks only at yesterday's note. **Past week** looks at the seven most recent notes before today. |
-| **Daily note folder** | Empty | Empty means the folder from Daily notes or Periodic Notes. |
+| **Daily note folder** | Empty | Empty means the folder from Daily notes or Periodic Notes. A warning appears here if the folder you typed does not exist. |
 | **Rollover to today source** | Yesterday | **Yesterday** here means your last daily note before today. **Past week** means the last seven. |
 | **Roll over from heading** | All headings | Takes only tasks under this heading. The list comes from your daily template. |
 | **Roll over to heading** | `### ⭐ Tasks:` | Tasks go to the end of this section. If the note does not have it, the first heading with the word "task" is used, or the end of the note. **Auto-detect Tasks heading** always does that. |
