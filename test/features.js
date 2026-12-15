@@ -1153,6 +1153,43 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.settings.winSeconds = 0; plugin.refresh(); await tick();
     assert.strictEqual(el.querySelector(".rp-timer"), null);
   });
+  // jsdom cannot animate, so without this stub the wins change without the movement.
+  const animated = async (fn) => {
+    const { prototype } = window.Element, runs = [];
+    prototype.animate = function () { const run = { el: this }; runs.push(run); return run; };
+    try { await fn(() => runs.splice(0).filter((run) => run.el.matches(".rp-item"))); }
+    finally { delete prototype.animate; }
+  };
+  const someWins = (n) => ({ _state: { wins: Array.from({ length: n }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: n - i })) } });
+  await t("wins: a list that shows them all does not turn, another block still does", () => animated(async (moved) => {
+    for (const n of [0, 2, 4]) {
+      const { plugin, el } = await setup("## Tasks\n- [ ] a\n", someWins(n));
+      const list = el.querySelectorAll(".rp-list")[1], was = list.innerHTML;
+      plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+      assert.deepStrictEqual([list.innerHTML, list.className, moved().length], [was, "rp-list", 0], `${n} wins`);
+      assert.strictEqual(list.textContent === "Nothing yet.", n === 0);
+    }
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n", someWins(2));
+    const small = document.body.createDiv();
+    await plugin.processors["rollover-plus"]("limit: 1", small, {});
+    const names = (block) => [...block.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    const runs = moved();
+    assert.strictEqual(runs.length, 2, "one comes, one goes");
+    assert.ok(small.querySelector(".is-turning"));
+    runs[1].onfinish();
+    assert.deepStrictEqual([names(small), names(el), document.querySelector(".is-turning")], ["k1,k0", "k0,k1", null]);
+  }));
+  await t("wins: they turn in a block with a limit above what it holds", () => animated(async (moved) => {
+    const { plugin } = await setup("## Tasks\n" + "- [ ] a\n".repeat(60), someWins(70));
+    const el = document.body.createDiv();
+    await plugin.processors["rollover-plus"]("limit: 60", el, {});
+    const list = el.querySelectorAll(".rp-list")[1];
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    moved().filter((run) => run.onfinish).forEach((run) => run.onfinish());
+    assert.deepStrictEqual([list.childElementCount, list.textContent.slice(0, 2), list.className], [50, "k1", "rp-list"]);
+    assert.strictEqual(list.parentElement.querySelector(".rp-more").textContent, "+20", "those that are not in the block");
+  }));
   await t("queue: a click on the count shows only that task, with its subtasks", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] move\n    - [x] sign\n    - [ ] pack\n- [ ] plain\n");
     const folded = () => el.querySelector(".rp-item").classList.contains("is-folded");
