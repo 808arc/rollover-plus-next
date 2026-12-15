@@ -113,7 +113,7 @@ export const withCapture = (Base) => class extends Base {
     }
     this.trackFresh(editor, info, cursor.line, added);
     clearTimeout(this.scanTimer);
-    this.scanTimer = setTimeout(() => void this.scanCompletions(editor, file), 500);
+    this.scanTimer = setTimeout(() => { if (info.file?.path === file.path) void this.scanCompletions(editor, file); }, 500); // the pane may show another note by then
   }
 
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.

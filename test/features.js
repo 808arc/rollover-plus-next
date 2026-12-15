@@ -989,6 +989,24 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await plugin.complete(app.vault.getAbstractFileByPath(TF), a);
     assert.ok(/- \[ \] new\n- \[x\] a/.test(tasks()), tasks());
   });
+  await t("repeat: a scheduled value that is not a date counts from today", () => {
+    const { completedLines, parseLine, nextOccurrence } = Plugin.helpers;
+    for (const repeat of ["every month on the 15th", "every monday"]) {
+      const next = completedLines(parseLine(`- [ ] pay rent [repeat:: ${repeat}] [scheduled:: tomorrow]`, 0, "xX-"), TODAY, true)[1];
+      assert.ok(next.includes(`[scheduled:: ${nextOccurrence(TODAY, repeat)}]`), next);
+    }
+    assert.strictEqual(nextOccurrence("tomorrow", "every month on the 15th"), null);
+  });
+  await t("ticks: another note opened in the same pane is not scanned as the old one", async () => {
+    const { plugin, app } = await setup();
+    const lines = ["- [ ] a"], editor = fakeEditor(lines), info = { file: app.vault.getAbstractFileByPath(NOTE) };
+    plugin.doneSeen.set(NOTE, new Map());
+    app.workspace.emit("editor-change", editor, info);
+    info.file = app.vault.getAbstractFileByPath(TF);
+    lines.splice(0, 1, "- [x] old thing");
+    await tick(600);
+    assert.deepStrictEqual([plugin.state.wins.length, lines[0]], [0, "- [x] old thing"]);
+  });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
     const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");
     let undo;
@@ -1028,6 +1046,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const node = view.graph.nodes.find((n) => n.type === "Task"), p = view.onScreen(node.id);
     view.zoom(p, 2);
     assert.ok(Math.hypot(view.onScreen(node.id).x - p.x, view.onScreen(node.id).y - p.y) < 1e-6 && view.view.k === 2);
+    [...view.containerEl.querySelectorAll("button")].find((b) => b.textContent === "Reset layout").click();
+    assert.strictEqual(view.heat, 1, "a reset lays the nodes out again");
     let opened;
     app.workspace.openLinkText = (...a) => { opened = a; };
     view.openNote(node);

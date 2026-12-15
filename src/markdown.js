@@ -1,4 +1,6 @@
 // One Markdown/task parser for every path.
+import { moment } from "obsidian";
+import { ISO, isoOf } from "./defaults";
 import { nextOccurrence } from "./dates";
 
 export function splitLines(content) {
@@ -121,7 +123,9 @@ export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effec
 export function completedLines(t, today, recur, stamp = true) {
   const dated = !t.completion && (stamp || (recur && t.repeat));
   const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
-  const next = recur && t.repeat && nextOccurrence(t.scheduled > today && !/when done\s*$/iu.test(t.repeat) ? t.scheduled : today, t.repeat);
+  const planned = moment(t.scheduled || "", ISO); // typed by hand, it may not be a date
+  const from = planned.isValid() && isoOf(planned) > today && !/when done\s*$/iu.test(t.repeat) ? isoOf(planned) : today;
+  const next = recur && t.repeat && nextOccurrence(from, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
