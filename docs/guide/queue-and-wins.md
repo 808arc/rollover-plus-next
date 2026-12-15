@@ -6,7 +6,7 @@
 - [Queue](#queue)
 - [Wins](#wins)
 
-![A daily note in the dark theme, with Queue and Wins side by side](../images/dashboard-dark.png)
+![A daily note in the dark theme, with Inbox and Wins side by side](../images/dashboard-dark.png)
 
 *The pictures show made-up example data.*
 
@@ -24,7 +24,7 @@ limit: 4
 
 The two lists are side by side. In a narrow window or on a phone, one is above the other:
 
-<img src="../images/phone-dashboard.png" alt="The Queue above the Wins at phone size" width="300">
+<img src="../images/phone-dashboard.png" alt="The Inbox above the Wins at phone size" width="300">
 
 In Live Preview the block is protected, so you cannot change it by mistake. To change `limit` or remove the block, switch the note to Source mode.
 
@@ -39,7 +39,7 @@ The Queue, titled **Inbox** in the block, shows open tasks from the [task file](
 
 The first button at the top of the Queue changes this. Its sign shows the order: `!` by priority, ↓ newest first, ↑ oldest first. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. The new order appears next to the title for a moment. Your choice is remembered.
 
-![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
+![A button at the top of the Inbox brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
 
 | To do this | Do that |
 |---|---|

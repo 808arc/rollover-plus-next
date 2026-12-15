@@ -4,7 +4,7 @@ An Obsidian plugin for people who keep to-do lists in daily notes. It moves unfi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img src="docs/images/dashboard-light.png" alt="A daily note with two lists side by side: Queue with open tasks, and Wins with finished tasks">
+  <img src="docs/images/dashboard-light.png" alt="A daily note with two lists side by side: Inbox with open tasks, and Wins with finished tasks">
 </picture>
 
 *All pictures here and in the guide show made-up example data.*
@@ -13,9 +13,9 @@ An Obsidian plugin for people who keep to-do lists in daily notes. It moves unfi
 
 ### Queue and Wins
 
-A small block in your daily note. **Queue** shows the next few tasks, the most important first. Tick one, and it appears under **Wins**. **Later** (the round arrow) moves a task down for today, and **Drop** (the ×) takes it off the list.
+A small block in your daily note. The Queue, titled **Inbox**, shows the next few tasks, the most important first. You can also sort by age or drag tasks into your own order. Tick one, and it appears under **Wins**. **Later** (the round arrow) moves a task down for today, and **Drop** (the ×) takes it off the list.
 
-![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](docs/images/queue.gif)
+![A button at the top of the Inbox brings up other tasks, then a task is ticked and appears under Wins](docs/images/queue.gif)
 
 More: [Queue and Wins](docs/guide/queue-and-wins.md)
 
