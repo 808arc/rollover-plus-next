@@ -42,8 +42,7 @@ export const withQuickCapture = (Base) => class extends Base {
     }
     const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
     const file = (await this.queueFile()) || (await this.ensureDailyNote(moment()));
-    const change = { file };
-    await this.app.vault.process(file, (c) => (change.after = this.insertTasks((change.content = c), typed.block).content));
+    const change = await this.addTasks(file, typed.block);
     this.logCreated(typed, file, null);
     this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
     this.refresh();

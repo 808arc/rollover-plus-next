@@ -625,7 +625,13 @@ var withRollover = (Base) => class extends Base {
     while (at > floor && /^\s*(?:[-*+] \[\s*\]\s*)?$/.test(lines[at - 1])) lines.splice(--at, 1);
     lines.splice(at, 0, ...newLines);
     if (section && at + newLines.length < lines.length) lines.splice(at + newLines.length, 0, "");
-    return { content: lines.join(nl), found: Boolean(section) };
+    return { content, after: lines.join(nl), found: Boolean(section) };
+  }
+  // Writes tasks into a note. Returns the undo change; `found` = the note has a Tasks heading.
+  async addTasks(file, newLines) {
+    let change = null;
+    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines) }).after);
+    return change;
   }
   removeBlocks(content, blocks) {
     const { lines, nl } = splitLines(content);
@@ -685,13 +691,8 @@ var withRollover = (Base) => class extends Base {
     if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
     try {
       if (moved.length) {
-        let change = null;
-        await this.app.vault.process(dest, (c) => {
-          const r = this.insertTasks(c, moved.flatMap((b) => b.lines));
-          result.found = r.found;
-          change = { file: dest, content: c, after: r.content };
-          return r.content;
-        });
+        const change = await this.addTasks(dest, moved.flatMap((b) => b.lines));
+        result.found = change.found;
         result.changes.push(change);
       }
       for (const src of remove ? sources : []) {
@@ -1950,13 +1951,12 @@ ${t.key}` : t.key;
       const section = this.taskSection(lines);
       if (!section || n > section.start && n < section.end) return file;
       lines.splice(n, block.length);
-      const after = this.insertTasks(lines.join("\n"), block).content;
+      const { after } = this.insertTasks(lines.join("\n"), block);
       this.editorWrite(editor, () => this.editorReplace(editor, before, after));
       return file;
     }
     const dest = target || await this.ensureDailyNote((0, import_obsidian9.moment)());
-    const added = { file: dest }, removed = { file, content: before };
-    await this.app.vault.process(dest, (c) => added.after = this.insertTasks(added.content = c, block).content);
+    const added = await this.addTasks(dest, block), removed = { file, content: before };
     const without = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
@@ -2054,8 +2054,7 @@ var withQuickCapture = (Base) => class extends Base {
     }
     const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
     const file = await this.queueFile() || await this.ensureDailyNote((0, import_obsidian10.moment)());
-    const change = { file };
-    await this.app.vault.process(file, (c) => change.after = this.insertTasks(change.content = c, typed.block).content);
+    const change = await this.addTasks(file, typed.block);
     this.logCreated(typed, file, null);
     this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
     this.refresh();

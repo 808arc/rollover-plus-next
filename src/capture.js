@@ -246,13 +246,12 @@ export const withCapture = (Base) => class extends Base {
       const section = this.taskSection(lines);
       if (!section || (n > section.start && n < section.end)) return file; // no heading, or already under it
       lines.splice(n, block.length);
-      const after = this.insertTasks(lines.join("\n"), block).content;
+      const { after } = this.insertTasks(lines.join("\n"), block);
       this.editorWrite(editor, () => this.editorReplace(editor, before, after));
       return file;
     }
     const dest = target || (await this.ensureDailyNote(moment()));
-    const added = { file: dest }, removed = { file, content: before };
-    await this.app.vault.process(dest, (c) => (added.after = this.insertTasks((added.content = c), block).content));
+    const added = await this.addTasks(dest, block), removed = { file, content: before };
     const without = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
