@@ -36,6 +36,7 @@ export const withGraphNames = (Base) => class extends Base {
     for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words.set(...wordOf(node));
     if (!words.size) return all && new Notice("Nothing to rename.");
     this.renaming = true;
+    if (all) void this.commitGraph("before renaming everything");
     try {
       const { cleared } = this.state, list = [...words];
       let renamed = 0;

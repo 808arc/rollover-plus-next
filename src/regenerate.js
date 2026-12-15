@@ -95,6 +95,7 @@ export const withRegenerate = (Base) => class extends Base {
     if (this.regenerating) return new Notice("Already regenerating.");
     this.regenerating = true;
     try {
+      await this.commitGraph("before regenerating");
       const { list, tags, wins } = this.regenPlan(options);
       const since = options.all && !options.keys ? Date.now() : 0; // subjects move only when everything is redone
       const { cleared } = this.state; // nothing is written if the log is cleared meanwhile
@@ -106,6 +107,7 @@ export const withRegenerate = (Base) => class extends Base {
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
       results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all))); // second: phrases follow the new tags
       await this.renameGraph(); // new tags, in the language of the graph
+      await this.checkDuplicates();
       const failed = results.filter((ok) => !ok).length;
       const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
       new Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);

@@ -86,7 +86,8 @@ export const withHistory = (Base) => class extends Base {
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, cleared: Date.now() });
+    await this.clearVersions(); // they name tasks too
     await this.save();
     this.refresh();
   }

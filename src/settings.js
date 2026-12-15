@@ -138,6 +138,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
     toggle("graphView", "Trail", "A tab that draws your tasks, tags, wins and when tasks were added, from the event log, with a ribbon icon and commands.");
+    toggle("graphTime", "Time in Trail", "Show when tasks were added: year, month, day, hour and minute. The Time button in Trail still switches it for the moment.");
     this.clearLogButton(el);
 
     new Setting(el).setHeading().setName("LLM");
@@ -186,7 +187,7 @@ export class RolloverSettingTab extends PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.")
+    new Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins, and the saved versions of Trail. This cannot be undone.")
       .addButton((b) => b.setButtonText("Clear").onClick(async () => {
         const reset = () => { armed = null; b.setButtonText("Clear"); };
         if (!armed) {

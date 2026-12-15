@@ -76,7 +76,7 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
-      path: r.path, source: r.source, heading: r.heading, categories, since, short: linkOf(links, r.key)?.short || null,
+      path: r.path, source: r.source, heading: r.heading, categories, since, short: linkOf(links, r.key)?.short || null, same: linkOf(links, r.key)?.same || null,
     });
     if (own) { // the user's own tree; ids are whole paths, so it cannot mix with the areas or loop
       const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Subject" : "Area" }));
@@ -140,11 +140,20 @@ export function tidyGraph({ nodes, edges, insights }) {
   const about = new Map();
   for (const e of edges) if (isAbout.has(e.type)) about.set(e.source, [...(about.get(e.source) || []), e.target]);
   const first = new Map(), sameAs = new Map();
+  const mergedInto = (node) => { // by hand, see duplicates.js
+    const seen = new Set();
+    for (let next; !seen.has(node.id) && (next = byId.get(`task:${node.meta.same}`)); node = next) seen.add(node.id);
+    return node;
+  };
+  const saysOf = new Map();
+  for (const node of [...byId.values()].filter((n) => n.type === "Task")) {
+    const one = mergedInto(node);
+    saysOf.set(node.id, [one.meta.short ? [one.meta.short.toLowerCase(), ...(about.get(one.id) || []).sort()].join("|") : one.id, node.meta.status].join("|"));
+  }
   for (const node of [...byId.values()].filter((n) => n.type === "Task")) {
     const { meta } = node;
     meta.tasks = [{ key: node.id.slice("task:".length), title: node.label }];
-    if (!meta.short) continue;
-    const says = [meta.short.toLowerCase(), meta.status, ...(about.get(node.id) || []).sort()].join("|");
+    const says = saysOf.get(node.id);
     const one = first.get(says);
     if (!one) { first.set(says, node); continue; }
     one.meta.tasks.push(...meta.tasks);
