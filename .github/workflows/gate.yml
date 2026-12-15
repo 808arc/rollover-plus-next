@@ -1,0 +1,25 @@
+name: gate
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      # PR: step number from branch name step/NN-slug. main: highest step-NN tag (0 before step 1 lands).
+      - name: Resolve step
+        id: step
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            n=$(echo "${{ github.head_ref }}" | sed -nE 's#^step/0*([0-9]+)-.*#\1#p')
+          else
+            git fetch --tags --quiet
+            n=$(git tag -l 'step-*' | sed 's/step-0*//' | sort -n | tail -1)
+          fi
+          echo "n=${n:-1}" >> "$GITHUB_OUTPUT"
+      - run: node tools/gate.js ${{ steps.step.outputs.n }}

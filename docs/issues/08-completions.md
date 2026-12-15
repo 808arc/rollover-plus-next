@@ -1,0 +1,8 @@
+# Step 08: Ticking in the editor
+Labels: step, feat · Branch: `step/08-completions`
+
+## Port verbatim
+`doneSeen` in `onload`, `snapshotDone` (+ its calls on `file-open` / `onLayoutReady`), `doneCounts`, `scanCompletions`, the `scanTimer` lines in `onEditorChange`.
+
+## Gate
+`node tools/gate.js 8` → `ticking in editor: stamp + repeat once, same-day repeat counted again`.
