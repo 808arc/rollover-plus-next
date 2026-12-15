@@ -113,4 +113,8 @@ The source is in `src/`. Run `npm install`, then `npm run build` to make `main.j
 
 ## Attribution and licence
 
-Rollover Plus Next is based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions. The original project is available under the MIT License, and so is this one. See [LICENSE](LICENSE).
+Kudos to [turnipsforme](https://github.com/turnipsforme) for [Rollover Plus](https://github.com/turnipsforme/rollover-plus), the plugin this one started from.
+
+Rollover Plus is itself based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions.
+
+All of them are available under the MIT License, and so is this plugin. See [LICENSE](LICENSE).
