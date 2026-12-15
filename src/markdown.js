@@ -108,7 +108,7 @@ export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effec
 export function completedLines(t, today, recur, stamp = true) {
   const dated = !t.completion && (stamp || (recur && t.repeat));
   const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
-  const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
+  const next = recur && t.repeat && nextOccurrence(t.scheduled > today && !/when done\s*$/iu.test(t.repeat) ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }

@@ -3,6 +3,7 @@ import { Notice, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
 import { parseTokens } from "./dates";
+import { finishWithTasks } from "./tasks-plugin";
 
 const EDITING = "[contenteditable='true']";
 
@@ -174,8 +175,15 @@ export const withQueue = (Base) => class extends Base {
     return { file, content: old };
   }
 
+  // A subtask never repeats on its own (recur = false).
+  finishedLines(file, task, recur) {
+    const s = this.settings;
+    const viaTasks = s.tasksHandover && (recur || !task.repeat) && finishWithTasks(this.app, file, task, s.doneStatusMarkers);
+    return viaTasks || completedLines(task, isoOf(), recur && s.recurringTasks, s.completionStamp);
+  }
+
   async complete(file, task) {
-    const change = await this.editLine(file, task, completedLines(task, isoOf(), this.settings.recurringTasks, this.settings.completionStamp));
+    const change = await this.editLine(file, task, this.finishedLines(file, task, true));
     if (!change) return;
     this.addWin(file, task);
     this.notify(`✓ ${this.winText(task)}`, [change]);
@@ -187,14 +195,14 @@ export const withQueue = (Base) => class extends Base {
       await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
       return this.refresh();
     }
-    const change = await this.editLine(file, sub, completedLines(sub, isoOf(), false, s.completionStamp));
+    const change = await this.editLine(file, sub, this.finishedLines(file, sub, false));
     if (!change) return;
     this.addWin(file, sub);
     this.refresh();
     // Last open subtask done → the parent is done too.
     const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
-    const parentChange = await this.editLine(file, now, completedLines(now, isoOf(), s.recurringTasks, s.completionStamp));
+    const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
     if (!parentChange) return;
     this.addWin(file, now);
     this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
