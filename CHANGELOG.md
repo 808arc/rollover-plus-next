@@ -1,5 +1,31 @@
 # Changelog
 
+## 5.2.0
+
+If you are upgrading from 3.1, read the first section. These changes affect how your notes behave.
+
+### Changes to existing behaviour
+
+- The minimum Obsidian version is now **1.4.0**. On iPhone and iPad, iOS 16.4 or newer is needed.
+- **Send selection to tomorrow** no longer moves a subtask selected on its own. Select its parent task instead.
+- The **Undo last rollover** command is gone. After a rollover or a move, the notice shows an **Undo** link instead. The link stays for about 8 seconds, so the two-minute undo window from 3.x no longer applies.
+- Journal View is no longer supported. The plugin has no Journal View handling.
+- Rollover to today, Rollover to-dos from the past week and Automatic rollover now write to the **Task file** when one is set. It is set by default to `RolloverPlus/Tasks.md`, which is created on first use. To keep the old behaviour, clear the **Task file** setting. Today's daily note then has to exist before a rollover to today.
+- Checkboxes you type in a note move to the task file by default (**Move new checkboxes to the queue** is on). To keep them in the note, turn that setting off, or clear the **Task file** setting so they stay under today's Tasks heading.
+- Scheduled tasks are held. A task with `[scheduled:: date]` stays where it is until that day, is not rolled over early, and does not show in the Queue before then. Turn off **Hold scheduled tasks** to get the old behaviour.
+- **Commas make subtasks** is on by default. A typed task with a comma is split, so `buy eggs, milk` becomes the task `buy eggs` with the subtask `milk`. Turn the setting off to keep commas as they are.
+- Dates, phrases and `!` priorities in typed tasks are converted when you press Enter. Turn off **Dates and priority in typed tasks** to keep the text as typed.
+- **Record events** is on by default, and events are stored in the plugin's data.
+
+### Added
+
+- A `rollover-plus` code block that shows a **Queue** of open tasks and a **Wins** list of tasks finished today. The number of tasks shown is set by `limit:` in the block, or by **Visible tasks**.
+- Typed dates in English, Russian, Ukrainian, Polish and Hebrew, such as `@tomorrow`, `next friday` or `через 3 дня`.
+- Typed priority with `!`, `!!` and `!!!`, and repeating tasks with `@daily` or `every monday`. A finished repeating task adds its next occurrence below.
+- `[priority::]` ordering for rolled-over tasks and the Queue (**Most important first**).
+- **Export event log (JSON)** command, which writes the event log to the **Export folder**.
+- Settings for **Task file**, **Visible tasks**, **Capture from folders** and **Export folder**.
+
 ## 3.1.0
 
 - Add an **Automatic rollover source** setting with **Yesterday** (the default, unchanged behavior) and **Past week**, which collects from the seven most recent earlier daily notes when today's note opens.

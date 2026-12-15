@@ -333,8 +333,6 @@ class RolloverPlusPlugin extends Plugin {
     await this.saveData({ ...this.settings, _state: this.state });
   }
 
-  saveSettings() { return this.save(); } // alias for the 3.1 settings tab, dropped in step 11
-
   saveSoon() {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.save(), 1000);
@@ -952,183 +950,65 @@ class RolloverSettingTab extends PluginSettingTab {
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
   }
 
-  getHeadingOptions(templateHeadings, selectedHeading, emptyLabel) {
-    const options = { none: emptyLabel };
-    templateHeadings.forEach((heading) => {
-      options[heading] = heading;
-    });
-
-    if (
-      selectedHeading &&
-      selectedHeading !== "none" &&
-      !Object.prototype.hasOwnProperty.call(options, selectedHeading)
-    ) {
-      options[selectedHeading] = `${selectedHeading} (saved setting)`;
-    }
-
-    return options;
-  }
-
   async display() {
-    const templateHeadings = await this.templateHeadings();
+    const headings = await this.templateHeadings();
+    const s = this.plugin.settings;
+    const el = this.containerEl;
+    el.empty();
+    const save = async (key, value) => { s[key] = value; await this.plugin.save(); this.plugin.refresh(); };
+    const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc)
+      .addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new Setting(el).setName(name).setDesc(desc)
+      .addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
+    const dropdown = (key, name, desc, options) => new Setting(el).setName(name).setDesc(desc)
+      .addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange((v) => save(key, v)));
+    const headingOptions = (selected, empty) => {
+      const options = { none: empty, ...Object.fromEntries(headings.map((h) => [h, h])) };
+      if (selected && !(selected in options)) options[selected] = `${selected} (saved setting)`;
+      return options;
+    };
 
-    this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName("Automatic rollover on daily note open")
-      .setDesc(
-        "When you open today's daily note, roll over unfinished tasks from the automatic rollover source below. Runs once per day after finding tasks. Uses your heading and move/copy settings."
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.rolloverOnFileCreate)
-          .onChange(async (value) => {
-            this.plugin.settings.rolloverOnFileCreate = value;
-            await this.plugin.saveSettings();
-          })
-      );
+    toggle("rolloverOnFileCreate", "Automatic rollover on daily note open",
+      "When you open today's daily note, roll over unfinished tasks from the source below. Runs once per day.");
+    dropdown("automaticRolloverSource", "Automatic rollover source",
+      "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps.",
+      { yesterday: "Yesterday", "past-week": "Past week" });
+    text("dailyNoteFolder", "Daily note folder", "Leave blank to use the Daily Notes / Periodic Notes folder.", undefined, "Use Daily Notes setting");
+    dropdown("rolloverToTodaySource", "Rollover to today source",
+      "Yesterday uses the most recent earlier daily note. Past week uses the seven most recent earlier notes.",
+      { "previous-note": "Yesterday", "past-week": "Past week" });
+    dropdown("sourceHeading", "Roll over from heading", "Only collect unfinished tasks inside this heading.",
+      headingOptions(s.sourceHeading, "All headings"));
+    dropdown("templateHeading", "Roll over to heading",
+      "Rolled and typed tasks go under this heading. Auto-detect uses the first heading containing 'task'; else the end of the note.",
+      headingOptions(s.templateHeading, "Auto-detect Tasks heading"));
+    toggle("deleteOnComplete", "Delete tasks from source note", "Move instead of copy. Send selection always moves.");
+    toggle("removeEmptyTodos", "Remove empty tasks in rollover", "Skip empty task boxes (and clean them from the source when moving).");
+    toggle("rolloverChildren", "Roll over task children", "Move indented lines beneath a task together with it.");
+    text("doneStatusMarkers", "Done status markers", "Checkbox characters that mean done. [-] always means dropped.", (v) => v || "xX-");
+    toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
+    toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
 
-    new Setting(this.containerEl)
-      .setName("Automatic rollover source")
-      .setDesc(
-        "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps. If tasks are copied instead of moved, past week copies them again each day."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions({ yesterday: "Yesterday", "past-week": "Past week" })
-          .setValue(this.plugin.settings.automaticRolloverSource)
-          .onChange(async (value) => {
-            this.plugin.settings.automaticRolloverSource = value;
-            await this.plugin.saveSettings();
-          })
-      );
+    new Setting(el).setHeading().setName("Typing");
+    toggle("typeToSchedule", "Dates and priority in typed tasks",
+      "After Enter: @tomorrow, @friday, @2026-12-20, @daily, ! / !! / !!!, and words like завтра, jutro, מחר, next friday, in 3 days, every monday.");
+    toggle("moveToQueue", "Move new checkboxes to the queue",
+      "A checkbox typed in note text moves under the Tasks heading of today's note. Indented subtasks stay.");
+    text("captureFolders", "Capture from folders", "Blank = daily notes folder; / = whole vault; or a comma list, e.g. Journal, Inbox.", undefined, "Daily notes folder");
+    toggle("splitSubtasks", "Commas make subtasks",
+      "call Anna, ask about rent → task + subtask. Buy: eggs, milk, bread → Buy + 3 subtasks. 1,200 never splits.");
+    toggle("recurringTasks", "Repeating tasks", "Ticking a task with [repeat:: every monday] adds its next occurrence below.");
 
-    new Setting(this.containerEl)
-      .setName("Daily note folder")
-      .setDesc(
-        "Optional folder override for rollover source and destination notes. Leave blank to use the folder from Daily Notes or Periodic Notes."
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("Use Daily Notes setting")
-          .setValue(this.plugin.settings.dailyNoteFolder || "")
-          .onChange(async (value) => {
-            this.plugin.settings.dailyNoteFolder = value.trim();
-            await this.plugin.saveSettings();
-          })
-      );
+    new Setting(el).setHeading().setName("Queue block");
+    text("taskFile", "Task file",
+      "Typed checkboxes move here and the queue reads from here, so daily notes keep only text. Blank = tasks stay under today's Tasks heading.",
+      undefined, "Today's daily note");
+    text("queueLimit", "Visible tasks", "Add a rollover-plus code block to your daily template; optional `limit: 4` inside.",
+      (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4)));
 
-    new Setting(this.containerEl)
-      .setName("Rollover to today source")
-      .setDesc(
-        "Yesterday uses the most recent earlier daily note. Past week uses the seven most recent earlier notes, even with gaps, and hides the separate past-week command."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions({ "previous-note": "Yesterday", "past-week": "Past week" })
-          .setValue(this.plugin.settings.rolloverToTodaySource)
-          .onChange(async (value) => {
-            this.plugin.settings.rolloverToTodaySource = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Roll over from heading")
-      .setDesc(
-        "For bulk rollover, only collect unfinished tasks inside this heading. Choose all headings to collect them from the whole source note."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions(
-            this.getHeadingOptions(
-              templateHeadings,
-              this.plugin.settings.sourceHeading,
-              "All headings"
-            )
-          )
-          .setValue(this.plugin.settings.sourceHeading || "none")
-          .onChange((value) => {
-            this.plugin.settings.sourceHeading = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Roll over to heading")
-      .setDesc(
-        "Place rolled tasks under this heading. Auto-detect uses the first heading containing the word task or tasks, then falls back to the end of the note."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions(
-            this.getHeadingOptions(
-              templateHeadings,
-              this.plugin.settings.templateHeading,
-              "Auto-detect Tasks heading"
-            )
-          )
-          .setValue(this.plugin.settings.templateHeading || "none")
-          .onChange((value) => {
-            this.plugin.settings.templateHeading = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Delete tasks from source note")
-      .setDesc(
-        `After tasks are safely added to the destination, remove their exact source blocks. When disabled, bulk rollover commands copy tasks instead. The current-selection command always moves its selected task.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.deleteOnComplete || false)
-          .onChange((value) => {
-            this.plugin.settings.deleteOnComplete = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Remove empty tasks in rollover")
-      .setDesc(
-        `Skip empty task boxes. If source deletion is enabled, empty boxes are cleaned from the source.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.removeEmptyTodos || false)
-          .onChange((value) => {
-            this.plugin.settings.removeEmptyTodos = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Roll over task children")
-      .setDesc(
-        `Move or copy indented Markdown lines beneath each task together with the parent task.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.rolloverChildren || false)
-          .onChange((value) => {
-            this.plugin.settings.rolloverChildren = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(this.containerEl)
-      .setName("Done status markers")
-      .setDesc(
-        `Characters that represent done status in checkboxes. Default is "xX-". Add any characters that should be considered as marking a task complete.`
-      )
-      .addText((text) =>
-        text
-          .setValue(this.plugin.settings.doneStatusMarkers || "xX-")
-          .onChange((value) => {
-            this.plugin.settings.doneStatusMarkers = value;
-            this.plugin.saveSettings();
-          })
-      );
+    new Setting(el).setHeading().setName("Event log");
+    toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
+    text("exportFolder", "Export folder", "Where the export command writes its JSON.", (v) => v.trim() || "RolloverPlus");
   }
 }
 
