@@ -19,13 +19,16 @@ function mergeCounts(a = {}, b = {}) {
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
 }
 
-// {key: {at, ...}} maps: the entry written last stays.
+// {key: {at, ...}} maps: the entry written last stays, and so does the last correction by hand (`fixed`).
 function mergeNewest(a = {}, b = {}, cleared) {
-  const kept = new Map();
-  for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
-    const old = kept.get(k);
-    if (v.at > cleared && (!old || v.at > old.at || (v.at === old.at && JSON.stringify(v) > JSON.stringify(old)))) kept.set(k, v);
+  const newer = (x, y) => !x || y.at > x.at || (y.at === x.at && JSON.stringify(y) > JSON.stringify(x));
+  const kept = new Map(), byHand = new Map();
+  for (const [k, { fixed, ...v }] of [...Object.entries(a), ...Object.entries(b)]) {
+    if (!(v.at > cleared)) continue;
+    if (newer(kept.get(k), v)) kept.set(k, v);
+    if (fixed && newer(byHand.get(k), fixed)) byHand.set(k, fixed);
   }
+  for (const [k, fixed] of byHand) kept.set(k, { ...kept.get(k), fixed });
   return sorted([...kept].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP));
 }
 

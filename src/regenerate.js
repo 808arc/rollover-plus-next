@@ -1,6 +1,6 @@
 // LLM work over the whole log: phrases for wins; areas, subjects and links for tasks. Requests run side by side.
 import { Notice } from "obsidian";
-import { categorize, linkOf, ownTag } from "./categories";
+import { categorize, linkOf, ownTag, topicPath } from "./categories";
 import { buildGraph } from "./graph-data";
 import { tonePhrase } from "./llm";
 
@@ -10,6 +10,8 @@ const TASKS_PER_REQUEST = 20;
 const MAX_TASKS = 300; // the newest ones; every request lists them all so links can cross requests
 
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Runs the jobs with at most `limit` at a time. A job that throws counts as false.
 export async function runParallel(jobs, limit, onDone = () => {}) {
@@ -28,13 +30,19 @@ export async function runParallel(jobs, limit, onDone = () => {}) {
 }
 
 export const withRegenerate = (Base) => class extends Base {
-  // Keeps what the LLM found about a task. A subject keeps its place unless this is a new regeneration (`since`).
+  // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
+  // what the user corrected (`fixed`) always stays.
   learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
     const at = Date.now();
+    const { links, topics: known } = this.state;
     for (const [id, t] of Object.entries(topics)) {
-      if (!Object.hasOwn(this.state.topics, id) || this.state.topics[id].at < since) this.state.topics[id] = { ...t, at };
+      const old = Object.hasOwn(known, id) ? known[id] : null;
+      if (old && old.at >= since) continue;
+      const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
+      known[id] = { ...t, ...(loop && { parent: null }), at, ...(old?.fixed && { fixed: old.fixed }) };
     }
-    this.state.links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(this.state.topics, id)), related, at };
+    const fixed = Object.hasOwn(links, key) && links[key].fixed;
+    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...(fixed && { fixed }) };
   }
 
   // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
@@ -72,25 +80,36 @@ export const withRegenerate = (Base) => class extends Base {
     return true;
   }
 
-  async regenerate(onProgress) {
-    if (!this.llm.enabled) return new Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate connections.");
-    if (this.regenerating) return;
+  // What a run would cover. all = redo instead of only filling gaps; keys = only these tasks.
+  regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
+    const { links } = this.state;
+    const wanted = (key) => !keys || keys.includes(key);
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
+    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
+    const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS); // only to link to
+    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
+    const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
+    return { list: [...targets, ...rest].slice(0, MAX_TASKS), tags: targets.length, wins: phrases };
+  }
+
+  async regenerate(options = { tags: true, wins: true }, onProgress) {
+    if (!this.llm.enabled) return new Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    if (this.regenerating) return new Notice("Already regenerating.");
     this.regenerating = true;
     try {
-      const unique = new Map(this.state.wins.map((w) => [w.key, w]));
-      const since = Date.now();
-      const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task")
-        .map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
+      const { list, tags, wins } = this.regenPlan(options);
+      const since = options.all && !options.keys ? Date.now() : 0; // subjects move only when everything is redone
       const { cleared } = this.state; // nothing is written if the log is cleared meanwhile
-      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared, since));
-      const describe = this.settings.winPhrases ? chunks([...unique.values()].slice(-MAX_TASKS), WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
+      const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
+      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
       const all = connect.length + describe.length;
-      if (!all) return new Notice("Nothing to regenerate yet.");
+      if (!all) return new Notice("Nothing to regenerate.");
       onProgress?.(0, all);
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
-      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all))); // second: phrases follow the new categories
+      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all))); // second: phrases follow the new tags
       const failed = results.filter((ok) => !ok).length;
-      new Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
+      const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
+      new Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
     } finally { this.regenerating = false; }
   }
 };

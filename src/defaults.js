@@ -54,5 +54,6 @@ export const DEFAULTS = {
   llmApiKey: "",
   llmModel: "",
   winTone: "clinical",
+  graphPrompt: "", // empty = GRAPH_PROMPT in categories.js
   customWinPrompt: "2-4 word concrete positive outcome in the same language as the task",
 };

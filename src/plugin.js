@@ -20,12 +20,13 @@ import { withCapture } from "./capture";
 import { withGraph } from "./graph";
 import { withRegenerate } from "./regenerate";
 import { buildGraph } from "./graph-data";
-import { categorize, classify, subjectId, topicPath } from "./categories";
+import { GRAPH_PROMPT, categorize, classify, subjectId, topicPath } from "./categories";
+import { withTagEdits } from "./tag-edits";
 import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))) {
+class RolloverPlusNextPlugin extends withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };
@@ -117,6 +118,6 @@ class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQu
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, categorize, subjectId, topicPath, PROVIDERS, mergeState, short, blockGuard,
+  detectCommand, matchTask, buildGraph, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard,
 };
 export default RolloverPlusNextPlugin;

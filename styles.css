@@ -72,6 +72,11 @@
 }
 .rp-side-box h4 { margin: 0 0 var(--size-2-2); }
 .rp-ins, .rp-muted { color: var(--text-muted); }
+.rp-page-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-top: var(--size-4-2); }
+.rp-page-actions button { white-space: normal; height: auto; }
+.rp-prompt { flex-wrap: wrap; }
+.rp-prompt .setting-item-control { flex: 1 1 100%; margin-top: var(--size-4-2); }
+.rp-prompt textarea { flex: 1; min-width: 0; resize: vertical; }
 
 /* Live Preview: no "edit this block" button on the Queue/Wins block */
 .cm-embed-block.cm-lang-rollover-plus .edit-block-button { display: none; }

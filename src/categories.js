@@ -35,19 +35,25 @@ export function classify(text) {
   return { area: AREA_RULES.find(([, re]) => re.test(src))?.[0] || null, spends: SPENDS.test(src) };
 }
 
-// What the LLM is told, and how its answer is checked.
-export const AREA_PROMPT = `area = the ONE part of life the task is about, from this list only: ${AREAS.join(", ")}; "none" if unsure. `
-  + "spends = true only if doing the task itself pays for or buys something (pay rent, buy milk, renew a domain); "
-  + "false if it only involves things that cost money (clean the apartment, cook dinner, plan the budget, send an invoice). ";
+// The editable part of what the LLM is told about tags (setting `graphPrompt`).
+export const GRAPH_PROMPT = `Task graph. Wiki-style.
+area: 1, from list. Unsure = none.
+spends: true only if doing task = paying or buying. pay rent, buy milk, renew domain = true. clean apartment, cook dinner, plan budget, send invoice = false.
+subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. позвонить маме = mom. Reuse known.
+parent: broader subject. netflix < subscription. None = null.
+related: real link only. Same project, person, goal, or one leads to other. None = [].`;
+// The part that is always added, whatever the setting says. The answer is checked below as well.
+export const graphRules = (prompt, list = "subjects") => `${prompt?.trim() || GRAPH_PROMPT}
+Areas, no others: ${AREAS.join(", ")}, none.
+Top-level "${list}": each subject once, with parent and area.
+`;
 export const checkArea = (answer) => ({
   area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
   spends: answer?.spends === true,
 });
 
-// Subjects: {id: {parent: id | null, area, at}}
-export const SUBJECT_PROMPT = "subjects of a task = the 1-2 things, people or places it is about, as short English lower-case singular nouns or proper names "
-  + '("pay phone bill" -> phone; "cancel netflix" -> netflix; "позвонить маме" -> mom). Not actions, not areas, nothing that is not in the task. Reuse a known subject when it fits. '
-  + 'In the top-level "subjects" list describe each one once: parent = the broader subject it is a kind or part of (netflix -> subscription), or null; area = where it belongs, from the same list. ';
+// Subjects: {id: {parent: id | null, area, at, fixed}}. `fixed` is what the user set by hand, here and in links.
+// It is kept apart, so nothing the LLM answers later can replace it. A merged subject has fixed.alias.
 const RESERVED = new Set([...AREAS, "Expenses", "General", "None", "Task", "Thing", "Other"].map((a) => a.toLowerCase()));
 export function subjectId(name) {
   const id = String(name ?? "").normalize("NFC").toLowerCase().replace(/^\s*(?:#|the |an? )/u, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
@@ -64,22 +70,36 @@ export function checkTopics(list) {
   }
   return topics;
 }
-// {area, chain} of a subject, chain from general to specific. Stops at a loop, which two devices could create together.
+const read = (map, key) => (map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null);
+// The subject another one was merged into, or the subject itself.
+export function resolveTopic(id, topics) {
+  const seen = new Set();
+  for (let next; !seen.has(id) && (next = read(topics, id)?.alias); id = next) seen.add(id);
+  return id;
+}
+// {area, chain, fixed} of a subject, chain from general to specific; fixed = placed by hand.
+// Stops at a loop, which two devices could create together.
 export function topicPath(id, topics = {}) {
   const chain = [];
-  for (let at = id; at && Object.hasOwn(topics, at) && !chain.includes(at) && chain.length < 5; at = topics[at].parent) chain.unshift(at);
-  return chain.length ? { area: topics[chain[0]].area, chain } : null;
+  let at = resolveTopic(id, topics), fixed = at !== id, area = null;
+  for (let t; at && (t = read(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
+    chain.unshift(at);
+    area = t.area;
+    fixed ||= Boolean(t.fixed);
+  }
+  return chain.length ? { area, chain, ...(fixed && { fixed }) } : null;
 }
 
 export const ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
-export const linkOf = (links, key) => (links && Object.hasOwn(links, key) && links[key].area !== undefined ? links[key] : null);
+export const linkOf = (links, key) => { const l = read(links, key); return l?.area !== undefined ? l : null; };
 
 // {path, area, spends, own}. path runs from general to specific: ["Finances", "Expenses", "Utilities", "phone"]; empty = no tag.
 export function categorize(title, key, links, topics) {
   const own = ownTag(title);
   if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
-  const { area, spends, subjects = [] } = linkOf(links, key) || classify(title);
+  const { area: guess, spends, subjects = [], fixed } = linkOf(links, key) || classify(title);
   const about = subjects.map((id) => topicPath(id, topics)).filter(Boolean);
+  const area = fixed?.area !== undefined ? guess : about.find((t) => t.fixed)?.area || guess; // tasks follow a subject moved by hand
   const subject = about.find((t) => t.area === area)?.chain || about[0]?.chain.slice(-1) || [];
   const money = spends ? ["Finances", "Expenses"] : [];
   return { path: [...money, ...(area && !(spends && area === "Finances") ? [area] : []), ...subject], area, spends, own: false };

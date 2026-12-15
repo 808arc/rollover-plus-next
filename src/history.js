@@ -27,12 +27,7 @@ export const withHistory = (Base) => class extends Base {
     const day = isoOf();
     for (const { file, content } of changes) {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      this.state.wins = this.state.wins.filter((w) => {
-        if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
-        (this.state.gone ||= {})[winKey(w)] = Date.now(); // other devices drop it too
-        this.log("reopened", w, file);
-        return false;
-      });
+      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && !done.has(x.key))) this.dropWin(file, w);
     }
     await this.save();
     this.refresh();
@@ -65,6 +60,15 @@ export const withHistory = (Base) => class extends Base {
     this.saveSoon();
     this.refresh();
     if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]); // added when it arrives
+  }
+
+  // The task is open again: takes back `win`.
+  dropWin(file, win) {
+    if (!win) return;
+    (this.state.gone ||= {})[winKey(win)] = Date.now(); // other devices drop it too
+    this.state.wins = this.state.wins.filter((w) => w !== win);
+    this.log("reopened", win, file);
+    this.saveSoon();
   }
 
   async clearLog() {

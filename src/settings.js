@@ -1,6 +1,7 @@
 import { PluginSettingTab, Setting, TFile, normalizePath } from "obsidian";
 import { splitLines, headingLevels } from "./markdown";
 import { DATE_LANGUAGES } from "./date-words";
+import { GRAPH_PROMPT } from "./categories";
 import { PROVIDERS, WIN_TONES } from "./llm";
 
 export class RolloverSettingTab extends PluginSettingTab {
@@ -113,7 +114,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     this.clearLogButton(el);
 
     new Setting(el).setHeading().setName("LLM");
-    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and links tasks in the graph when you press Regenerate connections there. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and sorts and links tasks in the graph. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown("llmProvider", "Provider", "Choosing one fills in its address and model.",
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];
@@ -121,6 +122,13 @@ export class RolloverSettingTab extends PluginSettingTab {
         await this.plugin.save();
         await this.display();
       });
+    const rules = new Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.")
+      .addTextArea((t) => {
+        t.inputEl.rows = 10;
+        t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => save("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+      })
+      .addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => { await save("graphPrompt", ""); await this.display(); }));
+    rules.settingEl.addClass("rp-prompt");
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
     if (provider.cli) {

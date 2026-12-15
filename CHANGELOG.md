@@ -18,11 +18,15 @@
 - A task finished several times shows once in Wins, as `×3`.
 - Wins take one line each, and the panel has as many rows as the queue (at least four). Click a win for its task, tags, date and second line.
 - Win phrases stay short: at most 7 words from the LLM, and always one line in the panel.
-- **Regenerate connections** in the self-study graph: the LLM sorts and links your tasks, names their subjects, and writes the win phrases again. Up to five requests run at the same time.
+- **Regenerate…** in the self-study graph: the LLM sorts and links your tasks, names their subjects, and writes win phrases. Choose to fill in only what's missing, redo one part, or redo everything; the menu shows how much each covers. Up to five requests run at the same time. A tag, task or win can also be redone on its own page.
+- Tags can be corrected in the graph: move or merge a subject, change a task's area and tags, or say whether it is an expense. The LLM never overrides a correction.
+- **Graph prompt** setting: the rules the LLM follows when it sorts tasks.
 
 ### Fixed
 
 - The self-study graph pushed connected nodes into the corners instead of pulling them together.
+- Unticking a subtask in the Queue, or a task in the open note, takes back its win of that day.
+- LLM requests wait and try again when the provider reports a rate limit or overload.
 
 ## 5.3.0
 

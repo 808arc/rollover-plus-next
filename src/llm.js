@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { AREA_PROMPT, SUBJECT_PROMPT, checkArea, checkSubjects, checkTopics } from "./categories";
+import { checkArea, checkSubjects, checkTopics, graphRules, resolveTopic } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -21,6 +21,9 @@ const TONE_STYLE = {
   warm: "kind and encouraging (e.g. 'Rent's paid, you can relax now')",
 };
 const PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
+const BUSY = [429, 503, 529]; // rate limit or overload: worth another try
+const MAX_RETRIES = 3;
+const MAX_PAUSE = 60000;
 const MAX_TOKENS = 8192; // thinking models spend part of this before the short JSON answer
 
 // A fixed phrase per tone, for wins without an effect when no LLM is used.
@@ -59,7 +62,10 @@ const VOICE = "Say it the way a person would tell a friend: a complete everyday 
   + '("pay rent" -> "Rent\'s paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). ';
 // What the model is told about subjects it may reuse.
 const knownTopics = (topics = {}) => {
-  const list = Object.entries(topics).slice(-200).map(([id, t]) => (t.parent ? `${id} (${t.parent})` : id));
+  const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
+    const parent = topics[id].fixed ? topics[id].fixed.parent : topics[id].parent;
+    return parent ? `${id} (${resolveTopic(parent, topics)})` : id;
+  });
   return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
 };
 const checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
@@ -69,7 +75,10 @@ export class LLM {
   constructor(settings) {
     this.settings = settings; // () => current settings
     this.warnedAt = 0;
+    this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
   }
+
+  sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
   get enabled() {
     const s = this.settings();
@@ -111,11 +120,16 @@ export class LLM {
   }
 
   async post(url, headers, body) {
-    const res = await requestUrl({
-      url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
-    });
-    if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
-    return res.json || {};
+    for (let tries = 0; ; tries++) {
+      for (let left; (left = this.pausedUntil - Date.now()) > 0;) await this.sleep(left + Math.random() * 1000); // not all at once
+      const res = await requestUrl({
+        url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+      });
+      if (res.status < 400) return res.json || {};
+      const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1000 || 0;
+      if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
+      this.pausedUntil = Math.max(this.pausedUntil, Date.now() + (asked || 2000 * 2 ** tries));
+    }
   }
 
   runCli(s, preset, prompt) {
@@ -134,7 +148,7 @@ export class LLM {
     const j = await this.callJSON(
       'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
       + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
-      + AREA_PROMPT + SUBJECT_PROMPT.replace('"subjects" list', '"topics" list') + knownTopics(topics) + `Today: ${today}.`,
+      + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`,
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
@@ -149,8 +163,7 @@ export class LLM {
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
       'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
-      + AREA_PROMPT
-      + SUBJECT_PROMPT + knownTopics(topics)
+      + graphRules(s.graphPrompt) + knownTopics(topics)
       + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. `
       + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
       + '("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. '
@@ -166,9 +179,9 @@ export class LLM {
   // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
   async connect(titles, from, size, topics) {
     const j = await this.callJSON(
-      `You organise a person's tasks like a wiki. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
-      + AREA_PROMPT + SUBJECT_PROMPT + knownTopics(topics)
-      + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
+      `Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
+      + graphRules(this.settings().graphPrompt) + knownTopics(topics)
+      + '"related": up to 3 numbers from the whole list.',
       numbered(titles),
     );
     if (!Array.isArray(j?.tasks)) return null;

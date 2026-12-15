@@ -145,6 +145,7 @@ export const withQueue = (Base) => class extends Base {
     const key = p.title.toLowerCase();
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
+    this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
@@ -217,7 +218,8 @@ export const withQueue = (Base) => class extends Base {
   async toggleSub(file, parent, sub, checked) {
     const s = this.settings;
     if (!checked) {
-      await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      const change = await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      if (change) this.dropWin(file, this.state.wins.filter((w) => w.key === sub.key && w.path === file.path).pop());
       return this.refresh();
     }
     const change = await this.editLine(file, sub, this.finishedLines(file, sub, false));

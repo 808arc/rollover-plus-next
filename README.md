@@ -283,7 +283,12 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 - Click anything to open its page at the side: what it is part of, what it includes, its tasks and its wins. The links there lead to the next page. Drag to move things.
 - The buttons at the top show or hide each kind. Days and notes start hidden.
 - **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
-- **Regenerate connections** asks the LLM to sort your tasks, name their subjects, link related ones (coloured lines) and write the phrases of your wins again. It covers the 300 newest tasks and wins and runs up to five requests at once. If some fail, the rest are kept, and you can press it again. It needs the [LLM](#llm-optional) to be on. An outcome you wrote yourself with `%%fx: ...%%` is kept.
+- **Regenerate…** asks the LLM to sort your tasks, name their subjects, link related ones (coloured lines) and write the phrases of your wins. It opens a menu that shows how many tasks and wins each choice covers:
+  - **Fill in what's missing** leaves everything that already has tags or a phrase as it is.
+  - **Redo tags and links**, **Redo win phrases** and **Redo everything** start that part again.
+
+  Each run covers up to 300 tasks and 300 wins, the newest first, with up to five requests at once. If the provider is busy, it waits and tries again. If some requests still fail, the rest are kept, and you can press it again. It needs the [LLM](#llm-optional) to be on. An outcome you wrote yourself with `%%fx: ...%%` is kept.
+- The page of a tag, task or win also has a button to redo just that one.
 - Until you regenerate, areas are guessed from words in the task text, mostly English, with some Russian, Ukrainian and Polish.
 
 ### Areas and expenses
@@ -292,6 +297,7 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 - **Expenses** is a separate yes or no: does doing this task pay for something? `pay rent` and `buy milk` do. `clean the apartment`, `cook dinner` and `send an invoice` do not.
 - An expense is shown as `Finances › Expenses › Shelter`; anything else only by its area.
 - With the LLM on, a task also gets one or two subjects, such as `#phone` or `#netflix`. A subject can sit inside a broader one, and always leads up to one area: Treats › subscription › netflix. The same subject is reused for later tasks. These tags exist only in the plugin; your notes are not changed.
+- To correct a tag, open its page in the graph. **Move to…** puts it under another area or subject, and its tasks follow. **Merge into…** makes it another name for an existing one; **Separate** on that page undoes it. On a task's page you can change its area and tags, and whether it is an expense. Corrections stay when you regenerate.
 - To decide yourself, write a tag in the task, such as `#finances/expenses/shelter` or `#home/garden`. It is used exactly as written, and the first tag counts.
 
 **Export self-study graph (JSON)** saves it as `self-study-graph-YYYY-MM-DD.json` in the export folder.
@@ -305,7 +311,9 @@ When it is on:
 - a task you type gets a suggested priority and outcome, unless it already has them;
 - a win gets a short everyday phrase, if it has no outcome of its own, and a second line about what is better now. Both use the **Win tone**. A repeated task keeps the text it already has;
 - new tasks and wins get subject tags, see [Areas and expenses](#areas-and-expenses);
-- **Regenerate connections** in the [self-study graph](#self-study-graph) sends the text of your 300 newest tasks and wins.
+- **Regenerate…** in the [self-study graph](#self-study-graph) sends the text of the tasks and wins it covers, and of up to 300 tasks in total to find links between them.
+
+**Graph prompt** holds the rules for sorting tasks into areas, expenses and subjects. Change it as you like, and use the arrow next to it to get the default back. The list of areas and the answer format are always added, so a changed prompt cannot invent new areas.
 
 Tasks are saved first and the suggestion is added when it arrives, so a slow or failed request changes nothing.
 

@@ -804,7 +804,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   await t("regenerate: requests run in parallel and fill buffs, categories and links", async () => {
     const { plugin } = await setup(undefined, past());
     const seen = llmServer(), steps = [];
-    await Promise.all([plugin.regenerate((n, all) => steps.push(`${n}/${all}`)), plugin.regenerate()]); // a second press does nothing
+    await Promise.all([plugin.regenerate({ tags: true, wins: true, all: true }, (n, all) => steps.push(`${n}/${all}`)), plugin.regenerate()]); // a second press does nothing
     assert.strictEqual(seen.bodies.length, 3 + 5);
     assert.strictEqual(seen.most, 5);
     assert.strictEqual(steps.at(-1), "8/8");
@@ -833,6 +833,121 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const seen = llmServer();
     await c.plugin.regenerate();
     assert.strictEqual(seen.bodies.length, 0);
+  });
+  await t("regenerate: only what is missing, only one part, or only some tasks", async () => {
+    const { plugin } = await setup(undefined, past());
+    const seen = llmServer();
+    const asks = () => seen.bodies.splice(0).map((b) => (/for tasks/.test(b.system) ? "tags" : "wins")).sort().join();
+    for (let i = 0; i < 43; i++) plugin.learn(`t${i}`, { area: "Work", spends: false, subjects: [] }, {});
+    plugin.state.wins.slice(0, 40).forEach((w) => { w.buff = "kept"; });
+    const plan = plugin.regenPlan({ tags: true, wins: true });
+    assert.deepStrictEqual([plan.tags, plan.wins.length, plan.list.length, plan.list[0].key], [2, 5, 45, "t43"]);
+    await plugin.regenerate();
+    assert.ok(/for tasks 1 to 2 only/.test(seen.bodies[0].system));
+    assert.strictEqual(asks(), "tags,wins");
+    assert.deepStrictEqual([plugin.state.wins[0].buff, plugin.state.wins[44].buff, plugin.state.links.t0.area, plugin.state.links.t43.area], ["kept", "B4", "Work", "Home"]);
+    await plugin.regenerate();
+    assert.strictEqual(asks(), "", "nothing is missing any more");
+    await plugin.regenerate({ tags: true, all: true });
+    assert.strictEqual(asks(), "tags,tags,tags");
+    await plugin.regenerate({ wins: true, all: true, keys: ["t3"] });
+    assert.strictEqual(asks(), "wins");
+    assert.deepStrictEqual([plugin.state.wins[3].buff, plugin.state.wins[2].buff], ["B0", "kept"]);
+  });
+  await t("tags: corrections by hand move, merge and stay through regeneration and sync", async () => {
+    const { plugin } = await setup(undefined, past());
+    const { topicPath, categorize, GRAPH_PROMPT } = Plugin.helpers;
+    const s = plugin.state;
+    const topics = { video: { parent: null, area: "Treats" }, netflix: { parent: "video", area: "Treats" }, film: { parent: "netflix", area: "Treats" }, bill: { parent: null, area: "Utilities" } };
+    plugin.learn("t1", { area: "Treats", spends: false, subjects: ["netflix"] }, topics);
+    plugin.moveTopic("netflix", { parent: "film" }); // below itself: refused
+    assert.deepStrictEqual(topicPath("film", s.topics).chain, ["video", "netflix", "film"]);
+    plugin.moveTopic("netflix", { parent: "bill" });
+    assert.deepStrictEqual(categorize("t1", "t1", s.links, s.topics).path, ["Utilities", "bill", "netflix"]);
+    assert.ok(!buildGraph(s).edges.some((e) => e.source === "task:t1" && e.target === "cat:Treats"), "the task follows its tag");
+    plugin.learn("t1", { area: "Treats", spends: true, subjects: ["netflix"] }, topics, [], Date.now() + 1);
+    assert.deepStrictEqual(topicPath("netflix", s.topics).chain, ["bill", "netflix"]);
+    plugin.fixTask("t1", "t1", { spends: false });
+    plugin.learn("t1", { area: "Food", spends: true, subjects: ["film"] }, topics);
+    assert.strictEqual(categorize("t1", "t1", s.links, s.topics).spends, false);
+    plugin.mergeTopic("netflix", "film"); // into a narrower one: it takes the place
+    assert.deepStrictEqual(topicPath("netflix", s.topics).chain, ["bill", "film"]);
+    assert.ok(!buildGraph(s).nodes.some((n) => n.id === "topic:netflix"));
+    plugin.splitTopic("netflix");
+    assert.deepStrictEqual(topicPath("netflix", s.topics).chain, ["netflix"]);
+    plugin.toggleSubject("t2", "t2", "garden", "Home");
+    plugin.toggleSubject("t2", "t2", "bill"); plugin.toggleSubject("t2", "t2", "garden");
+    assert.deepStrictEqual(s.links.t2.fixed.subjects, ["bill"]);
+    const other = { ...s, links: { t1: { area: "Food", spends: true, subjects: [], related: [], at: Date.now() + 99 } }, topics: { netflix: { parent: null, area: "Treats", at: Date.now() + 99 } } };
+    const m = mergeState(s, other);
+    assert.deepStrictEqual(m, mergeState(other, s));
+    assert.deepStrictEqual([m.links.t1.area, m.links.t1.fixed.spends, topicPath("netflix", m.topics).area], ["Food", false, "Utilities"]);
+    assert.ok(/^Task graph\. Wiki-style\./.test(GRAPH_PROMPT));
+  });
+  await t("tag pages offer only what fits", async () => {
+    const { plugin } = await setup(undefined, past());
+    plugin.learn("t1", { area: "Treats", spends: false, subjects: ["netflix"] }, { netflix: { parent: null, area: "Treats" } });
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    const buttons = (id) => { view.renderInspector(view.graph.nodes.find((n) => n.id === id)); return [...view.inspectorEl.querySelectorAll("button")].map((b) => b.textContent).join(); };
+    assert.strictEqual(buttons("topic:netflix"), "Move to…,Merge into…,Redo its tasks");
+    assert.strictEqual(buttons("task:t1"), "Area…,Tags…,Mark as expense,Redo with LLM");
+    assert.strictEqual(buttons("win:w1"), "New phrase");
+    assert.strictEqual(buttons("cat:Treats"), "");
+    plugin.settings.llm = false;
+    assert.strictEqual(buttons("topic:netflix"), "Move to…,Merge into…");
+    await view.onClose();
+  });
+  await t("LLM: the graph prompt can be changed, the list of areas cannot", async () => {
+    const { plugin } = await setup(undefined, past());
+    const seen = llmServer();
+    await plugin.llm.connect(["a"], 0, 1, {});
+    plugin.settings.graphPrompt = "My rules.";
+    await plugin.llm.connect(["a"], 0, 1, {});
+    await plugin.llm.label("a", TODAY, {});
+    const [first, own, label] = seen.bodies.map((b) => b.system);
+    assert.ok(first.includes(Plugin.helpers.GRAPH_PROMPT));
+    assert.ok(own.includes("My rules.") && !own.includes("Wiki-style") && own.includes("no others: Shelter") && label.includes("My rules."));
+  });
+  await t("LLM: waits and tries again after a rate limit, but not after other errors", async () => {
+    const { plugin } = await setup(undefined, past());
+    const waits = [];
+    let sent = 0;
+    plugin.llm.sleep = async (ms) => { waits.push(ms); plugin.llm.pausedUntil = 0; };
+    const answer = (...list) => { sent = 0; waits.length = 0; plugin.llm.pausedUntil = 0; obsidian.requestUrl = async () => list[Math.min(sent++, list.length - 1)]; };
+    const good = { status: 200, json: claude({ ok: 1 }) };
+    answer({ status: 429, headers: { "Retry-After": "7" } }, { status: 529 }, good);
+    assert.deepStrictEqual(await plugin.llm.callJSON("a", "b"), { ok: 1 });
+    assert.ok(waits[0] > 6900 && waits[0] < 8100 && waits[1] > 3900 && waits[1] < 5100, String(waits));
+    for (const [bad, times] of [[{ status: 429 }, 4], [{ status: 500 }, 1], [{ status: 401 }, 1], [{ status: 429, headers: { "retry-after": "3600" } }, 1]]) {
+      answer(bad);
+      assert.strictEqual(await plugin.llm.callJSON("a", "b"), null);
+      assert.strictEqual(sent, times);
+    }
+  });
+  await t("unticking takes the win back, in the queue and in the note; deleting a done line does not", async () => {
+    const { plugin, app, tasks } = await setup("## Tasks\n- [ ] trip\n\t- [ ] tent\n\t- [ ] food\n");
+    const file = app.vault.getAbstractFileByPath(TF);
+    const read = () => Plugin.helpers.parseTasks(tasks(), plugin.settings.doneStatusMarkers)[0];
+    await plugin.toggleSub(file, read(), read().children[0], true);
+    assert.strictEqual(plugin.state.wins.length, 1);
+    await plugin.toggleSub(file, read(), read().children[0], false);
+    assert.strictEqual(plugin.state.wins.length, 0);
+    assert.strictEqual(mergeState(plugin.state, { wins: [{ day: TODAY, key: "tent", title: "tent", path: TF, ts: 5 }] }).wins.length, 0, "not brought back by a sync");
+    const lines = ["- [ ] a", "- [ ] b"];
+    const editor = fakeEditor(lines);
+    plugin.doneSeen.set(TF, plugin.doneCounts(editor.getValue()));
+    const set = async (...l) => { lines.splice(0, lines.length, ...l); await plugin.scanCompletions(editor, file); return plugin.state.wins.map((w) => w.key).join(); };
+    assert.strictEqual(await set("- [x] a", "- [x] b"), "b,a");
+    assert.strictEqual(await set("- [ ] a", "- [x] b"), "b");
+    assert.strictEqual(await set("- [ ] a"), "b");
+  });
+  await t("an edited task keeps its tags and links", async () => {
+    const { plugin, app, tasks } = await setup("## Tasks\n- [ ] cancel netflix\n");
+    plugin.learn("cancel netflix", { area: "Treats", spends: false, subjects: ["netflix"] }, { netflix: { parent: null, area: "Treats" } }, ["b"]);
+    plugin.learn("b", { area: "Work", spends: false, subjects: [] }, {}, ["cancel netflix"]);
+    await plugin.editTitle(app.vault.getAbstractFileByPath(TF), Plugin.helpers.parseTasks(tasks(), plugin.settings.doneStatusMarkers)[0], "cancel netflix now");
+    assert.deepStrictEqual([plugin.state.links["cancel netflix now"].subjects, plugin.state.links.b.related], [["netflix"], ["cancel netflix now"]]);
   });
   await t("sync: buffs and links merge the same from both sides", () => {
     const w = { id: "w1", day: TODAY, key: "a", title: "a", outcome: "a", path: TF, ts: 5 };

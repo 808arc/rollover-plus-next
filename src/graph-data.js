@@ -97,12 +97,12 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
 
   for (const [key, { related }] of Object.entries(links)) {
     if (!tasks.has(key)) continue;
-    for (const other of related) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
+    for (const other of related || []) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
   }
 
   const lastWin = new Map();
   byTime(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome, ...(w.buff ? { buff: w.buff } : {}) });
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, outcome: w.outcome, ...(w.buff ? { buff: w.buff } : {}) });
     if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
