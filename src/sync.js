@@ -46,6 +46,8 @@ function described(first, w) {
 // `gone` = when a win was undone, `cleared` = when the log was cleared; older entries stay away.
 export function mergeState(a = {}, b = {}) {
   const cleared = Math.max(a.cleared || 0, b.cleared || 0);
+  const graphReset = Math.max(a.graphReset || 0, b.graphReset || 0); // when an earlier version of the graph was brought back
+  const since = Math.max(cleared, graphReset);
   const gone = new Map();
   for (const [k, ts] of [...Object.entries(a.gone || {}), ...Object.entries(b.gone || {})]) {
     if (ts > cleared) gone.set(k, Math.max(ts, gone.get(k) || 0));
@@ -65,9 +67,12 @@ export function mergeState(a = {}, b = {}) {
   for (const e of [...(a.events || []), ...(b.events || [])]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
 
   return {
-    links: mergeNewest(a.links, b.links, cleared),
-    topics: mergeNewest(a.topics, b.topics, cleared),
-    names: mergeNewest(a.names, b.names, cleared),
+    links: mergeNewest(a.links, b.links, since),
+    topics: mergeNewest(a.topics, b.topics, since),
+    names: mergeNewest(a.names, b.names, since),
+    pairs: mergeNewest(a.pairs, b.pairs, since),
+    graphReset,
+    checkedAt: Math.max(a.checkedAt || 0, b.checkedAt || 0),
     skips: mergeCounts(a.skips, b.skips),
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),

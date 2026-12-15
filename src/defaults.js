@@ -47,6 +47,7 @@ export const DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  graphTime: true, // Trail starts with the time nodes shown
   graphLanguage: "English", // any language, by name
   rotateWins: 5, // minutes; 0 = never
   keepWins: true, // the block also shows wins from earlier days

@@ -2,12 +2,14 @@
 import { ItemView, Menu, Notice, moment } from "obsidian";
 import { AREAS, categorize, ownTag, resolveTopic, subjectId, subjectsOf, topicPath } from "./categories";
 import { count } from "./defaults";
+import { findDuplicates } from "./duplicates";
 import { buildGraph, tidyGraph } from "./graph-data";
 import { short } from "./llm";
 import { pick } from "./pick";
 
 export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
 
+const DUPLICATES_SHOWN = 5;
 const typeName = (type) => (type === "Category" ? "Tag" : type);
 const kindOf = (n) => (n.type === "Task" && n.meta?.status === "completed" ? "Win" : n.type); // a finished task is drawn as a win
 // How an edge reads from each end, as on a wiki page: [at its source, at its target].
@@ -32,7 +34,8 @@ export class SelfStudyGraphView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Action: true, Win: true, Time: true };
+    this.filters = { Task: true, Category: true, Action: true, Win: true, Time: plugin.settings.graphTime };
+    this.showsTime = plugin.settings.graphTime;
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = new Map();
     this.selectedId = null;
@@ -56,8 +59,10 @@ export class SelfStudyGraphView extends ItemView {
     root.addClass("rp-graph");
 
     const bar = root.createDiv({ cls: "rp-toolbar" });
+    this.chips = {};
     for (const type of Object.keys(this.filters)) {
       const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
+      this.chips[type] = chip;
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
       chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
@@ -69,12 +74,14 @@ export class SelfStudyGraphView extends ItemView {
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.shape = null; this.moved = false; this.refresh(); });
     this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
     this.regenEl.addEventListener("click", () => this.regenMenu());
+    bar.createEl("button", { text: "History…", attr: { "aria-label": "Go back to an earlier version" } }).addEventListener("click", () => void this.plugin.chooseVersion());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
 
     const body = root.createDiv({ cls: "rp-graph-body" });
     this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
     const side = body.createDiv({ cls: "rp-graph-side" });
     this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
+    this.duplicatesEl = side.createDiv({ cls: "rp-side-box" });
     this.insightsEl = side.createDiv({ cls: "rp-side-box" });
 
     const toCanvas = (e) => { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -179,6 +186,12 @@ export class SelfStudyGraphView extends ItemView {
   visibleNodes() { return (this.graph.nodes || []).filter((n) => this.filters[kindOf(n)]); }
 
   refresh() {
+    const { graphTime } = this.plugin.settings;
+    if (graphTime !== this.showsTime) { // changed in the settings
+      this.showsTime = this.filters.Time = graphTime;
+      this.chips.Time.toggleClass("is-active", graphTime);
+      this.shape = null;
+    }
     this.graph = tidyGraph(buildGraph(this.plugin.state));
     for (const n of this.graph.nodes) n.name = this.plugin.nameOf(n);
     const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 420;
@@ -189,6 +202,7 @@ export class SelfStudyGraphView extends ItemView {
       this.pos.set(n.id, { x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 });
     }
     this.renderInsights();
+    this.renderDuplicates();
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
     this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1); // nothing new: draw only
@@ -269,6 +283,7 @@ export class SelfStudyGraphView extends ItemView {
       const same = node.meta.tasks; // tasks that share this node are changed together
       const again = redo("Redo with LLM", { tags: true, wins: true, keys: same.map((t) => t.key) });
       if (node.meta.wins && plugin.settings.winPhrases) again.push(...redo("New phrase", { wins: true, keys: [...new Set(node.meta.wins.map((w) => w.key))] }));
+      again.push(...same.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
       if (ownTag(node.label)) return again; // tagged in the note itself
       const { area, spends } = categorize(node.label, key, links, topics);
       const mine = subjectsOf(node.label, key, links, topics);
@@ -292,6 +307,30 @@ export class SelfStudyGraphView extends ItemView {
       ];
     }
     return [];
+  }
+
+  // What may be the same thing twice. Nothing is merged until the user says so.
+  renderDuplicates() {
+    const { plugin, duplicatesEl: el } = this;
+    const pairs = findDuplicates(plugin.state);
+    const nameOf = ({ id, name }) => { const node = this.graph.nodes.find((n) => n.id === id); return node?.type === "Task" ? name : capital(node?.name || name); };
+    el.empty();
+    el.createEl("h4", { text: pairs.length ? `Same thing? (${pairs.length})` : "Same thing?" });
+    if (!pairs.length) el.createDiv({ cls: "rp-muted", text: "No duplicates found." });
+    for (const pair of pairs.slice(0, DUPLICATES_SHOWN)) {
+      const row = el.createDiv({ cls: "rp-pair" });
+      row.createDiv({ text: `${pair.from.kind === "tag" ? "Tag" : "Task"}: ${nameOf(pair.from)} → ${nameOf(pair.into)}` });
+      const buttons = row.createDiv({ cls: "rp-page-actions" });
+      buttons.createEl("button", { text: "Merge" }).addEventListener("click", () => plugin.mergePair(pair));
+      buttons.createEl("button", { text: "Keep both" }).addEventListener("click", () => plugin.keepBoth(pair.from.id, pair.into.id));
+    }
+    if (!plugin.llm.enabled) return;
+    const check = el.createDiv({ cls: "rp-page-actions" }).createEl("button", { text: "Check now" });
+    check.addEventListener("click", async () => {
+      check.disabled = true;
+      check.setText("Checking…");
+      if (!await plugin.checkDuplicates(true)) { new Notice("Could not check for duplicates now."); this.renderDuplicates(); }
+    });
   }
 
   renderInsights() {

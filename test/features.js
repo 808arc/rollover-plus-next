@@ -782,6 +782,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   const llmServer = (opts = {}) => {
     const seen = { now: 0, most: 0, bodies: [] };
     obsidian.requestUrl = async (req) => {
+      if (JSON.parse(req.body).system.includes("Find duplicates")) return { status: 200, json: claude({ same: [] }) };
       seen.bodies.push(JSON.parse(req.body));
       seen.most = Math.max(seen.most, ++seen.now);
       await tick(15);
@@ -1211,6 +1212,107 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.ok(merged.names["spanish|word:book"] && merged.names["українська|word:book"]);
     plugin.settings.graphLanguage = "English";
     assert.deepStrictEqual(all(), english);
+    await view.onClose();
+  });
+  const deletable = (app) => { // the mock vault has no delete
+    app.vault.delete = async (f) => { app.vault.files.delete(f.path); const dir = app.vault.getAbstractFileByPath(f.path.split("/").slice(0, -1).join("/")); dir.children = dir.children.filter((x) => x !== f); };
+  };
+  const task = (...titles) => titles.map((title, i) => ({ ts: i + 1, day: TODAY, type: "created", key: title.toLowerCase(), title, path: TF }));
+  const about = (...subjects) => ({ area: "Treats", spends: false, subjects });
+  await t("trail history: a version before each change, and back again, also against another device", async () => {
+    const { plugin, app } = await setup(undefined, past());
+    deletable(app);
+    const topics = { luggage: { parent: null, area: "Treats" }, baggage: { parent: null, area: "Treats" } };
+    plugin.learn("t1", about("luggage"), topics); plugin.learn("t2", about("baggage"), topics);
+    const ids = () => Object.keys(plugin.state.topics).sort().join();
+    const old = JSON.parse(JSON.stringify(plugin.state));
+    plugin.mergeTopic("baggage", "luggage");
+    await plugin.committing;
+    const versions = () => Promise.all(plugin.versionFiles().map((f) => plugin.readVersion(f)));
+    assert.deepStrictEqual((await versions()).map((v) => v.message), ["before correcting a tag"]);
+    assert.ok(!app.vault.get(plugin.versionFiles()[0].path).includes("llm"), "no settings in it");
+    await tick(5);
+    plugin.learn("t3", about("film"), { film: { parent: null, area: "Treats" } });
+    const merged = JSON.parse(JSON.stringify(plugin.state));
+    await tick(5);
+    await plugin.restoreGraph((await versions())[0]);
+    assert.strictEqual(ids(), "baggage,luggage");
+    assert.ok(!plugin.state.topics.baggage.fixed && plugin.state.wins.length === 45, "tasks and wins are not touched");
+    for (const device of [old, merged]) {
+      const both = mergeState(plugin.state, device);
+      assert.deepStrictEqual(both, mergeState(device, plugin.state));
+      assert.ok(!both.topics.film && !both.topics.baggage.fixed, "what was undone does not come back");
+    }
+    const [back] = await versions();
+    assert.ok(/^before going back/.test(back.message));
+    await tick(5);
+    await plugin.restoreGraph(back); // going back can be undone
+    assert.strictEqual(ids(), "baggage,film,luggage");
+    assert.strictEqual(plugin.state.topics.baggage.fixed.alias, "luggage");
+    const n = plugin.versionFiles().length;
+    plugin.lastCommit = null; await plugin.commitGraph("again");
+    plugin.lastCommit = null; await plugin.commitGraph("and again");
+    assert.ok(plugin.versionFiles().length <= n + 1, "no second copy of the same graph");
+    await plugin.clearLog();
+    assert.strictEqual(plugin.versionFiles().length, 0);
+  });
+  await t("trail history: old versions are thinned out to one a day", async () => {
+    const { plugin, app } = await setup(undefined, past());
+    deletable(app);
+    await app.vault.createFolder("RolloverPlus/Trail history");
+    for (let day = 1; day <= 9; day++) for (let h = 0; h < 5; h++) await app.vault.create(`RolloverPlus/Trail history/2026-01-0${day} 0${h}0000-000.json`, "{}");
+    await app.vault.create("RolloverPlus/Trail history/mine.json", "{}");
+    await plugin.pruneVersions();
+    assert.deepStrictEqual(plugin.versionFiles().slice(30).map((f) => f.path.slice(-26, -5)), ["2026-01-03 040000-000", "2026-01-02 040000-000", "2026-01-01 040000-000"]);
+    assert.ok(app.vault.get("RolloverPlus/Trail history/mine.json"), "other files stay");
+  });
+  await t("duplicates: proposed in their own block, merged only when approved, not proposed twice", async () => {
+    const { plugin } = await setup(undefined, past());
+    Object.assign(plugin.state, { wins: [], events: task("renew passport", "renew the passport", "pay rent", "pay rent for the garage", "budget 2026", "budget 2027", "pack luggage", "check baggage", "extend passport") });
+    const topics = { trip: { parent: null, area: "Treats" }, trips: { parent: null, area: "Treats" }, luggage: { parent: null, area: "Treats" }, baggage: { parent: null, area: "Treats" }, doctor: { parent: null, area: "Health" }, dentist: { parent: "doctor", area: "Health" } };
+    plugin.learn("pack luggage", about("luggage", "trip"), topics); plugin.learn("check baggage", about("baggage", "trips"), topics); plugin.learn("pay rent", about("dentist"), topics);
+    const found = () => Plugin.helpers.findDuplicates(plugin.state).map((p) => [p.from.name, p.into.name].sort().join(" = ")).sort();
+    assert.deepStrictEqual(found(), ["renew passport = renew the passport", "trip = trips"]);
+    const asked = [];
+    obsidian.requestUrl = async (req) => {
+      const lines = JSON.parse(req.body).messages[0].content.split("\n"); asked.push(lines);
+      const n = (text) => lines.findIndex((l) => l.endsWith(`: ${text}`)) + 1;
+      return { status: 200, json: claude({ same: [[n("luggage"), n("baggage")], [n("dentist"), n("doctor")], [n("luggage"), n("pay rent")], [n("renew passport"), n("extend passport")], [1, 999], "x"] }) };
+    };
+    assert.strictEqual(await plugin.checkDuplicates(), true);
+    assert.deepStrictEqual(found(), ["baggage = luggage", "extend passport = renew passport", "renew passport = renew the passport", "trip = trips"]);
+    assert.strictEqual(await plugin.checkDuplicates(), false, "nothing new, nothing sent");
+    assert.strictEqual(asked.length, 1);
+
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    const press = (names, label) => { view.refresh(); [...view.duplicatesEl.querySelectorAll(".rp-pair")].find((r) => names.every((x) => r.textContent.includes(x))).querySelectorAll("button")[label === "Merge" ? 0 : 1].click(); view.refresh(); };
+    const nodes = () => view.graph.nodes;
+    assert.ok(nodes().some((n) => n.id === "topic:trips") && nodes().some((n) => n.id === "topic:trip"), "nothing merged yet");
+    press(["Trip"], "Merge");
+    assert.strictEqual(nodes().filter((n) => /^topic:trips?$/.test(n.id)).length, 1);
+    press(["Baggage"], "Keep both");
+    press(["renew the passport"], "Merge");
+    const one = nodes().find((n) => n.meta.tasks?.length === 2);
+    assert.deepStrictEqual(one.meta.tasks.map((x) => x.title).sort(), ["renew passport", "renew the passport"]);
+    assert.deepStrictEqual(found(), ["extend passport = renew passport"]);
+    view.renderInspector(one);
+    [...view.inspectorEl.querySelectorAll("button")].find((b) => b.textContent.startsWith("Separate")).click();
+    view.refresh();
+    assert.ok(!nodes().some((n) => n.meta.tasks?.length > 1));
+    assert.ok(!found().includes("renew passport = renew the passport"), "not proposed again");
+    await view.onClose();
+  });
+  await t("trail: time can be off from the start", async () => {
+    const { plugin } = await setup(undefined, { ...past(), graphTime: false });
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    const times = () => view.visibleNodes().some((n) => n.type === "Time");
+    assert.strictEqual(times(), false);
+    plugin.settings.graphTime = true; view.refresh();
+    assert.strictEqual(times(), true);
+    view.chips.Time.click(); view.refresh();
+    assert.strictEqual(times(), false, "the button holds until the setting changes");
     await view.onClose();
   });
   await t("trail: labels have no articles and no #tags", () => {

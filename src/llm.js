@@ -196,6 +196,17 @@ export class LLM {
     return { wins, topics: checkTopics(j.subjects) };
   }
 
+  // Pairs of lines that mean the same, as [[index, index]], or null
+  async duplicates(lines) {
+    const j = await this.callJSON(
+      'These are tags and tasks of one person. Find duplicates: two lines of the same kind that mean exactly the same in other words or another language. Return ONLY JSON {"same":[[number,number]]}, [] if there are none. '
+      + "luggage = baggage, renew passport = extend passport. NOT duplicates: broader and narrower (doctor, dentist), related (rent, garage rent), another occasion or object (January budget, December budget). Unsure = leave out.",
+      numbered(lines),
+    );
+    if (!Array.isArray(j?.same)) return null;
+    return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && x in lines && y in lines).slice(0, 30);
+  }
+
   // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.
   async translate(words, language) {
     const names = words.map(() => null);

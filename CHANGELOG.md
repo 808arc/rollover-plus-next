@@ -16,6 +16,9 @@
 
 - Trail links each task to its **Action**, such as Call or Buy. Tasks that say the same in different languages share a node. The LLM's answers are checked, and wrong ones are sent back once. Run **Fill in what's missing** to add this to older tasks.
 - **Trail language** setting with a **Rename everything** button: the names in Trail in any language.
+- **Trail history:** a version of Trail is saved before every larger change, and once a day. **History…** lists them with the number of differences from now, and brings one back. Going back is saved too, so it can be undone.
+- **Same thing?** block in Trail: tags and tasks that may be duplicates, such as `trip` and `trips`. With an LLM also `luggage` and `baggage`. They are merged only when you press **Merge**; **Keep both** stops the question.
+- **Time in Trail** setting: start Trail without the time nodes.
 - A button at the top of the Queue puts off all tasks shown and brings up the next ones.
 - Wins show when they were finished. Those that don't fit take turns every five minutes (setting **Rotate wins**), and `+N` shows the next set at once.
 - **Quick capture task** command: type one task from anywhere and it goes to the queue. Dates, priorities, commas and commands such as `move dentist to friday` work as in a note.

@@ -17,6 +17,7 @@ export const withGraph = (Base) => class extends Base {
       },
     });
     command("open-self-study-graph", "Open Trail", () => this.openGraph());
+    command("trail-history", "Go back to an earlier Trail", () => this.chooseVersion());
     command("export-self-study-graph", "Export Trail (JSON)", () => this.exportGraph());
   }
 

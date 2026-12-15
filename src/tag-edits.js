@@ -8,14 +8,16 @@ export const withTagEdits = (Base) => class extends Base {
     if (from === to) return;
     const at = Date.now();
     if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: undefined, action: undefined, at }; // they were for the old text
+    for (const link of Object.values(links)) if (link.fixed?.same === from) link.fixed = { ...link.fixed, same: to, at };
     for (const [key, link] of Object.entries(links)) {
       if (key === to || !link.related?.includes(from)) continue;
       links[key] = { ...link, at, related: [...new Set(link.related.map((k) => (k === from ? to : k)))].filter((k) => k !== key) };
     }
   }
 
-  // values: any of {area, spends, subjects}
+  // values: any of {area, spends, subjects, same}
   fixTask(key, title, values) {
+    void this.commitGraph("before correcting a task");
     const { links } = this.state;
     const link = Object.hasOwn(links, key) ? links[key] : { ...classify(title), related: [], at: Date.now() };
     const { fixed, ...said } = link;
@@ -51,10 +53,12 @@ export const withTagEdits = (Base) => class extends Base {
   }
 
   splitTopic(id) {
+    this.keepBoth(`topic:${id}`, `topic:${resolveTopic(id, this.state.topics)}`); // not proposed again
     this.fixTopic(id, { parent: null, area: topicPath(id, this.state.topics).area });
   }
 
   fixTopic(id, values) {
+    void this.commitGraph("before correcting a tag");
     const { fixed, ...said } = this.state.topics[id];
     this.state.topics[id] = { ...said, fixed: { ...values, at: Date.now() } };
     this.stateChanged();

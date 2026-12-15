@@ -265,7 +265,8 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 - **Record events** [on]: keep a log of created, rolled, skipped, completed, dropped and moved tasks. Turning it off stops new events; existing ones stay.
 - **Export folder** [`RolloverPlus`]: where the export commands write their JSON files.
 - **Trail** [on]: the graph tab, its ribbon icon and its commands.
-- **Clear event log**: removes all recorded events and wins. It asks for a second click and cannot be undone.
+- **Time in Trail** [on]: show the time nodes when Trail opens. The **Time** button in Trail switches them for the moment.
+- **Clear event log**: removes all recorded events and wins, and the versions of Trail. It asks for a second click and cannot be undone.
 
 ### LLM
 
@@ -299,6 +300,8 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 - With the LLM on, a task is linked to its **Action** and its tags: `call mom` and `позвонить маме` both lead to Call and Mom, and share one node. Its page lists both. An answer that breaks these rules is sent back to the LLM once, and whatever is still wrong is not used.
 - The names are in English unless you set **Trail language** and press **Rename everything**. That changes only what is shown: tags, links and your corrections stay, and you can switch back at any time. Tags you typed in a note stay as you wrote them.
 - **Time** shows when a task was added: a task from 2020-10-10 14:38 leads to 38, inside 14, inside 10, inside 10, inside 2020. Parts that lead to only one next step share a node, such as `2020-10`. If only the day is known, it ends there. Open a day to get to its daily note.
+- **Same thing?** keeps looking for tags and tasks that may be duplicates and lists up to five at a time. **Merge** makes them one node, and **Keep both** stops the question. Nothing is merged without your click, and your notes are never changed. The page of a merged node has a **Separate** button. Spelling variants are found without an LLM. With one, words that only mean the same are found too, after every five or so new tags and tasks or with **Check now**.
+- **History…** goes back to an earlier version. One is saved before each regeneration, merge, correction and renaming, and the first time Obsidian starts on a day. A version holds tags, links, names and merges, not your tasks and wins, so going back never loses those. The files are in `Trail history` in the export folder: the newest 30, and one a day before that for up to 60 days. **Clear event log** deletes them.
 - **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
 - **Regenerate…** asks the LLM to sort your tasks, name their subjects, link related ones (coloured lines) and write the phrases of your wins. It opens a menu that shows how many tasks and wins each choice covers:
   - **Fill in what's missing** leaves everything that already has tags or a phrase as it is.
@@ -329,6 +332,7 @@ When it is on:
 - a task you type gets a suggested priority and outcome, unless it already has them;
 - a win gets a short everyday phrase, if it has no outcome of its own, and a second line about what is better now. Both use the **Win tone**. A repeated task keeps the text it already has;
 - new tasks and wins get subject tags, see [Areas and expenses](#areas-and-expenses);
+- the search for duplicates in Trail sends your tags and the labels or text of up to 300 tasks;
 - **Rename everything** sends the names in Trail: tags, actions and task labels. With another language set, new ones are sent as they appear;
 - **Regenerate…** in [Trail](#trail) sends the text of the tasks and wins it covers, and of up to 300 tasks in total to find links between them.
 
