@@ -1170,8 +1170,7 @@ function mergeState(a = {}, b = {}) {
     const k = winKey(w);
     if (!kept(w) || gone.has(k) && (w.ts || 0) <= gone.get(k)) continue;
     const first = wins.get(k);
-    if (!first) wins.set(k, w);
-    else wins.set(k, described(first, w));
+    wins.set(k, first ? described(first, w) : w);
   }
   const events = /* @__PURE__ */ new Map();
   for (const e of [...a.events || [], ...b.events || []]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
