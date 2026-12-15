@@ -565,6 +565,14 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(nextOccurrence("2026-12-13", "every week on Monday, Thursday"), "2026-12-14");
   });
 
+  await t("tasks: an emoji repeat rule survives a rewrite of the line", () => {
+    const { parseLine } = Plugin.helpers;
+    const task = parseLine("- [ ] water 🔁 every 2 weeks when done 📅 2026-12-20 ^ab", 0, "x");
+    assert.strictEqual(task.title, "water");
+    assert.strictEqual(rebuildBody(task.body, "water plants", {}), "water plants 🔁 every 2 weeks when done 📅 2026-12-20 ^ab");
+    assert.strictEqual(rebuildBody("x 🔁 every week", "x", { priority: "high" }), "x [priority:: high] 🔁 every week");
+  });
+
   await t("graph: categories", () => {
     assert.deepStrictEqual(classify("Pay rent"), { categories: ["Shelter", "Expenses"], parentCategory: "Expenses" });
     assert.ok(classify("Оплатить интернет").categories.includes("Utilities"));
