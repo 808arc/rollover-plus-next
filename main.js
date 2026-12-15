@@ -1631,11 +1631,12 @@ var withQueue = (Base) => class extends Base {
     const viaTasks = s.tasksHandover && (recur || !task.repeat) && finishWithTasks(this.app, file, task, s.doneStatusMarkers);
     return viaTasks || completedLines(task, isoOf(), recur && s.recurringTasks, s.completionStamp);
   }
-  async complete(file, task) {
+  // `earlier` = changes that led to this one; Undo takes them back too.
+  async complete(file, task, earlier = []) {
     const change = await this.editLine(file, task, this.finishedLines(file, task, true));
     if (!change) return;
     this.addWin(file, task);
-    this.notify(`✓ ${this.winText(task)}`, [change]);
+    this.notify(`✓ ${this.winText(task)}`, [...earlier, change]);
   }
   async toggleSub(file, parent, sub, checked) {
     const s = this.settings;
@@ -1650,10 +1651,7 @@ var withQueue = (Base) => class extends Base {
     this.refresh();
     const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).filter((t) => t.raw === parent.raw).sort((a, b) => Math.abs(a.line - parent.line) - Math.abs(b.line - parent.line))[0];
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
-    const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
-    if (!parentChange) return;
-    this.addWin(file, now);
-    this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
+    await this.complete(file, now, [change]);
   }
   async drop(file, task) {
     const change = await this.editLine(file, task, [formatLine(task, "-", setField(task.body, "cancelled", isoOf()))]);
