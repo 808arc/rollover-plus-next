@@ -352,6 +352,65 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.ok(tasks().includes("- [ ] renew passport [priority:: high]") && !tasks().includes("article ["), tasks());
   });
 
+  const open = async (body) => {
+    const x = await setup();
+    const lines = body.slice();
+    const editor = fakeEditor(lines);
+    const info = { file: x.app.vault.getAbstractFileByPath(NOTE) };
+    x.app.vault.set(NOTE, lines.join("\n"));
+    const edit = (line, text, added = 0) => {
+      if (added) lines.splice(line, 0, text); else lines[line] = text;
+      editor.cursor = { line, ch: text.length };
+      x.app.workspace.emit("editor-change", editor, info);
+    };
+    const go = (line) => { editor.cursor = { line, ch: 0 }; x.app.workspace.emit("editor-selection-change", editor, info); };
+    return { ...x, lines, editor, info, edit, go };
+  };
+  await t("capture: a new checkbox left without Enter is moved, an old one is not", async () => {
+    const x = await open(["a", "", "- [ ] old"]);
+    x.go(1);
+    for (const s of ["-", "- [ ] ", "- [ ] buy: tea, jam"]) x.edit(1, s);
+    await tick();
+    assert.ok(!x.tasks().includes("buy"), "not while the cursor is on it");
+    x.go(0); await tick();
+    assert.ok(x.tasks().includes("- [ ] buy\n    - [ ] tea\n    - [ ] jam"), x.tasks());
+    x.go(1); x.edit(1, "- [ ] old, edited"); x.go(0); await tick();
+    assert.deepStrictEqual(x.lines, ["a", "- [ ] old, edited"]);
+  });
+  await t("capture: text turned into a checkbox, and Enter before the text", async () => {
+    const x = await open(["a", "call Anna"]);
+    x.go(1); x.edit(1, "- [ ] call Anna"); x.go(0); await tick();
+    assert.ok(x.tasks().includes("- [ ] call Anna") && x.lines.length === 1, x.lines.join("|"));
+    const y = await open(["a", ""]);
+    y.go(1); y.edit(1, "- [ ] "); y.edit(1, "- [ ] ten");
+    y.lines[1] = "- [ ] "; y.edit(2, "- [ ] ten", 1); await tick();
+    assert.ok(!y.tasks().includes("ten"));
+    y.go(0); await tick();
+    assert.ok(y.tasks().includes("- [ ] ten") && !y.lines.includes("- [ ] ten"));
+  });
+  await t("capture: two tasks in quick succession both move", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    x.edit(1, "- [ ] one"); x.edit(2, "- [ ] ", 1); x.edit(2, "- [ ] two"); x.edit(3, "- [ ] ", 1);
+    await tick();
+    assert.ok(x.tasks().includes("- [ ] one\n- [ ] two"), x.tasks());
+    assert.deepStrictEqual(x.lines, ["a", "- [ ] "]);
+  });
+  await t("capture: another note opened during the move leaves no copy behind", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    const real = x.app.vault.process;
+    x.app.vault.process = async (f, fn) => { const r = await real(f, fn); x.info.file = x.app.vault.getAbstractFileByPath(TF); return r; };
+    x.edit(1, "- [ ] one"); x.edit(2, "", 1); await tick();
+    assert.ok(x.tasks().includes("- [ ] one") && !x.get(NOTE).includes("one"), x.get(NOTE));
+  });
+  await t("capture: waits for the Enter key to be released", async () => {
+    const x = await open(["a", "- [ ] one"]);
+    const press = (type) => document.dispatchEvent(new window.KeyboardEvent(type, { key: "Enter" }));
+    x.edit(1, "- [ ] one"); press("keydown"); x.edit(2, "- [ ] ", 1); await tick();
+    assert.ok(x.lines.includes("- [ ] one"));
+    press("keyup"); await tick();
+    assert.ok(!x.lines.includes("- [ ] one") && x.tasks().includes("one"));
+  });
+
   await t("graph: categories", () => {
     assert.deepStrictEqual(classify("Pay rent"), { categories: ["Shelter", "Expenses"], parentCategory: "Expenses" });
     assert.ok(classify("Оплатить интернет").categories.includes("Utilities"));

@@ -1246,7 +1246,71 @@ function matchTask(query, items) {
 
 // src/capture.js
 var IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
+function locate(lines, block, near) {
+  let best = -1;
+  for (let i = 0; i + block.length <= lines.length; i++) {
+    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
+  }
+  return best;
+}
 var withCapture = (Base) => class extends Base {
+  registerCapture() {
+    this.captures = Promise.resolve();
+    this.fresh = null;
+    this.lastLine = null;
+    const { workspace } = this.app;
+    this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
+    this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
+    this.registerDomEvent(document, "focusout", (e) => {
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
+    });
+    this.registerDomEvent(document, "keydown", (e) => {
+      if (e.key !== "Enter" || this.enterUp) return;
+      this.enterUp = new Promise((resolve) => {
+        this.releaseEnter = () => {
+          this.enterUp = this.releaseEnter = null;
+          resolve();
+        };
+      });
+      setTimeout(this.releaseEnter, 400);
+    }, { capture: true });
+    this.registerDomEvent(document, "keyup", (e) => {
+      if (e.key === "Enter" && this.releaseEnter) setTimeout(this.releaseEnter, 0);
+    });
+  }
+  queueCapture(editor, file, n, info) {
+    const raw = editor.getLine(n);
+    const enterUp = this.enterUp;
+    this.captures = this.captures.then(async () => {
+      await enterUp;
+      const at = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [raw], n) : -1;
+      if (at >= 0) await this.capture(editor, file, at, info);
+    }).catch((error) => console.error("Rollover Plus Next: capture failed", error));
+  }
+  // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
+  trackFresh(editor, info, line, added) {
+    const read = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    const last = this.lastLine;
+    const task = read(line);
+    if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
+    if (!task || task.status !== "todo") {
+      if (this.fresh?.line === line) this.fresh = null;
+    } else if (!task.title) this.fresh = { editor, info, line };
+    else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
+    else if (added === 1 && this.fresh?.line === line - 1 && read(line - 1)?.title === "") this.fresh.line = line;
+    this.lastLine = { editor, line, text: editor.getLine(line) };
+  }
+  onCursorMove(editor) {
+    if (this.writing) return;
+    const { line } = editor.getCursor();
+    if (this.fresh?.editor === editor && this.fresh.line !== line) this.finishFresh();
+    this.lastLine = { editor, line, text: editor.getLine(line) };
+  }
+  finishFresh() {
+    const { editor, info, line } = this.fresh || {};
+    this.fresh = null;
+    if (info?.file && parseLine(editor.getLine(line), line, this.settings.doneStatusMarkers)?.title) this.queueCapture(editor, info.file, line, info);
+  }
   async snapshotDone(file) {
     if (!(file instanceof import_obsidian8.TFile) || !this.isCaptureFile(file.path)) return;
     this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
@@ -1286,7 +1350,15 @@ var withCapture = (Base) => class extends Base {
     const prev = this.lineCounts.get(editor);
     this.lineCounts.set(editor, count);
     const cursor = editor.getCursor();
-    if (prev !== void 0 && count === prev + 1 && cursor.line > 0) void this.capture(editor, file, cursor.line - 1, info);
+    const added = prev === void 0 ? 0 : count - prev;
+    if (added === 1 && cursor.line > 0) {
+      const done = parseLine(editor.getLine(cursor.line - 1), 0, this.settings.doneStatusMarkers);
+      if (done?.title) {
+        this.fresh = null;
+        this.queueCapture(editor, file, cursor.line - 1, info);
+      }
+    }
+    this.trackFresh(editor, info, cursor.line, added);
     clearTimeout(this.scanTimer);
     this.scanTimer = setTimeout(() => void this.scanCompletions(editor, file), 500);
   }
@@ -1299,14 +1371,15 @@ var withCapture = (Base) => class extends Base {
     const command = this.settings.futureCommands && detectCommand(task.title, today, this.settings.dateLanguages);
     if (command) {
       if (await this.runCommand(editor, file, n, task.raw, command)) return;
-      if (editor.getLine(n) !== task.raw) return;
+      n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
+      if (n < 0) return;
     }
     const p = this.parseTyped(task.title, today);
     if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
     const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
     const title = parts ? parts[0] : p.title;
     let block = [task.raw];
-    if (p.changed || parts) {
+    if (p.changed || parts || task.raw.includes("[]")) {
       const subs = (parts || []).slice(1).map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`);
       block = [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs];
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
@@ -1316,8 +1389,8 @@ var withCapture = (Base) => class extends Base {
     this.log("created", typed, file, { heading: this.headingAbove(editor, n), ...p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {} });
     for (const sub of (parts || []).slice(1)) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
     let home = file;
-    if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed) || file;
-    if (this.llm.enabled) await this.labelTask(editor, info, home, block[0]);
+    if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
+    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
   }
   headingAbove(editor, n) {
     const lines = editor.getValue().split("\n").slice(0, n);
@@ -1383,7 +1456,7 @@ var withCapture = (Base) => class extends Base {
     return true;
   }
   // Moves a typed task (block = its line plus any split subtasks) to the queue. Returns the note it ends up in.
-  async moveToQueue(editor, file, n, block, info) {
+  async moveToQueue(editor, file, n, block, typed, info) {
     const before = editor.getValue();
     const { lines } = splitLines(before);
     if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) return file;
@@ -1399,13 +1472,16 @@ var withCapture = (Base) => class extends Base {
     const dest = target || await this.ensureDailyNote((0, import_obsidian8.moment)());
     let old = null;
     await this.app.vault.process(dest, (c) => (old = c, this.insertTasks(c, block).content));
-    const { lines: now } = splitLines(editor.getValue());
-    if (now.slice(n, n + block.length).join("\n") === block.join("\n")) {
-      now.splice(n, block.length);
-      this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), now.join("\n")));
-    }
-    this.log("moved", info, dest, { from: file.path });
-    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${info.title}`, [{ file: dest, content: old }, { file, content: before }]);
+    const without = (text) => {
+      const { lines: now, nl } = splitLines(text);
+      const at = locate(now, block, n);
+      if (at >= 0) now.splice(at, block.length);
+      return now.join(nl);
+    };
+    if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
+    else await this.app.vault.process(file, without);
+    this.log("moved", typed, dest, { from: file.path });
+    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [{ file: dest, content: old }, { file, content: before }]);
     return dest;
   }
   // Newly ticked tasks: stamp [completion::], add the next [repeat::] occurrence, record the win.
@@ -2094,7 +2170,7 @@ var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withH
       void this.autoRollover(file);
       void this.snapshotDone(file);
     });
-    this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
+    this.registerCapture();
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian11.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);

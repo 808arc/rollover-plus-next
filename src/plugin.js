@@ -52,7 +52,7 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
       void this.autoRollover(file);
       void this.snapshotDone(file);
     });
-    this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
+    this.registerCapture();
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || (file.path !== this.dailyNote(moment())?.path && file.path !== this.taskFilePath())) return;
       clearTimeout(this.refreshTimer);

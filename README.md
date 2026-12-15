@@ -107,7 +107,7 @@ You can write the fields yourself, or let Rollover Plus Next write them from wor
 
 ## Typed tasks
 
-When you press Enter at the end of a checkbox line in a capture note (see **Capture from folders**), Rollover Plus Next reads that line and:
+When you press Enter at the end of a new checkbox line, or move the cursor off it, in a capture note (see **Capture from folders**), Rollover Plus Next reads that line and:
 
 - turns typed dates and priority into fields, and removes the typed words from the text;
 - splits the line into a task and subtasks if it has commas (see below);

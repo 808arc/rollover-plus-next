@@ -29,6 +29,8 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 - Editing or parsing a typed task keeps its comments and Tasks plugin dates (`📅 2026-12-20`).
 - A repeating task is not added twice when the Tasks plugin has already added it.
 - Unticking a subtask and ticking it again straight away works.
+- A new checkbox also moves to the Queue when you leave its line without pressing Enter, or when you turn existing text into a checkbox. Before, it stayed in the note.
+- Tasks typed quickly one after another all move, and `- []` is read as a checkbox.
 
 ## 5.2.0
 
