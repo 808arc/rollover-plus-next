@@ -39,9 +39,9 @@ Trail is made from the [event log](settings.md#event-log). It is empty at first 
 
 Labels have up to three words. The full text is on the page of the task. When there is no room for all labels, zoom in to see more.
 
-With an [LLM](llm.md), a task is also linked to its **Action**, such as Call or Buy. Tasks that say the same in different languages become one point: `call mom` and `позвонить маме` both lead to Call and Mom.
+With an [LLM](llm.md), a task is also linked to its **Action**, such as Call or Buy. Tasks that say the same become one point: `call mom` and `ring mom` both lead to Call and Mom. This also works across languages.
 
-![The page of "call mom", which also lists "позвонить маме"](../images/trail-task.png)
+![The page of "call mom", which also lists "ring mom"](../images/trail-task.png)
 
 On a small screen, the page is under the map:
 
@@ -112,8 +112,6 @@ Names in Trail are in English. To change this, you need an LLM:
 
 1. Write a language in the **Trail language** setting, such as `Українська` or `Spanish`.
 2. Press **Rename everything**.
-
-![Trail with its names in Ukrainian](../images/trail-language.png)
 
 New names follow by themselves. Only what you see changes: your tags, links and corrections stay. Tags you typed in a note stay as you wrote them. To go back, write `English`.
 
