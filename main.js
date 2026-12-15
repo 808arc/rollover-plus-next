@@ -1820,7 +1820,7 @@ var withQueue = (Base) => class extends Base {
     if (queueSort === "custom" && this.state.order) {
       const { keys, day, back } = this.state.order;
       const placed = new Map(keys.map((key, i) => [key, i]));
-      const at = (t) => placed.get(t.key) ?? keys.length;
+      const at = (t) => placed.get(t.key) ?? (t.priority === "highest" ? -1 : keys.length);
       const later = (t) => day === isoOf() && put(t) <= back[t.key] ? 0 : put(t);
       return (a, b) => later(a) - later(b) || at(a) - at(b) || a.line - b.line;
     }

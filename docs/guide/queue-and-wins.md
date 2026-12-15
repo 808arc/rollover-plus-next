@@ -52,7 +52,7 @@ The first button at the top of the Queue changes this. Its sign shows the order:
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click it. Enter saves, Escape cancels. |
 
-**Your own order** is kept on the next days. New tasks come last in it, and a task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
+**Your own order** is kept on the next days. New tasks come last in it, except `!!!` ones: they come first until you drag them. A task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
 
 Scroll the list to see tasks that do not fit (on a phone, use `+N`). `+N` at the top is their number. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too. Sorting there does not change the dashboard, unless you press the pin.
 

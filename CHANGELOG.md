@@ -4,7 +4,7 @@
 
 ### Added
 
-- Drag a task up or down to make your own order. On a touch screen, hold it first. The order is kept on the next days and becomes a choice of the sort button.
+- Drag a task up or down to make your own order. On a touch screen, hold it first. The order is kept on the next days and becomes a choice of the sort button. New tasks come last in it, but new `!!!` tasks come first.
 - Both lists scroll, so tasks and wins that do not fit can be reached without opening the window. On a phone, use `+N`.
 - Sort buttons at the top of the Queue (by priority, newest first or oldest first) and Wins (newest or oldest first). The sign on the button shows the order: `!`, ↓ or ↑. The new order also appears next to the title for a moment. The choice is remembered.
 - Wins show what got better, in two to four words, such as `Health improved`. The LLM bases this on the tags in Trail, how often you did the task and the names of its finished subtasks. Without an LLM, or if its answer only repeats the task, the task's area decides. Click the win to see the task.

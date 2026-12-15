@@ -1254,6 +1254,21 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(order(el), "cdbanew", "kept while other orders were used");
     el.parentElement.removeAttribute("contenteditable");
   });
+  await t("queue: in your own order a new !!! task comes first until it is dragged or put off", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    await drag(el, 2, 0);
+    assert.strictEqual(order(el), "cab");
+    await plugin.app.vault.modify(plugin.app.vault.getAbstractFileByPath(TF), `${tasks().trimEnd()}\n- [ ] h [priority:: high]\n- [ ] u [priority:: highest]\n`);
+    plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "ucabh");
+    plugin.state.skips = { [TODAY]: { u: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "cabhu", "put off = last for today");
+    plugin.state.skips = {}; plugin.refresh(); await tick();
+    await drag(el, 2, 1);
+    assert.strictEqual(order(el), "uacbh", "still first after another task was moved");
+    await drag(el, 0, 2);
+    assert.strictEqual(order(el), "acubh", "stays where it was put");
+  });
   await t("queue: on a touch screen a task moves only after it was held; the newest order wins a sync", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
     await drag(el, 0, 2, "touch");
