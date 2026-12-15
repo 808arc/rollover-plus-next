@@ -1,19 +1,10 @@
 // Typing and ticking checkboxes in notes.
 import { Notice, TFile, moment } from "obsidian";
 import { isoOf } from "./defaults";
-import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks } from "./markdown";
+import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate } from "./markdown";
 import { detectCommand, matchTask } from "./commands";
 
 const IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
-
-// Index of `block` in `lines`, nearest to where it was: earlier moves and edits shift lines.
-function locate(lines, block, near) {
-  let best = -1;
-  for (let i = 0; i + block.length <= lines.length; i++) {
-    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
-  }
-  return best;
-}
 
 export const withCapture = (Base) => class extends Base {
   registerCapture() {
@@ -124,7 +115,7 @@ export const withCapture = (Base) => class extends Base {
     }
     this.trackFresh(editor, info, cursor.line, added);
     clearTimeout(this.scanTimer);
-    this.scanTimer = setTimeout(() => void this.scanCompletions(editor, file), 500);
+    this.scanTimer = setTimeout(() => { if (info.file?.path === file.path) void this.scanCompletions(editor, file); }, 500); // the pane may show another note by then
   }
 
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
@@ -139,23 +130,35 @@ export const withCapture = (Base) => class extends Base {
       n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
       if (n < 0) return; // the note changed while held tasks were read
     }
-    const p = this.parseTyped(task.title, today);
-    if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
-    const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
-    const title = parts ? parts[0] : p.title;
-    let block = [task.raw];
-    if (p.changed || parts || task.raw.includes("[]")) { // "- []" becomes "- [ ]"
-      const subs = (parts || []).slice(1).map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`);
-      block = [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs];
+    const typed = this.typedBlock(task, today);
+    const { block } = typed;
+    if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
-      if (p.scheduled > today) new Notice(`Held until ${p.scheduled}: ${title}`);
+      if (typed.held) new Notice(`Held until ${typed.scheduled}: ${typed.title}`);
     }
-    const typed = { key: title.toLowerCase(), title };
-    this.log("created", typed, file, { heading: this.headingAbove(editor, n), ...(p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {}) });
-    for (const sub of (parts || []).slice(1)) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+    this.logCreated(typed, file, this.headingAbove(editor, n));
     let home = file;
     if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
     if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+  }
+
+  // What a typed task becomes: its line with dates and priority as fields, then one line per subtask.
+  typedBlock(task, today) {
+    const p = this.parseTyped(task.title, today);
+    if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
+    const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
+    const [title, ...subs] = parts || [p.title];
+    const rewrite = p.changed || parts || task.raw.includes("[]"); // "- []" becomes "- [ ]"
+    const block = rewrite
+      ? [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs.map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`)]
+      : [task.raw];
+    const fields = p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {};
+    return { key: title.toLowerCase(), title, subs, block, fields, scheduled: p.scheduled, held: p.scheduled > today };
+  }
+
+  logCreated(typed, file, heading) {
+    this.log("created", typed, file, { heading, ...typed.fields });
+    for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
   }
 
   headingAbove(editor, n) {
@@ -189,13 +192,13 @@ export const withCapture = (Base) => class extends Base {
     });
   }
 
-  // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note.
-  async heldTasks(file, text) {
+  // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note (`file` with its `text`).
+  async heldTasks(file = null, text = "") {
     const today = isoOf();
     const held = [];
     for (const f of this.app.vault.getMarkdownFiles()) {
-      if (f.path !== file.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
-      const content = f.path === file.path ? text : await this.app.vault.cachedRead(f);
+      if (f.path !== file?.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
+      const content = f.path === file?.path ? text : await this.app.vault.cachedRead(f);
       for (const t of parseTasks(content, this.settings.doneStatusMarkers)) {
         if (t.status === "todo" && t.scheduled > today) held.push({ ...t, file: f });
       }
@@ -203,16 +206,26 @@ export const withCapture = (Base) => class extends Base {
     return held.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
   }
 
+  commandLine(target, { mode, date }) {
+    return mode === "cancel" ? formatLine(target, "-", setField(target.body, "cancelled", isoOf()))
+      : formatLine(target, target.mark, setField(target.body, "scheduled", date));
+  }
+
+  commandDone(target, { mode, date }, changes) {
+    const cancel = mode === "cancel";
+    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
+    this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
+  }
+
   // "cancel <task>" or "move <task> to friday". True when a held task matched; the typed line is then removed.
-  async runCommand(editor, file, n, raw, { mode, query, date }) {
-    const target = matchTask(query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+  async runCommand(editor, file, n, raw, command) {
+    const target = matchTask(command.query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
     const before = editor.getValue();
     const lines = before.split("\n");
     if (!target || lines[n] !== raw) return false;
-    const cancel = mode === "cancel";
-    const next = cancel ? formatLine(target, "-", setField(target.body, "cancelled", isoOf()))
-      : formatLine(target, target.mark, setField(target.body, "scheduled", date));
-    const changes = [{ file, content: before }];
+    const next = this.commandLine(target, command);
+    const typed = { file, content: before };
+    const changes = [typed];
     if (target.file.path === file.path) {
       if (lines[target.line] !== target.raw) return false;
       lines[target.line] = next;
@@ -223,9 +236,9 @@ export const withCapture = (Base) => class extends Base {
       if (editor.getValue() !== before) return true;
     }
     lines.splice(n, 1);
-    this.editorWrite(editor, () => this.editorReplace(editor, before, lines.join("\n")));
-    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
-    this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
+    typed.after = lines.join("\n");
+    this.editorWrite(editor, () => this.editorReplace(editor, before, typed.after));
+    this.commandDone(target, command, changes);
     return true;
   }
 
@@ -244,18 +257,18 @@ export const withCapture = (Base) => class extends Base {
       return file;
     }
     const dest = target || (await this.ensureDailyNote(moment()));
-    let old = null;
-    await this.app.vault.process(dest, (c) => ((old = c), this.insertTasks(c, block).content));
+    const added = { file: dest }, removed = { file, content: before };
+    await this.app.vault.process(dest, (c) => (added.after = this.insertTasks((added.content = c), block).content));
     const without = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
       if (at >= 0) now.splice(at, block.length);
-      return now.join(nl);
+      return (removed.after = now.join(nl));
     };
     if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
     else await this.app.vault.process(file, without); // another note was opened meanwhile
     this.log("moved", typed, dest, { from: file.path });
-    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [{ file: dest, content: old }, { file, content: before }]);
+    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
     return dest;
   }
 

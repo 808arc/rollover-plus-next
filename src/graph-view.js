@@ -26,7 +26,9 @@ export class SelfStudyGraphView extends ItemView {
     this.selectedId = null;
     this.dragNode = null;
     this.raf = null;
-    this.still = 0;
+    this.heat = 0; // how much the layout still moves; it cools down to a standstill
+    this.view = { x: 0, y: 0, k: 1 }; // pan and zoom
+    this.pointers = new Map();
   }
 
   getViewType() { return VIEW_TYPE_GRAPH; }
@@ -48,10 +50,10 @@ export class SelfStudyGraphView extends ItemView {
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
-        this.kick();
+        this.kick(0.6);
       });
     }
-    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.refresh(); });
+    bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.shape = null; this.view = { x: 0, y: 0, k: 1 }; this.refresh(); });
     this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
     this.regenEl.addEventListener("click", () => this.regenMenu());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
@@ -63,22 +65,59 @@ export class SelfStudyGraphView extends ItemView {
     this.insightsEl = side.createDiv({ cls: "rp-side-box" });
 
     const toCanvas = (e) => { const r = this.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const nodeAt = ({ x, y }) => [...this.visibleNodes()].reverse().find((n) => { const p = this.onScreen(n.id); return p && Math.hypot(p.x - x, p.y - y) <= 16; });
+    // Drag a node, drag the background to pan, pinch or scroll to zoom.
     this.canvas.addEventListener("pointerdown", (e) => {
-      const { x, y } = toCanvas(e);
-      const hit = [...this.visibleNodes()].reverse().find((n) => { const p = this.pos.get(n.id); return p && Math.hypot(p.x - x, p.y - y) <= 16; });
+      this.pointers.set(e.pointerId, toCanvas(e));
+      this.dragNode = null;
+      const hit = this.pointers.size === 1 && nodeAt(toCanvas(e));
       if (!hit) return;
       this.dragNode = hit;
       this.selectedId = hit.id;
       this.renderInspector(hit);
-      this.kick();
+      this.kick(0);
     });
     this.registerDomEvent(window, "pointermove", (e) => {
-      const p = this.dragNode && this.pos.get(this.dragNode.id);
-      if (!p) return;
-      Object.assign(p, toCanvas(e));
-      this.kick();
+      const from = this.pointers.get(e.pointerId);
+      if (!from) return;
+      const to = toCanvas(e);
+      this.pointers.set(e.pointerId, to);
+      const { view } = this;
+      if (this.dragNode) {
+        const p = this.pos.get(this.dragNode.id);
+        if (p) Object.assign(p, { x: (to.x - view.x) / view.k, y: (to.y - view.y) / view.k });
+        return this.kick(0.5);
+      }
+      const other = [...this.pointers].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) this.zoom(other, Math.hypot(to.x - other.x, to.y - other.y) / (Math.hypot(from.x - other.x, from.y - other.y) || 1));
+      else { view.x += to.x - from.x; view.y += to.y - from.y; }
+      this.kick(0);
     });
-    this.registerDomEvent(window, "pointerup", () => { this.dragNode = null; });
+    for (const type of ["pointerup", "pointercancel"]) this.registerDomEvent(window, type, (e) => { this.pointers.delete(e.pointerId); this.dragNode = null; });
+    this.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      this.zoom(toCanvas(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002))); // ctrl = a trackpad pinch
+      this.kick(0);
+    }, { passive: false });
+    this.canvas.addEventListener("dblclick", (e) => this.openNote(nodeAt(toCanvas(e))));
+  }
+
+  // Zooms around a point of the canvas. Nodes and labels keep their size, so zooming in spreads them out.
+  zoom({ x, y }, factor) {
+    const { view } = this;
+    const k = Math.max(0.3, Math.min(8, view.k * factor));
+    view.x = x - ((x - view.x) * k) / view.k;
+    view.y = y - ((y - view.y) * k) / view.k;
+    view.k = k;
+  }
+
+  onScreen(id) {
+    const p = this.pos.get(id), { x, y, k } = this.view;
+    return p && { x: p.x * k + x, y: p.y * k + y };
+  }
+
+  openNote(node) {
+    if (node?.meta?.path) return this.plugin.app.workspace.openLinkText(node.meta.path, "", "tab");
   }
 
   regenMenu() {
@@ -117,7 +156,10 @@ export class SelfStudyGraphView extends ItemView {
     }
     this.renderInsights();
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
-    this.kick();
+    const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
+    this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1); // nothing new: draw only
+    this.shape = shape;
+    this.canvasWidth = w;
   }
 
   // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
@@ -148,11 +190,11 @@ export class SelfStudyGraphView extends ItemView {
           e.preventDefault();
           this.selectedId = id;
           this.renderInspector(byId.get(id));
-          this.kick();
+          this.kick(0);
         });
       });
     }
-    const buttons = this.actions(node);
+    const buttons = [...(m.path ? [["Open note", () => this.openNote(node)]] : []), ...this.actions(node)];
     if (!buttons.length) return;
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
@@ -229,9 +271,9 @@ export class SelfStudyGraphView extends ItemView {
     ].forEach((text) => el.createDiv({ cls: "rp-ins", text }));
   }
 
-  // Restarts the loop (filters, drag, refresh); the loop stops itself once the layout has settled.
-  kick() {
-    this.still = 0;
+  // Redraws, and warms the layout up to `heat` first (0 = draw once). The loop stops by itself when it has cooled down.
+  kick(heat) {
+    this.heat = Math.max(this.heat, heat);
     if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
   }
 
@@ -261,7 +303,10 @@ export class SelfStudyGraphView extends ItemView {
     const pull = (a, b, f) => { a.vx += f.x; a.vy += f.y; b.vx -= f.x; b.vy -= f.y; };
 
     // Simple O(n^2) force layout (fine for personal task graphs)
-    for (let i = 0; i < vis.length; i++) {
+    this.heat *= 0.985; // about five seconds from 1 to a standstill, however many nodes there are
+    const moving = this.heat > 0.01;
+    if (!moving) this.heat = 0;
+    for (let i = 0; moving && i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
         const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5; // never exactly on top of each other
@@ -269,33 +314,31 @@ export class SelfStudyGraphView extends ItemView {
         pull(a, b, { x: (dx / d) * f, y: (dy / d) * f });
       }
     }
-    for (const e of edges) {
+    for (const e of moving ? edges : []) {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
       pull(a, b, { x: (dx / d) * f, y: (dy / d) * f }); // towards each other when further apart than the rest length
     }
-    let energy = 0;
-    for (const n of vis) {
+    for (const n of moving ? vis : []) {
       const p = P(n.id);
       if (this.dragNode?.id === n.id) { p.vx = 0; p.vy = 0; continue; }
       p.vx = (p.vx + (cw / 2 - p.x) * 0.0025) * 0.84;
       p.vy = (p.vy + (ch / 2 - p.y) * 0.0025) * 0.84;
-      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx));
-      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy));
-      energy += Math.abs(p.vx) + Math.abs(p.vy);
+      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx * this.heat));
+      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy * this.heat));
     }
 
     ctx.clearRect(0, 0, cw, ch);
     for (const e of edges) {
-      const a = P(e.source), b = P(e.target);
+      const a = this.onScreen(e.source), b = this.onScreen(e.target);
       const related = e.type === "RELATED_TO";
       ctx.strokeStyle = related ? typeColor.Task : edgeColor;
       ctx.lineWidth = related ? 1.5 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     for (const n of vis) {
-      const p = P(n.id);
+      const p = this.onScreen(n.id);
       const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -307,8 +350,6 @@ export class SelfStudyGraphView extends ItemView {
       ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, p.x + r + 5, p.y + 3);
     }
 
-    const settled = !this.dragNode && energy / Math.max(vis.length, 1) < 0.05;
-    this.still = settled ? this.still + 1 : 0;
-    if (this.still < 300) this.raf = requestAnimationFrame(() => this.tick());
+    if (moving) this.raf = requestAnimationFrame(() => this.tick());
   }
 }

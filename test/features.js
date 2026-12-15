@@ -891,7 +891,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await view.onOpen();
     const buttons = (id) => { view.renderInspector(view.graph.nodes.find((n) => n.id === id)); return [...view.inspectorEl.querySelectorAll("button")].map((b) => b.textContent).join(); };
     assert.strictEqual(buttons("topic:netflix"), "Move to…,Merge into…,Redo its tasks");
-    assert.strictEqual(buttons("task:t1"), "Area…,Tags…,Mark as expense,Redo with LLM");
+    assert.strictEqual(buttons("task:t1"), "Open note,Area…,Tags…,Mark as expense,Redo with LLM");
     assert.strictEqual(buttons("win:w1"), "New phrase");
     assert.strictEqual(buttons("cat:Treats"), "");
     plugin.settings.llm = false;
@@ -948,6 +948,111 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.learn("b", { area: "Work", spends: false, subjects: [] }, {}, ["cancel netflix"]);
     await plugin.editTitle(app.vault.getAbstractFileByPath(TF), Plugin.helpers.parseTasks(tasks(), plugin.settings.doneStatusMarkers)[0], "cancel netflix now");
     assert.deepStrictEqual([plugin.state.links["cancel netflix now"].subjects, plugin.state.links.b.related], [["netflix"], ["cancel netflix now"]]);
+  });
+  await t("settings: a path is used once it is typed, and leaves no folders behind", async () => {
+    const { plugin, app } = await setup("", { taskFile: "" });
+    const tab = plugin.settingTab, files = () => [...app.vault.files.keys()].length;
+    const before = files();
+    for (const v of ["T", "Tas", "Tasks/Q"]) tab.saveLater("taskFile", v);
+    assert.strictEqual(plugin.settings.taskFile, "");
+    tab.hide(); await tick();
+    assert.deepStrictEqual([plugin.settings.taskFile, plugin._data.taskFile, files()], ["Tasks/Q", "Tasks/Q", before]);
+    tab.saveLater("exportFolder", "X"); await tab.display();
+    assert.strictEqual(plugin.settings.exportFolder, "X", "redrawing the tab keeps what was typed");
+  });
+  await t("undo takes back one change and keeps later ones", async () => {
+    const { takeBack, parseTasks } = Plugin.helpers;
+    assert.strictEqual(takeBack("a\nb\nc", "a\nc", "a\nc\nd"), "a\nb\nc\nd");
+    assert.strictEqual(takeBack("a\nb", "a\nB", "x\na\nB\ny"), "x\na\nb\ny");
+    assert.strictEqual(takeBack("a\nb", "a\nB", "a\nZ"), null, "the same line was edited");
+    assert.strictEqual(takeBack("a\nb", "a\nB", "a\nb"), "a\nb", "already taken back");
+    assert.strictEqual(takeBack("a\nb", "a\nB\nnext", "a\r\nB\r\nnext\r\nz"), "a\r\nb\r\nz");
+    const { plugin, app, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    const file = app.vault.getAbstractFileByPath(TF), at = (title) => parseTasks(tasks(), "xX-").find((x) => x.title === title);
+    const undos = [];
+    plugin.notify = (_, changes) => undos.push(changes);
+    await plugin.complete(file, at("a")); await plugin.complete(file, at("b"));
+    app.vault.set(TF, `${tasks()}- [ ] later\n`);
+    await plugin.undo(undos[0]);
+    assert.ok(/- \[ \] a\n- \[x\] b.*\n- \[ \] c\n- \[ \] later/.test(tasks()), tasks());
+    assert.deepStrictEqual(plugin.state.wins.map((w) => w.key), ["b"]);
+    app.vault.set(TF, tasks().replace(/- \[x\] b.*/, "- [x] b, rewritten"));
+    const now = tasks();
+    await plugin.undo(undos[1]);
+    assert.strictEqual(tasks(), now);
+    assert.ok(/edited since/.test(String(notices.at(-1))));
+  });
+  await t("queue: a task that moved to another line is still the one that gets ticked", async () => {
+    const { plugin, app, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n");
+    const a = Plugin.helpers.parseTasks(tasks(), "xX-")[0];
+    app.vault.set(TF, "## Tasks\n- [ ] new\n- [ ] a\n- [ ] b\n");
+    await plugin.complete(app.vault.getAbstractFileByPath(TF), a);
+    assert.ok(/- \[ \] new\n- \[x\] a/.test(tasks()), tasks());
+  });
+  await t("repeat: a scheduled value that is not a date counts from today", () => {
+    const { completedLines, parseLine, nextOccurrence } = Plugin.helpers;
+    for (const repeat of ["every month on the 15th", "every monday"]) {
+      const next = completedLines(parseLine(`- [ ] pay rent [repeat:: ${repeat}] [scheduled:: tomorrow]`, 0, "xX-"), TODAY, true)[1];
+      assert.ok(next.includes(`[scheduled:: ${nextOccurrence(TODAY, repeat)}]`), next);
+    }
+    assert.strictEqual(nextOccurrence("tomorrow", "every month on the 15th"), null);
+  });
+  await t("ticks: another note opened in the same pane is not scanned as the old one", async () => {
+    const { plugin, app } = await setup();
+    const lines = ["- [ ] a"], editor = fakeEditor(lines), info = { file: app.vault.getAbstractFileByPath(NOTE) };
+    plugin.doneSeen.set(NOTE, new Map());
+    app.workspace.emit("editor-change", editor, info);
+    info.file = app.vault.getAbstractFileByPath(TF);
+    lines.splice(0, 1, "- [x] old thing");
+    await tick(600);
+    assert.deepStrictEqual([plugin.state.wins.length, lines[0]], [0, "- [x] old thing"]);
+  });
+  await t("quick capture: dates, subtasks, commands and undo", async () => {
+    const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");
+    let undo;
+    plugin.notify = (_, changes) => { undo = changes; };
+    await plugin.quickCapture("  ");
+    await plugin.quickCapture("- [ ] call Anna tomorrow !!");
+    assert.ok(tasks().includes(`- [ ] call Anna [scheduled:: ${D(1)}] [priority:: high]`), tasks());
+    await plugin.quickCapture("Buy: eggs, milk, bread");
+    assert.ok(/- \[ \] Buy\n +- \[ \] eggs\n +- \[ \] milk/.test(tasks()), tasks());
+    await plugin.undo(undo);
+    assert.ok(!tasks().includes("eggs") && tasks().includes("call Anna"));
+    await plugin.quickCapture("cancel dentist");
+    assert.ok(/- \[-\] dentist/.test(tasks()), tasks());
+    assert.ok(plugin.commands.some((c) => c.id === "quick-capture"));
+  });
+  await t("LLM: a request that never answers is given up", async () => {
+    const { plugin } = await setup(undefined, past());
+    plugin.llm.timeout = 20;
+    obsidian.requestUrl = () => new Promise(() => {});
+    assert.strictEqual(await plugin.llm.callJSON("a", "b"), null);
+  });
+  await t("graph: the animation stops, zoom keeps the point under the cursor, notes open", async () => {
+    const { plugin, app } = await setup(undefined, past());
+    const view = plugin.views["rollover-plus-graph"]({});
+    const real = global.requestAnimationFrame;
+    let asked = 0;
+    global.requestAnimationFrame = () => ++asked;
+    await view.onOpen();
+    Object.defineProperty(view.canvas, "isConnected", { value: true });
+    view.canvas.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
+    let frames = 0;
+    while (view.raf && frames < 2000) { view.tick(); frames++; }
+    assert.ok(frames > 100 && frames < 400, `${frames} frames`);
+    view.refresh(); view.tick();
+    assert.strictEqual(view.raf, null, "nothing new: drawn once");
+    global.requestAnimationFrame = real;
+    const node = view.graph.nodes.find((n) => n.type === "Task"), p = view.onScreen(node.id);
+    view.zoom(p, 2);
+    assert.ok(Math.hypot(view.onScreen(node.id).x - p.x, view.onScreen(node.id).y - p.y) < 1e-6 && view.view.k === 2);
+    [...view.containerEl.querySelectorAll("button")].find((b) => b.textContent === "Reset layout").click();
+    assert.strictEqual(view.heat, 1, "a reset lays the nodes out again");
+    let opened;
+    app.workspace.openLinkText = (...a) => { opened = a; };
+    view.openNote(node);
+    assert.deepStrictEqual(opened, [TF, "", "tab"]);
+    await view.onClose();
   });
   await t("sync: buffs and links merge the same from both sides", () => {
     const w = { id: "w1", day: TODAY, key: "a", title: "a", outcome: "a", path: TF, ts: 5 };
