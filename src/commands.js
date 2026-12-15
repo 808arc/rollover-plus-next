@@ -27,31 +27,36 @@ export function detectCommand(raw, today, languages) {
 }
 
 // Words are split on anything that is not a Unicode letter, mark or digit (\b only knows ASCII), so RU/UK/PL/HE work.
-const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
-// Whole words. Inflected forms still match: after a shared stem of 4+ letters (all of the shorter word, or all but
-// its last letter) the longer one may run on by up to 2 letters (врача/врач, raportu/raport, dentists/dentist).
-// A short prefix of a longer word is not enough: "gym" is not "gymnastics", "call" is not "calligraphy".
-const same = (a, b) => {
-  if (a === b) return true;
+const words = (s) => String(s).normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
+// Inflected forms may fit: after a shared stem of 4+ letters (all of the shorter word, or all but its last letter)
+// the longer one may run on by up to 2 letters (врача/врач, raportu/raport). This also fits plan/plant, so such a
+// fit is only offered in a list, never acted on directly. A shorter start ("gym" of "gymnastics") never fits.
+const sameStem = (a, b) => {
   const [s, l] = a.length <= b.length ? [a, b] : [b, a];
   let p = 0;
   while (p < s.length && s[p] === l[p]) p++;
   return p >= Math.max(4, s.length - 1) && l.length - p <= 2;
 };
 
-// Every task sharing more than half of the query's words, best first. Exactly half is not enough:
-// "cancel gym membership" must not cancel a task called "gym".
-export function matchTasks(query, items) {
+// Every task sharing more than half of the query's words, best first, as {item, exact}. exact: it does so with
+// whole words alone. Exactly half is not enough: "cancel gym membership" must not cancel a task called "gym".
+export function fitTasks(query, items) {
   const q = words(query);
+  const share = (title, same) => q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1);
   return items
-    .map((item) => { const title = words(item.title); return { item, score: q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1) }; })
+    .map((item) => {
+      const title = words(item.title);
+      return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: share(title, (a, b) => a === b) > 0.5 };
+    })
     .filter((x) => x.score > 0.5)
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.item);
+    .sort((a, b) => b.score - a.score || b.exact - a.exact)
+    .map(({ item, exact }) => ({ item, exact }));
 }
 
-// The one task the query names, or null when none or more than one fits (the caller then asks).
+export const matchTasks = (query, items) => fitTasks(query, items).map((x) => x.item);
+
+// The task a command may change without asking: the only fit, by whole words. Otherwise null (the caller asks).
 export function matchTask(query, items) {
-  const found = matchTasks(query, items);
-  return found.length === 1 ? found[0] : null;
+  const found = fitTasks(query, items);
+  return found.length === 1 && found[0].exact ? found[0].item : null;
 }

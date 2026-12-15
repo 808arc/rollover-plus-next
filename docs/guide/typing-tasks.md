@@ -112,7 +112,7 @@ A held task is out of sight. To change it without looking for it, turn on **Type
 
 The line you typed is then removed, and the message has an **Undo** link.
 
-A held task is found when more than half of the words you typed are in it as whole words. Endings may differ (`врача` finds `врач`), but the start of a longer word is not enough: `cancel gym` does not find `gymnastics class`. If none is found, your line stays a normal task. If more than one is found, a list asks which one; close it to change nothing. This works in all eight languages above, for example `отмени врача` or `przenieś raport na piątek`.
+A held task is found when more than half of the words you typed are in it. It is changed at once only when it is the only one found and the words are whole words in it. A word that is only the start of a longer word finds nothing: `cancel gym` leaves `gymnastics class` alone. If more than one task is found, or a word differs from the task by its ending (`врача` and `врач`, `plan` and `plant`), a list asks which task you mean. Close the list to change nothing. If none is found, your line stays a normal task. This works in all eight languages above, for example `отмени врача` or `przenieś raport na piątek`.
 
 ## Quick capture
 

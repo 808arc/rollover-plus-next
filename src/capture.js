@@ -2,7 +2,7 @@
 import { Notice, TFile, moment } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate } from "./markdown";
-import { detectCommand, matchTasks } from "./commands";
+import { detectCommand, fitTasks } from "./commands";
 import { pick } from "./pick";
 
 const IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
@@ -125,7 +125,7 @@ export const withCapture = (Base) => class extends Base {
     const today = isoOf();
     const command = this.settings.futureCommands && detectCommand(task.title, today, this.settings.dateLanguages);
     if (command) {
-      if (await this.runCommand(editor, file, n, task.raw, command)) return;
+      if (await this.runCommand(editor, file, n, task.raw, command, info)) return;
       n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
       if (n < 0) return; // the note changed while held tasks were read
     }
@@ -212,33 +212,45 @@ export const withCapture = (Base) => class extends Base {
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
 
-  // The held task a command names. None fits: {target: null}. More than one: the person picks; asked is then true
-  // and target is null if they closed the list.
+  // The held task a command names. None fits: {target: null}. One fits by whole words: that one. Anything else
+  // (several fit, or one fits only by its ending) is the person's pick; asked is then true and target is null if
+  // they closed the list.
   async commandTarget(command, held) {
-    const found = matchTasks(command.query, held);
-    if (found.length < 2) return { target: found[0] || null };
-    return { target: await this.pickTask(found, command), asked: true };
+    const found = fitTasks(command.query, held);
+    if (!found.length) return { target: null };
+    if (found.length === 1 && found[0].exact) return { target: found[0].item };
+    return { target: await this.pickTask(found.map((x) => x.item), command), asked: true };
+  }
+
+  // One row per task; the note's name is added when the same task text is in more than one note.
+  pickRows(candidates) {
+    const notes = (title) => new Set(candidates.filter((t) => t.title === title).map((t) => t.file?.path)).size;
+    return candidates.map((task) => ({ text: `${task.title} (${task.scheduled}${notes(task.title) > 1 ? `, ${task.file.basename}` : ""})`, task }));
   }
 
   async pickTask(candidates, { mode }) {
-    const items = candidates.map((task) => ({ text: `${task.title} (${task.scheduled})`, task }));
-    return (await pick(this.app, items, mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
+    return (await pick(this.app, this.pickRows(candidates), mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
   }
 
-  // "cancel <task>" or "move <task> to friday". True when a held task matched, or several did and the person closed
-  // the list without a choice (the typed line then stays as it is); a matched task's typed line is removed.
-  async runCommand(editor, file, n, raw, command) {
+  // "cancel <task>" or "move <task> to friday". False when no held task fits: the line is then an ordinary task.
+  // Otherwise true: the task was changed and the typed line removed, or nothing was done and the typed line is
+  // left as it is (the list was closed, or the note changed while it was open).
+  async runCommand(editor, file, n, raw, command, info = { file }) {
     const { target, asked } = await this.commandTarget(command, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
     if (!target) return Boolean(asked);
+    const changed = () => { new Notice("Nothing was edited: the note changed meanwhile."); return true; };
+    if (info.file?.path !== file.path) return changed(); // the pane shows another note now
     const before = editor.getValue();
     const lines = before.split("\n");
-    if (lines[n] !== raw) return false;
+    n = locate(lines, [raw], n);
+    if (n < 0) return changed();
     const next = this.commandLine(target, command);
     const typed = { file, content: before };
     const changes = [typed];
     if (target.file.path === file.path) {
-      if (lines[target.line] !== target.raw) return false;
-      lines[target.line] = next;
+      const at = locate(lines, [target.raw], target.line);
+      if (at < 0 || at === n) return changed();
+      lines[at] = next;
     } else {
       const change = await this.editLine(target.file, target, [next]);
       if (!change) return true; // editLine has explained why; the typed line stays

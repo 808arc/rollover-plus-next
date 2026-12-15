@@ -1005,8 +1005,8 @@ function takeBack(before, after, now) {
   const { lines, nl } = splitLines(now);
   const base = splitLines(after).lines;
   const since = diff(base, lines);
-  const same3 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
-  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same3(s, u)));
+  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
+  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
   if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
   const out = [...base];
   for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
@@ -2302,24 +2302,25 @@ function detectCommand(raw, today, languages) {
   }
   return null;
 }
-var words2 = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
-var same2 = (a, b) => {
-  if (a === b) return true;
+var words2 = (s) => String(s).normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
+var sameStem = (a, b) => {
   const [s, l] = a.length <= b.length ? [a, b] : [b, a];
   let p = 0;
   while (p < s.length && s[p] === l[p]) p++;
   return p >= Math.max(4, s.length - 1) && l.length - p <= 2;
 };
-function matchTasks(query, items) {
+function fitTasks(query, items) {
   const q = words2(query);
+  const share = (title, same2) => q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
   return items.map((item) => {
     const title = words2(item.title);
-    return { item, score: q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1) };
-  }).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score).map((x) => x.item);
+    return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: share(title, (a, b) => a === b) > 0.5 };
+  }).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score || b.exact - a.exact).map(({ item, exact }) => ({ item, exact }));
 }
+var matchTasks = (query, items) => fitTasks(query, items).map((x) => x.item);
 function matchTask(query, items) {
-  const found = matchTasks(query, items);
-  return found.length === 1 ? found[0] : null;
+  const found = fitTasks(query, items);
+  return found.length === 1 && found[0].exact ? found[0].item : null;
 }
 
 // src/pick.js
@@ -2471,7 +2472,7 @@ ${t.key}` : t.key;
     const today = isoOf();
     const command = this.settings.futureCommands && detectCommand(task.title, today, this.settings.dateLanguages);
     if (command) {
-      if (await this.runCommand(editor, file, n, task.raw, command)) return;
+      if (await this.runCommand(editor, file, n, task.raw, command, info)) return;
       n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
       if (n < 0) return;
     }
@@ -2547,31 +2548,45 @@ ${t.key}` : t.key;
     this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
-  // The held task a command names. None fits: {target: null}. More than one: the person picks; asked is then true
-  // and target is null if they closed the list.
+  // The held task a command names. None fits: {target: null}. One fits by whole words: that one. Anything else
+  // (several fit, or one fits only by its ending) is the person's pick; asked is then true and target is null if
+  // they closed the list.
   async commandTarget(command, held) {
-    const found = matchTasks(command.query, held);
-    if (found.length < 2) return { target: found[0] || null };
-    return { target: await this.pickTask(found, command), asked: true };
+    const found = fitTasks(command.query, held);
+    if (!found.length) return { target: null };
+    if (found.length === 1 && found[0].exact) return { target: found[0].item };
+    return { target: await this.pickTask(found.map((x) => x.item), command), asked: true };
+  }
+  // One row per task; the note's name is added when the same task text is in more than one note.
+  pickRows(candidates) {
+    const notes = (title) => new Set(candidates.filter((t) => t.title === title).map((t) => t.file?.path)).size;
+    return candidates.map((task) => ({ text: `${task.title} (${task.scheduled}${notes(task.title) > 1 ? `, ${task.file.basename}` : ""})`, task }));
   }
   async pickTask(candidates, { mode }) {
-    const items = candidates.map((task) => ({ text: `${task.title} (${task.scheduled})`, task }));
-    return (await pick(this.app, items, mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
+    return (await pick(this.app, this.pickRows(candidates), mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
   }
-  // "cancel <task>" or "move <task> to friday". True when a held task matched, or several did and the person closed
-  // the list without a choice (the typed line then stays as it is); a matched task's typed line is removed.
-  async runCommand(editor, file, n, raw, command) {
+  // "cancel <task>" or "move <task> to friday". False when no held task fits: the line is then an ordinary task.
+  // Otherwise true: the task was changed and the typed line removed, or nothing was done and the typed line is
+  // left as it is (the list was closed, or the note changed while it was open).
+  async runCommand(editor, file, n, raw, command, info = { file }) {
     const { target, asked } = await this.commandTarget(command, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
     if (!target) return Boolean(asked);
+    const changed = () => {
+      new import_obsidian12.Notice("Nothing was edited: the note changed meanwhile.");
+      return true;
+    };
+    if (info.file?.path !== file.path) return changed();
     const before = editor.getValue();
     const lines = before.split("\n");
-    if (lines[n] !== raw) return false;
+    n = locate(lines, [raw], n);
+    if (n < 0) return changed();
     const next = this.commandLine(target, command);
     const typed = { file, content: before };
     const changes = [typed];
     if (target.file.path === file.path) {
-      if (lines[target.line] !== target.raw) return false;
-      lines[target.line] = next;
+      const at = locate(lines, [target.raw], target.line);
+      if (at < 0 || at === n) return changed();
+      lines[at] = next;
     } else {
       const change = await this.editLine(target.file, target, [next]);
       if (!change) return true;
@@ -2656,13 +2671,15 @@ ${w.key}`) || 0);
 // src/quick-capture.js
 var import_obsidian13 = require("obsidian");
 var CaptureModal = class extends import_obsidian13.Modal {
-  constructor(app, onSubmit) {
+  constructor(app, onSubmit, value = "") {
     super(app);
     this.onSubmit = onSubmit;
+    this.value = value;
   }
   onOpen() {
     this.titleEl?.setText("Quick capture task");
     const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
+    input.value = this.value;
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
@@ -2680,8 +2697,11 @@ var withQuickCapture = (Base) => class extends Base {
     this.addCommand({
       id: "quick-capture",
       name: "Quick capture task",
-      callback: () => new CaptureModal(this.app, (text) => void this.run("Quick capture", () => this.quickCapture(text))).open()
+      callback: () => this.openQuickCapture()
     });
+  }
+  openQuickCapture(value = "") {
+    new CaptureModal(this.app, (text) => void this.run("Quick capture", () => this.quickCapture(text)), value).open();
   }
   // Reads the same dates, priorities, commas and commands as a checkbox typed in a note.
   async quickCapture(raw) {
@@ -2690,7 +2710,7 @@ var withQuickCapture = (Base) => class extends Base {
     if (!text) return;
     const command = s.futureCommands && detectCommand(text, today, s.dateLanguages);
     const { target, asked } = command ? await this.commandTarget(command, await this.heldTasks()) : {};
-    if (asked && !target) return;
+    if (asked && !target) return this.openQuickCapture(raw);
     if (target) {
       const change2 = await this.editLine(target.file, target, [this.commandLine(target, command)]);
       if (change2) this.commandDone(target, command, [change2]);
@@ -3325,17 +3345,17 @@ var SelfStudyGraphView = class extends import_obsidian14.ItemView {
       ];
     }
     if (node.type === "Task") {
-      const same3 = node.meta.tasks;
-      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same3.map((t) => t.key) });
+      const same2 = node.meta.tasks;
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same2.map((t) => t.key) });
       if (node.meta.wins && plugin.settings.winPhrases) again.push(...redo("New phrase", { wins: true, keys: [...new Set(node.meta.wins.map((w) => w.key))] }));
-      again.push(...same3.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
+      again.push(...same2.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
       if (ownTag(node.label)) return again;
       const { area, spends } = categorize(node.label, key, links, topics);
       const mine = subjectsOf(node.label, key, links, topics);
       return [
         ["Area…", async () => {
           const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
-          if (to) for (const t of same3) plugin.fixTask(t.key, t.title, { area: to.area });
+          if (to) for (const t of same2) plugin.fixTask(t.key, t.title, { area: to.area });
         }],
         ["Tags…", async () => {
           const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} ${tagName(id)}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
@@ -3345,9 +3365,9 @@ var SelfStudyGraphView = class extends import_obsidian14.ItemView {
           });
           if (!tag) return;
           const under = tag.isNew && !area ? (await pick(app, areas, `${tag.id} belongs to…`))?.area : area;
-          if (!tag.isNew || under) for (const t of same3) plugin.toggleSubject(t.key, t.title, tag.id, under);
+          if (!tag.isNew || under) for (const t of same2) plugin.toggleSubject(t.key, t.title, tag.id, under);
         }],
-        [spends ? "Not an expense" : "Mark as expense", () => same3.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
+        [spends ? "Not an expense" : "Mark as expense", () => same2.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
         ...again
       ];
     }
