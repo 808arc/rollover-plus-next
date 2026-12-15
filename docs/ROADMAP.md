@@ -11,7 +11,7 @@ One step = one issue = one branch = one PR = one tag. Progress is decided by `no
 2. **Port, don't invent.** Copy the functions a step names from `reference/src/` verbatim, into the same file in `src/`. Run `npm run build` and commit the generated `main.js` too. Only the *stub rule* below allows deviation.
 3. **Stub rule.** When a ported function calls something from a later step, use the stub listed in that step's issue (e.g. `queueFile()` returns today's daily note until step 9). The later step replaces the stub with the reference body.
 4. **Scope.** Touch only what the issue lists. Unrelated fixes → new issue, labelled `follow-up`.
-5. **Gate.** A PR merges only when `node tools/gate.js <N>` exits 0 (CI runs it). Gates are cumulative: every earlier step's tests must still pass.
+5. **Gate.** A PR merges only when `node tools/gate.js <N>` exits 0 (run it locally; the CI gate workflow is retired). Gates are cumulative: every earlier step's tests must still pass.
 6. **Stop rule.** Gate fails twice after honest fixes → stop, paste output into the issue, add label `blocked`, do not start the next step.
 7. **Order.** Never branch step N+1 before step N is merged and tagged.
 
