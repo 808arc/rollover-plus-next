@@ -1,0 +1,14 @@
+{
+  "name": "rollover-plus",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/test.js",
+    "gate": "node tools/gate.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^24.0.0",
+    "moment": "^2.30.1"
+  }
+}
