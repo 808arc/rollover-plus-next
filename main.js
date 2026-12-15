@@ -1770,13 +1770,14 @@ var withQueue = (Base) => class extends Base {
       const item = this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key), !focus && view);
       item.toggleClass("is-more", i >= limit);
     });
-    const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
+    const rows = Math.min(limit, IN_BLOCK, Math.max(queue.length, MIN_WINS));
     this.keepHeight(qList, rows, places, `queue ${focus?.key || ""}`, focus);
     if (!s.winsPanel) return;
+    const turns = wins.length > rows;
     const wList = this.panel(grid, "Wins", {
       hidden: wins.length - rows,
       sort: wins.length > 1 && "winSort",
-      timer: s.winSeconds > 0 && wins.length > rows
+      timer: s.winSeconds > 0 && turns
     });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     const win = wins.find((w) => w.key === this.focusedWin);
@@ -1786,7 +1787,7 @@ var withQueue = (Base) => class extends Base {
     };
     const draw = () => {
       if (win) return this.winRow(wList, win, true, () => lookAt(null));
-      const from = wins.length > rows ? this.winTurn % wins.length : 0;
+      const from = turns ? this.winTurn % wins.length : 0;
       for (const [i, w] of [...wins.slice(from), ...wins.slice(0, from)].slice(0, IN_BLOCK).entries()) {
         this.winRow(wList, w, false, () => lookAt(w.key)).toggleClass("is-more", i >= rows);
       }
@@ -1794,7 +1795,7 @@ var withQueue = (Base) => class extends Base {
     draw();
     this.keepHeight(wList, rows, places, `wins ${win?.key || ""}`, win);
     const glass = wList.parentElement.querySelector(".rp-sand");
-    this.winLists.set(wList, { draw, rows, timer: glass && sandTimer(glass) });
+    this.winLists.set(wList, { draw, rows, turns, timer: glass && sandTimer(glass) });
     this.drawTimers();
   }
   // Both lists are `rows` high, whatever they hold. The rest can be scrolled to.
@@ -1883,7 +1884,8 @@ var withQueue = (Base) => class extends Base {
   turnWins(turn = this.winTurn + 1) {
     this.winTurn = turn;
     this.winsTurnedAt = Date.now();
-    for (const [list, { draw, rows }] of this.shownWinLists()) {
+    for (const [list, { draw, rows, turns }] of this.shownWinLists()) {
+      if (!turns) continue;
       const redraw = () => {
         list.empty();
         draw();
