@@ -26,18 +26,32 @@ export function detectCommand(raw, today, languages) {
   return null;
 }
 
-// Best task sharing more than half of the query's words (by stem, so inflected forms match); ties go to the
-// first item. Exactly half is not enough: "cancel gym membership" must not cancel a task called "gym".
-export function matchTask(query, items) {
-  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
-  const same = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4));
+// Words are split on anything that is not a Unicode letter, mark or digit (\b only knows ASCII), so RU/UK/PL/HE work.
+const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
+// Whole words. Inflected forms still match: after a shared stem of 4+ letters (all of the shorter word, or all but
+// its last letter) the longer one may run on by up to 2 letters (врача/врач, raportu/raport, dentists/dentist).
+// A short prefix of a longer word is not enough: "gym" is not "gymnastics", "call" is not "calligraphy".
+const same = (a, b) => {
+  if (a === b) return true;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  let p = 0;
+  while (p < s.length && s[p] === l[p]) p++;
+  return p >= Math.max(4, s.length - 1) && l.length - p <= 2;
+};
+
+// Every task sharing more than half of the query's words, best first. Exactly half is not enough:
+// "cancel gym membership" must not cancel a task called "gym".
+export function matchTasks(query, items) {
   const q = words(query);
-  let best = null;
-  let bestScore = 0.5;
-  for (const item of items) {
-    const title = words(item.title);
-    const score = q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1);
-    if (score > bestScore) { best = item; bestScore = score; }
-  }
-  return best;
+  return items
+    .map((item) => { const title = words(item.title); return { item, score: q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1) }; })
+    .filter((x) => x.score > 0.5)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.item);
+}
+
+// The one task the query names, or null when none or more than one fits (the caller then asks).
+export function matchTask(query, items) {
+  const found = matchTasks(query, items);
+  return found.length === 1 ? found[0] : null;
 }

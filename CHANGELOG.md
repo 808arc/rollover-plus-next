@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Typed commands for held tasks** (`cancel dentist`, `move dentist to friday`) are now off for new installs. If you already use Rollover Plus Next, nothing changes: the setting keeps the value it had.
+- Typed commands match whole words. `cancel gym` no longer cancels `gymnastics class`. When more than one held task fits, a list asks which one instead of changing the first.
+
 ## 5.6.0
 
 ### Added

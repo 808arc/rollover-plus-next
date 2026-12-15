@@ -2,7 +2,8 @@
 import { Notice, TFile, moment } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate } from "./markdown";
-import { detectCommand, matchTask } from "./commands";
+import { detectCommand, matchTasks } from "./commands";
+import { pick } from "./pick";
 
 const IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
 
@@ -211,12 +212,27 @@ export const withCapture = (Base) => class extends Base {
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
 
-  // "cancel <task>" or "move <task> to friday". True when a held task matched; the typed line is then removed.
+  // The held task a command names. None fits: {target: null}. More than one: the person picks; asked is then true
+  // and target is null if they closed the list.
+  async commandTarget(command, held) {
+    const found = matchTasks(command.query, held);
+    if (found.length < 2) return { target: found[0] || null };
+    return { target: await this.pickTask(found, command), asked: true };
+  }
+
+  async pickTask(candidates, { mode }) {
+    const items = candidates.map((task) => ({ text: `${task.title} (${task.scheduled})`, task }));
+    return (await pick(this.app, items, mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
+  }
+
+  // "cancel <task>" or "move <task> to friday". True when a held task matched, or several did and the person closed
+  // the list without a choice (the typed line then stays as it is); a matched task's typed line is removed.
   async runCommand(editor, file, n, raw, command) {
-    const target = matchTask(command.query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+    const { target, asked } = await this.commandTarget(command, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+    if (!target) return Boolean(asked);
     const before = editor.getValue();
     const lines = before.split("\n");
-    if (!target || lines[n] !== raw) return false;
+    if (lines[n] !== raw) return false;
     const next = this.commandLine(target, command);
     const typed = { file, content: before };
     const changes = [typed];

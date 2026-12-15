@@ -105,14 +105,14 @@ Only new tasks that are not indented are split. To turn this off, use the **Comm
 
 ## Commands for held tasks
 
-A held task is out of sight. To change it without looking for it, type a new checkbox:
+A held task is out of sight. To change it without looking for it, turn on **Typed commands for held tasks** and type a new checkbox:
 
 - `- [ ] cancel dentist` drops the held task "dentist".
 - `- [ ] move dentist to friday` gives it a new date.
 
 The line you typed is then removed, and the message has an **Undo** link.
 
-A held task is found when more than half of the words you typed are in it. If none is found, your line stays a normal task. This works in all eight languages above, for example `отмени врача` or `przenieś raport na piątek`.
+A held task is found when more than half of the words you typed are in it as whole words. Endings may differ (`врача` finds `врач`), but the start of a longer word is not enough: `cancel gym` does not find `gymnastics class`. If none is found, your line stays a normal task. If more than one is found, a list asks which one; close it to change nothing. This works in all eight languages above, for example `отмени врача` or `przenieś raport na piątek`.
 
 ## Quick capture
 

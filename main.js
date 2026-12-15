@@ -171,17 +171,17 @@ var EXTRA = {
 };
 var DATE_LANGUAGES = "en, ru, uk, pl, he, es, de, fr";
 var normWord = (s) => String(s).toLowerCase().replace(/[ʼ’]/g, "'").replace(/\s+/g, " ").trim();
-var split = (words2) => words2 ? words2.split("|") : [];
-var alt = (words2) => [...new Set(words2)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
+var split = (words3) => words3 ? words3.split("|") : [];
+var alt = (words3) => [...new Set(words3)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
 var find = (pattern) => new RegExp(`${START}${pattern}${END}`, "iu");
-var spaced = (words2) => words2.length ? `(?:${alt(words2)})\\s+` : "";
+var spaced = (words3) => words3.length ? `(?:${alt(words3)})\\s+` : "";
 var cache = /* @__PURE__ */ new Map();
 function dateWords(languages = DATE_LANGUAGES) {
   if (!cache.has(languages)) cache.set(languages, build(languages));
   return cache.get(languages);
 }
 function build(languages) {
-  const words2 = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
+  const words3 = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
   const all = { on: [], next: [], every: [], and: [] };
   const habits = [];
   const add = (map, list, value) => list.forEach((w) => {
@@ -200,42 +200,42 @@ function build(languages) {
     const extra = EXTRA[lang] || {};
     for (const key of Object.keys(all)) all[key].push(...split(extra[key]));
     for (let d = 0; d < 7; d++) {
-      add(words2.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
+      add(words3.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
     }
     for (let m = 0; m < 12; m++) {
-      add(words2.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
+      add(words3.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
     }
     for (const [n, unit] of [[0, "day"], [1, "day"], [2, "day"], [1, "week"], [1, "month"], [1, "year"]]) {
       const word = relative.format(n, unit);
-      if (!/\d/.test(word)) add(words2.offsets, [word], { n, unit });
+      if (!/\d/.test(word)) add(words3.offsets, [word], { n, unit });
     }
-    for (const [key, list] of Object.entries(extra.offsets || {})) add(words2.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
-    for (const [rule2, list] of Object.entries(extra.phrases || {})) add(words2.repeats, split(list), rule2);
+    for (const [key, list] of Object.entries(extra.offsets || {})) add(words3.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
+    for (const [rule2, list] of Object.entries(extra.phrases || {})) add(words3.repeats, split(list), rule2);
     (extra.habit || []).forEach((word, d) => {
       habits.push(normWord(word));
-      add(words2.repeats, [word], `every ${DAY_NAMES[d]}`);
+      add(words3.repeats, [word], `every ${DAY_NAMES[d]}`);
     });
     const every = split(extra.every);
     for (const unit of UNITS) {
       const forms = [1, 2, 3, 5, 21].map((n) => normWord(new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "long" }).format(n)).match(/^(\d+) ([^\d()]+)$/u));
-      if (forms[0]) add(words2.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
-      if (every.length) words2.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
+      if (forms[0]) add(words3.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
+      if (every.length) words3.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
       const around = [1, 2, 3, 5, 21].map((n) => normWord(count2.format(n, unit)).match(/^([^\d()]*?) ?\d+ ([^\d()]+)$/u)).filter(Boolean);
       if (around.length) {
-        words2.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
+        words3.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
       }
     }
-    if (extra.monthDay) words2.monthDay.push(find(`(?:${extra.monthDay})`));
+    if (extra.monthDay) words3.monthDay.push(find(`(?:${extra.monthDay})`));
   }
-  const days = `(?:${alt(words2.weekdays.keys())})`;
-  const months = `(${alt(words2.months.keys())})`;
+  const days = `(?:${alt(words3.weekdays.keys())})`;
+  const months = `(${alt(words3.months.keys())})`;
   const join = `\\s+(?:${alt(all.and)})\\s+`;
   return {
-    ...words2,
-    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words2.weekdays.keys())})(?=$|[\\s,])`, "giu"),
-    offsetRe: find(`(${alt(words2.offsets.keys())})`),
+    ...words3,
+    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words3.weekdays.keys())})(?=$|[\\s,])`, "giu"),
+    offsetRe: find(`(${alt(words3.offsets.keys())})`),
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
-    repeatRe: find(`(${alt([...words2.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
+    repeatRe: find(`(${alt([...words3.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"
@@ -289,7 +289,8 @@ var DEFAULTS = {
   undoToast: true,
   implicitDates: true,
   dateLanguages: DATE_LANGUAGES,
-  futureCommands: true,
+  futureCommands: false,
+  // off for new installs; installs that already had data.json keep it on (see onload)
   completionStamp: true,
   smartPriority: false,
   dashboard: true,
@@ -369,7 +370,7 @@ function nextOccurrence(baseIso, repeat) {
 }
 var ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 function parseTokens(raw, today, { implicit = true, languages } = {}) {
-  const words2 = dateWords(languages);
+  const words3 = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
   let priority = null, scheduled = null, repeat = null;
   const take = (re, fn) => {
@@ -381,39 +382,39 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => {
-    const o = words2.offsets.get(normWord(word));
+    const o = words3.offsets.get(normWord(word));
     return o && addTo(today, o.n, o.unit);
   };
-  const day = (word) => words2.weekdays.get(normWord(word));
+  const day = (word) => words3.weekdays.get(normWord(word));
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
     const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
-    const date = offset(w) || (words2.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
+    const date = offset(w) || (words3.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) {
       scheduled ||= date;
       return " ";
     }
-    if (words2.repeats.has(w)) {
-      repeat ||= words2.repeats.get(w);
+    if (words3.repeats.has(w)) {
+      repeat ||= words3.repeats.get(w);
       return " ";
     }
     return whole;
   });
   if (implicit) {
-    for (const re of words2.monthDay) {
+    for (const re of words3.monthDay) {
       repeat ||= take(re, (m) => {
         const n = Number(m[1] || m[2]);
         return n >= 1 && n <= 31 && `every month on the ${ordinal(n)}`;
       });
     }
-    for (const { unit, re } of words2.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
-    repeat ||= take(words2.everyRe, (m) => {
-      const days = [...new Set([...m[1].matchAll(words2.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
+    for (const { unit, re } of words3.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
+    repeat ||= take(words3.everyRe, (m) => {
+      const days = [...new Set([...m[1].matchAll(words3.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
       return `every ${days.join(", ").replace(/, ([^,]*)$/, " and $1")}`;
-    }) || take(words2.repeatRe, (m) => words2.repeats.get(normWord(m[1])));
-    scheduled ||= take(words2.offsetRe, (m) => offset(m[1]));
-    for (const { unit, re } of words2.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
-    scheduled ||= take(words2.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words2.dayMonthRe, (m) => calendarDate(today, m[1], words2.months.get(normWord(m[2])), m[3])) || take(words2.monthDayRe, (m) => calendarDate(today, m[2], words2.months.get(normWord(m[1])), m[3])) || take(words2.onRe, (m) => nextWeekday(today, day(m[1])));
+    }) || take(words3.repeatRe, (m) => words3.repeats.get(normWord(m[1])));
+    scheduled ||= take(words3.offsetRe, (m) => offset(m[1]));
+    for (const { unit, re } of words3.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
+    scheduled ||= take(words3.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words3.dayMonthRe, (m) => calendarDate(today, m[1], words3.months.get(normWord(m[2])), m[3])) || take(words3.monthDayRe, (m) => calendarDate(today, m[2], words3.months.get(normWord(m[1])), m[3])) || take(words3.onRe, (m) => nextWeekday(today, day(m[1])));
   }
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
@@ -933,11 +934,11 @@ var linkOf = (links, key) => {
   return l?.area !== void 0 ? l : null;
 };
 function namedSubjects(title, topics) {
-  const words2 = String(title).toLowerCase().replace(/(?:^|\s)#\S+/gu, " ").match(/[\p{L}\p{N}]+/gu) || [];
+  const words3 = String(title).toLowerCase().replace(/(?:^|\s)#\S+/gu, " ").match(/[\p{L}\p{N}]+/gu) || [];
   const found = [];
-  for (let i = 0; i < words2.length; i++) {
+  for (let i = 0; i < words3.length; i++) {
     for (let n = 3; n > 0; n--) {
-      const id = words2.slice(i, i + n).join("-");
+      const id = words3.slice(i, i + n).join("-");
       const name = [id, id.replace(/s$/, "")].find((x) => Object.hasOwn(topics, x));
       if (!name) continue;
       found.push(name);
@@ -1004,8 +1005,8 @@ function takeBack(before, after, now) {
   const { lines, nl } = splitLines(now);
   const base = splitLines(after).lines;
   const since = diff(base, lines);
-  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
-  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
+  const same3 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
+  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same3(s, u)));
   if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
   const out = [...base];
   for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
@@ -1221,14 +1222,14 @@ Return the whole answer again, corrected.`);
     return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && x in lines && y in lines).slice(0, 30);
   }
   // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.
-  async translate(words2, language) {
-    const names = words2.map(() => null);
+  async translate(words3, language) {
+    const names = words3.map(() => null);
     for (let tries = 0; tries < 2 && names.includes(null); tries++) {
       const j = await this.callJSON(
         `Translate these labels of a task graph into ${JSON.stringify(language)}. Return ONLY JSON {"names":[{"n":number,"name":string}]}, one entry per line, same numbers. name = the everyday word, at most 4 words, no articles, no notes in brackets. (verb) = an action: use the form a to-do list uses. Names of people, places and companies: as usually written in that language.`,
-        words2.map((word, i) => names[i] ? null : `${i + 1}. ${word}`).filter(Boolean).join("\n")
+        words3.map((word, i) => names[i] ? null : `${i + 1}. ${word}`).filter(Boolean).join("\n")
       );
-      for (const { n, name } of Array.isArray(j?.names) ? j.names.filter(Boolean) : []) if (words2[n - 1]) names[n - 1] ||= short(String(name ?? "").replace(/\(.*?\)/g, ""), 4, 32);
+      for (const { n, name } of Array.isArray(j?.names) ? j.names.filter(Boolean) : []) if (words3[n - 1]) names[n - 1] ||= short(String(name ?? "").replace(/\(.*?\)/g, ""), 4, 32);
     }
     return names;
   }
@@ -2277,7 +2278,7 @@ var withFullList = (Base) => class extends Base {
 };
 
 // src/capture.js
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/commands.js
 var CANCEL_RE = /^(?:cancel|drop|delete|remove|отменить|отмени|удали|удалить|скасувати|скасуй|видали|anuluj|usuń|בטל|cancelar|cancela|absagen|annuler|annule)\s+(.+)$/iu;
@@ -2301,21 +2302,51 @@ function detectCommand(raw, today, languages) {
   }
   return null;
 }
-function matchTask(query, items) {
-  const words2 = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
-  const same2 = (a, b) => a === b || a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4);
+var words2 = (s) => String(s).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
+var same2 = (a, b) => {
+  if (a === b) return true;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  let p = 0;
+  while (p < s.length && s[p] === l[p]) p++;
+  return p >= Math.max(4, s.length - 1) && l.length - p <= 2;
+};
+function matchTasks(query, items) {
   const q = words2(query);
-  let best = null;
-  let bestScore = 0.5;
-  for (const item of items) {
+  return items.map((item) => {
     const title = words2(item.title);
-    const score = q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
-    if (score > bestScore) {
-      best = item;
-      bestScore = score;
+    return { item, score: q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1) };
+  }).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score).map((x) => x.item);
+}
+function matchTask(query, items) {
+  const found = matchTasks(query, items);
+  return found.length === 1 ? found[0] : null;
+}
+
+// src/pick.js
+var import_obsidian11 = require("obsidian");
+function pick(app, items, placeholder, create = () => null) {
+  return new Promise((resolve) => {
+    class Picker extends import_obsidian11.SuggestModal {
+      // defined here: the base class exists only inside Obsidian
+      getSuggestions(query) {
+        const q = query.trim().toLowerCase();
+        return [...items.filter((i) => i.text.toLowerCase().includes(q)), create(q)].filter(Boolean);
+      }
+      renderSuggestion(item, el) {
+        el.setText(item.text);
+      }
+      onChooseSuggestion(item) {
+        resolve(item);
+      }
+      onClose() {
+        setTimeout(() => resolve(null), 0);
+      }
+      // Obsidian closes before it reports the choice
     }
-  }
-  return best;
+    const modal = new Picker(app);
+    modal.setPlaceholder(placeholder);
+    modal.open();
+  });
 }
 
 // src/capture.js
@@ -2381,7 +2412,7 @@ var withCapture = (Base) => class extends Base {
     if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
   }
   async snapshotDone(file) {
-    if (!(file instanceof import_obsidian11.TFile) || !this.isCaptureFile(file.path)) return;
+    if (!(file instanceof import_obsidian12.TFile) || !this.isCaptureFile(file.path)) return;
     this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
   }
   // key → number of finished tasks (counts, so a repeated task finished again still registers); "\n" + key → open ones
@@ -2416,7 +2447,7 @@ ${t.key}` : t.key;
   }
   onEditorChange(editor, info) {
     const file = info?.file;
-    if (this.writing || !(file instanceof import_obsidian11.TFile) || !this.isCaptureFile(file.path)) return;
+    if (this.writing || !(file instanceof import_obsidian12.TFile) || !this.isCaptureFile(file.path)) return;
     const count2 = editor.lineCount();
     const prev = this.lineCounts.get(editor);
     this.lineCounts.set(editor, count2);
@@ -2448,7 +2479,7 @@ ${t.key}` : t.key;
     const { block } = typed;
     if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
-      if (typed.held) new import_obsidian11.Notice(`Held until ${typed.scheduled}: ${typed.title}`);
+      if (typed.held) new import_obsidian12.Notice(`Held until ${typed.scheduled}: ${typed.title}`);
     }
     this.logCreated(typed, file, this.headingAbove(editor, n));
     let home = file;
@@ -2516,12 +2547,25 @@ ${t.key}` : t.key;
     this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
-  // "cancel <task>" or "move <task> to friday". True when a held task matched; the typed line is then removed.
+  // The held task a command names. None fits: {target: null}. More than one: the person picks; asked is then true
+  // and target is null if they closed the list.
+  async commandTarget(command, held) {
+    const found = matchTasks(command.query, held);
+    if (found.length < 2) return { target: found[0] || null };
+    return { target: await this.pickTask(found, command), asked: true };
+  }
+  async pickTask(candidates, { mode }) {
+    const items = candidates.map((task) => ({ text: `${task.title} (${task.scheduled})`, task }));
+    return (await pick(this.app, items, mode === "cancel" ? "Which task to cancel?" : "Which task to move?"))?.task || null;
+  }
+  // "cancel <task>" or "move <task> to friday". True when a held task matched, or several did and the person closed
+  // the list without a choice (the typed line then stays as it is); a matched task's typed line is removed.
   async runCommand(editor, file, n, raw, command) {
-    const target = matchTask(command.query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+    const { target, asked } = await this.commandTarget(command, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+    if (!target) return Boolean(asked);
     const before = editor.getValue();
     const lines = before.split("\n");
-    if (!target || lines[n] !== raw) return false;
+    if (lines[n] !== raw) return false;
     const next = this.commandLine(target, command);
     const typed = { file, content: before };
     const changes = [typed];
@@ -2554,7 +2598,7 @@ ${t.key}` : t.key;
       this.editorWrite(editor, () => this.editorReplace(editor, before, after));
       return file;
     }
-    const dest = target || await this.ensureDailyNote((0, import_obsidian11.moment)());
+    const dest = target || await this.ensureDailyNote((0, import_obsidian12.moment)());
     const added = await this.addTasks(dest, block), removed = { file, content: before };
     const without = (text) => {
       const { lines: now, nl } = splitLines(text);
@@ -2610,8 +2654,8 @@ ${w.key}`) || 0);
 };
 
 // src/quick-capture.js
-var import_obsidian12 = require("obsidian");
-var CaptureModal = class extends import_obsidian12.Modal {
+var import_obsidian13 = require("obsidian");
+var CaptureModal = class extends import_obsidian13.Modal {
   constructor(app, onSubmit) {
     super(app);
     this.onSubmit = onSubmit;
@@ -2645,14 +2689,15 @@ var withQuickCapture = (Base) => class extends Base {
     const text = raw.replace(/^\s*(?:[-*+]\s+)?(?:\[.?\]\s+)?/u, "").trim();
     if (!text) return;
     const command = s.futureCommands && detectCommand(text, today, s.dateLanguages);
-    const target = command && matchTask(command.query, await this.heldTasks());
+    const { target, asked } = command ? await this.commandTarget(command, await this.heldTasks()) : {};
+    if (asked && !target) return;
     if (target) {
       const change2 = await this.editLine(target.file, target, [this.commandLine(target, command)]);
       if (change2) this.commandDone(target, command, [change2]);
       return this.refresh();
     }
     const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
-    const file = await this.queueFile() || await this.ensureDailyNote((0, import_obsidian12.moment)());
+    const file = await this.queueFile() || await this.ensureDailyNote((0, import_obsidian13.moment)());
     const change = await this.addTasks(file, typed.block);
     this.logCreated(typed, file, null);
     this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
@@ -2986,33 +3031,6 @@ var withDuplicates = (Base) => class extends Base {
   }
 };
 
-// src/pick.js
-var import_obsidian13 = require("obsidian");
-function pick(app, items, placeholder, create = () => null) {
-  return new Promise((resolve) => {
-    class Picker extends import_obsidian13.SuggestModal {
-      // defined here: the base class exists only inside Obsidian
-      getSuggestions(query) {
-        const q = query.trim().toLowerCase();
-        return [...items.filter((i) => i.text.toLowerCase().includes(q)), create(q)].filter(Boolean);
-      }
-      renderSuggestion(item, el) {
-        el.setText(item.text);
-      }
-      onChooseSuggestion(item) {
-        resolve(item);
-      }
-      onClose() {
-        setTimeout(() => resolve(null), 0);
-      }
-      // Obsidian closes before it reports the choice
-    }
-    const modal = new Picker(app);
-    modal.setPlaceholder(placeholder);
-    modal.open();
-  });
-}
-
 // src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
 var DUPLICATES_SHOWN = 5;
@@ -3307,17 +3325,17 @@ var SelfStudyGraphView = class extends import_obsidian14.ItemView {
       ];
     }
     if (node.type === "Task") {
-      const same2 = node.meta.tasks;
-      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same2.map((t) => t.key) });
+      const same3 = node.meta.tasks;
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same3.map((t) => t.key) });
       if (node.meta.wins && plugin.settings.winPhrases) again.push(...redo("New phrase", { wins: true, keys: [...new Set(node.meta.wins.map((w) => w.key))] }));
-      again.push(...same2.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
+      again.push(...same3.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
       if (ownTag(node.label)) return again;
       const { area, spends } = categorize(node.label, key, links, topics);
       const mine = subjectsOf(node.label, key, links, topics);
       return [
         ["Area…", async () => {
           const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
-          if (to) for (const t of same2) plugin.fixTask(t.key, t.title, { area: to.area });
+          if (to) for (const t of same3) plugin.fixTask(t.key, t.title, { area: to.area });
         }],
         ["Tags…", async () => {
           const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} ${tagName(id)}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
@@ -3327,9 +3345,9 @@ var SelfStudyGraphView = class extends import_obsidian14.ItemView {
           });
           if (!tag) return;
           const under = tag.isNew && !area ? (await pick(app, areas, `${tag.id} belongs to…`))?.area : area;
-          if (!tag.isNew || under) for (const t of same2) plugin.toggleSubject(t.key, t.title, tag.id, under);
+          if (!tag.isNew || under) for (const t of same3) plugin.toggleSubject(t.key, t.title, tag.id, under);
         }],
-        [spends ? "Not an expense" : "Mark as expense", () => same2.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
+        [spends ? "Not an expense" : "Mark as expense", () => same3.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
         ...again
       ];
     }
@@ -3756,13 +3774,13 @@ var withGraphNames = (Base) => class extends Base {
     if (!language) return this.refreshGraph();
     if (!this.llm.enabled) return all && new import_obsidian17.Notice("Turn on an LLM in the Rollover Plus Next settings to rename the graph.");
     if (this.renaming) return all && new import_obsidian17.Notice("Already renaming.");
-    const words2 = /* @__PURE__ */ new Map();
-    for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words2.set(...wordOf(node));
-    if (!words2.size) return all && new import_obsidian17.Notice("Nothing to rename.");
+    const words3 = /* @__PURE__ */ new Map();
+    for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words3.set(...wordOf(node));
+    if (!words3.size) return all && new import_obsidian17.Notice("Nothing to rename.");
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
-      const { cleared } = this.state, list = [...words2];
+      const { cleared } = this.state, list = [...words3];
       let renamed = 0;
       const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
         const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
@@ -4102,11 +4120,16 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
 // src/plugin.js
 var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian19.Plugin)))))))))))))) {
   async onload() {
-    const { _state, features, ...saved } = await this.loadData() || {};
+    const data = await this.loadData();
+    const { _state, features, ...saved } = data || {};
     const { rotateWins } = saved;
     delete saved.rotateWins;
     this.settings = { ...DEFAULTS, ...rotateWins === 0 && { winSeconds: 0 }, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
+    if (data && !("futureCommands" in saved) && !("futureCommands" in { ...saved.settings, ...features })) {
+      this.settings.futureCommands = true;
+      await this.saveData({ ...data, futureCommands: true }).catch((error) => console.warn("Rollover Plus Next: could not save settings", error));
+    }
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.savedSettings = structuredClone(this.settings);
@@ -4207,6 +4230,7 @@ RolloverPlusNextPlugin.helpers = {
   completedLines,
   detectCommand,
   matchTask,
+  matchTasks,
   buildGraph,
   tidyGraph,
   findDuplicates,

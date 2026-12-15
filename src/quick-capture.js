@@ -2,7 +2,7 @@
 import { Modal, moment } from "obsidian";
 import { isoOf } from "./defaults";
 import { parseLine } from "./markdown";
-import { detectCommand, matchTask } from "./commands";
+import { detectCommand } from "./commands";
 
 class CaptureModal extends Modal {
   constructor(app, onSubmit) { super(app); this.onSubmit = onSubmit; }
@@ -34,7 +34,8 @@ export const withQuickCapture = (Base) => class extends Base {
     const text = raw.replace(/^\s*(?:[-*+]\s+)?(?:\[.?\]\s+)?/u, "").trim();
     if (!text) return;
     const command = s.futureCommands && detectCommand(text, today, s.dateLanguages);
-    const target = command && matchTask(command.query, await this.heldTasks());
+    const { target, asked } = command ? await this.commandTarget(command, await this.heldTasks()) : {};
+    if (asked && !target) return; // several held tasks fit and none was picked
     if (target) {
       const change = await this.editLine(target.file, target, [this.commandLine(target, command)]);
       if (change) this.commandDone(target, command, [change]);
