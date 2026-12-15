@@ -1,5 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
+import { checkArea, checkSubjects, checkTopics, graphRules, resolveTopic } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -13,14 +14,17 @@ export const PROVIDERS = {
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" },
 };
 
-export const WIN_TONES = { clinical: "Clinical / minimal", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
+export const WIN_TONES = { clinical: "Plain", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
 const TONE_STYLE = {
-  clinical: "Clinical/Minimal (e.g. 'Shelter secured', 'Loop closed')",
-  rpg: "RPG/Gamified (e.g. '+15 Stamina · Provisioned', '+20 XP · Quest Cleared')",
-  warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')",
+  clinical: "plain and calm",
+  rpg: "RPG, gamified; game words are fine here (e.g. '+20 XP · Rent quest cleared')",
+  warm: "kind and encouraging (e.g. 'Rent's paid, you can relax now')",
 };
 const PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-const MAX_TOKENS = 2048; // thinking models spend part of this before the short JSON answer
+const BUSY = [429, 503, 529]; // rate limit or overload: worth another try
+const MAX_RETRIES = 3;
+const MAX_PAUSE = 60000;
+const MAX_TOKENS = 8192; // thinking models spend part of this before the short JSON answer
 
 // A fixed phrase per tone, for wins without an effect when no LLM is used.
 export function tonePhrase(title, tone) {
@@ -34,13 +38,47 @@ export function parseJSON(text) {
   try { return JSON.parse(String(text || "").match(/\{[\s\S]*\}/)?.[0] || "null"); } catch { return null; }
 }
 // Text that is safe inside a task line: no field, comment or line break characters.
-const clean = (value) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || null;
+const clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+const words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
+// Models ignore length limits now and then: keep the first clause if it fits, otherwise the first words.
+export function short(value, maxWords, maxChars) {
+  const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
+  const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
+  if (!text || fits(text)) return text || null;
+  const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
+  if (words(clause).length > 1 && fits(clause)) return clause;
+  let cut = "";
+  for (const part of text.split(" ")) {
+    const next = cut ? `${cut} ${part}` : part;
+    if (!fits(next)) break;
+    cut = next;
+  }
+  cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, ""); // no dangling "of the"
+  return cut || text.slice(0, maxChars).trim();
+}
+const phrase = (value) => short(value, 7, 44);
+const VOICE = "Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. "
+  + "No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. "
+  + '("pay rent" -> "Rent\'s paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). ';
+// What the model is told about subjects it may reuse.
+const knownTopics = (topics = {}) => {
+  const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
+    const parent = topics[id].fixed ? topics[id].fixed.parent : topics[id].parent;
+    return parent ? `${id} (${resolveTopic(parent, topics)})` : id;
+  });
+  return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
+};
+const checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
+const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 export class LLM {
   constructor(settings) {
     this.settings = settings; // () => current settings
     this.warnedAt = 0;
+    this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
   }
+
+  sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
   get enabled() {
     const s = this.settings();
@@ -82,11 +120,16 @@ export class LLM {
   }
 
   async post(url, headers, body) {
-    const res = await requestUrl({
-      url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
-    });
-    if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
-    return res.json || {};
+    for (let tries = 0; ; tries++) {
+      for (let left; (left = this.pausedUntil - Date.now()) > 0;) await this.sleep(left + Math.random() * 1000); // not all at once
+      const res = await requestUrl({
+        url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+      });
+      if (res.status < 400) return res.json || {};
+      const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1000 || 0;
+      if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
+      this.pausedUntil = Math.max(this.pausedUntil, Date.now() + (asked || 2000 * 2 ** tries));
+    }
   }
 
   runCli(s, preset, prompt) {
@@ -94,32 +137,61 @@ export class LLM {
     const { execFile } = require("child_process"); // loaded only here: mobile has no Node
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 30000 }, (error, stdout) =>
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: 120000 }, (error, stdout) =>
         // error.message would repeat the prompt, and with it the task text
         (error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)));
     });
   }
 
-  // {priority, effect} for a new task, or null
-  async label(title, today) {
+  // {priority, effect, area, spends, subjects, topics} for a new task, or null
+  async label(title, today, topics) {
     const j = await this.callJSON(
-      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null}. '
-      + "effect = 2-4 word concrete outcome of finishing the task, in the SAME language as the task "
-      + `(e.g. "eat lunch" -> "hunger eliminated"; "оплатить аренду" -> "жильё оплачено"). Today: ${today}.`,
+      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
+      + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
+      + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`,
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = clean(j?.effect);
-    return priority || effect ? { priority, effect } : null;
+    const effect = phrase(j?.effect);
+    return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
 
-  async winOutcome(title) {
+  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific
+  async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `Return ONLY JSON {"outcome":"..."} with a 2-4 word concrete positive outcome in the EXACT SAME LANGUAGE as the task. Style: ${style}`,
-      `Completed task: ${title}`,
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
+      + graphRules(s.graphPrompt) + knownTopics(topics)
+      + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. `
+      + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
+      + '("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. '
+      + `Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => (t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))),
     );
-    return clean(j?.outcome);
+    if (!Array.isArray(j?.wins)) return null;
+    const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
+    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return { wins, topics: checkTopics(j.subjects) };
+  }
+
+  // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
+  async connect(titles, from, size, topics) {
+    const j = await this.callJSON(
+      `Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
+      + graphRules(this.settings().graphPrompt) + knownTopics(topics)
+      + '"related": up to 3 numbers from the whole list.',
+      numbered(titles),
+    );
+    if (!Array.isArray(j?.tasks)) return null;
+    const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
+    const tasks = Array.from({ length: size }, (_, i) => {
+      const t = byNumber.get(from + i + 1);
+      if (!t) return null;
+      const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return { ...checkTask(t), related };
+    });
+    return { tasks, topics: checkTopics(j.subjects) };
   }
 }

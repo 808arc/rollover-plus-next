@@ -18,18 +18,21 @@ import { blockGuard, leaveBlock } from "./block-guard";
 import { withQueue } from "./queue";
 import { withCapture } from "./capture";
 import { withGraph } from "./graph";
-import { buildGraph, classify } from "./graph-data";
+import { withRegenerate } from "./regenerate";
+import { buildGraph } from "./graph-data";
+import { GRAPH_PROMPT, categorize, classify, subjectId, topicPath } from "./categories";
+import { withTagEdits } from "./tag-edits";
 import { detectCommand, matchTask } from "./commands";
-import { LLM, PROVIDERS } from "./llm";
+import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))) {
+class RolloverPlusNextPlugin extends withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
@@ -115,6 +118,6 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, PROVIDERS, mergeState, blockGuard,
+  detectCommand, matchTask, buildGraph, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard,
 };
 export default RolloverPlusNextPlugin;

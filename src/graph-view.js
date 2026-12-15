@@ -1,14 +1,26 @@
 // The self-study graph tab: filters, canvas with a small force layout, inspector and insights.
-import { ItemView } from "obsidian";
+import { ItemView, Menu, Notice } from "obsidian";
+import { AREAS, categorize, linkOf, ownTag, resolveTopic, subjectId, topicPath } from "./categories";
 import { buildGraph } from "./graph-data";
+import { pick } from "./pick";
+import { count } from "./regenerate";
 
 export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
+
+const typeName = (type) => (type === "Category" ? "Tag" : type);
+// How an edge reads from each end, as on a wiki page: [at its source, at its target].
+const LINK_TITLES = {
+  SUBCATEGORY_OF: ["Part of", "Includes"], ABOUT: ["About", "Tasks"], BELONGS_TO: ["About", "Tasks"], RELATED_TO: ["Related", "Related"],
+  YIELDED: ["Wins", "Task"], SUBTASK_OF: ["Part of", "Subtasks"], IN_NOTE: ["Note", "Tasks"], CREATED_IN: ["Written in", "Tasks"],
+  CREATED_ON: ["Added", "Added"], DONE_ON: ["Done", "Done"], DROPPED_ON: ["Dropped", "Dropped"], CANCELLED_ON: ["Cancelled", "Cancelled"],
+  ROLLED_ON: ["Moved on", "Moved on"], SKIPPED_ON: ["Put off", "Put off"],
+};
 
 export class SelfStudyGraphView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.filters = { Task: true, Category: true, Win: true, Day: false, Note: false };
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = new Map();
     this.selectedId = null;
@@ -30,9 +42,9 @@ export class SelfStudyGraphView extends ItemView {
 
     const bar = root.createDiv({ cls: "rp-toolbar" });
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
-      chip.createSpan({ text: type });
+      chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
@@ -40,6 +52,8 @@ export class SelfStudyGraphView extends ItemView {
       });
     }
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.refresh(); });
+    this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
+    this.regenEl.addEventListener("click", () => this.regenMenu());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
 
     const body = root.createDiv({ cls: "rp-graph-body" });
@@ -67,6 +81,30 @@ export class SelfStudyGraphView extends ItemView {
     this.registerDomEvent(window, "pointerup", () => { this.dragNode = null; });
   }
 
+  regenMenu() {
+    if (!this.plugin.llm.enabled) return new Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    const menu = new Menu();
+    for (const [title, icon, options] of [
+      ["Fill in what's missing", "sparkles", { tags: true, wins: true }],
+      ["Redo tags and links", "tags", { tags: true, all: true }],
+      ["Redo win phrases", "trophy", { wins: true, all: true }],
+      ["Redo everything", "refresh-cw", { tags: true, wins: true, all: true }],
+    ]) {
+      const { tags, wins } = this.plugin.regenPlan(options);
+      const size = [tags && count(tags, "task"), wins.length && count(wins.length, "win")].filter(Boolean).join(", ");
+      menu.addItem((item) => item.setTitle(`${title} (${size || "nothing"})`).setIcon(icon).setDisabled(!size).onClick(() => this.regenerate(options)));
+    }
+    const { left, bottom } = this.regenEl.getBoundingClientRect();
+    menu.showAtPosition({ x: left, y: bottom }, this.regenEl.ownerDocument);
+  }
+
+  async regenerate(options) {
+    if (this.plugin.regenerating) return new Notice("Already regenerating.");
+    this.regenEl.disabled = true;
+    try { await this.plugin.regenerate(options, (done, all) => this.regenEl.setText(`Regenerating ${done}/${all}`)); }
+    finally { this.regenEl.disabled = false; this.regenEl.setText("Regenerate…"); }
+  }
+
   visibleNodes() { return (this.graph.nodes || []).filter((n) => this.filters[n.type]); }
 
   refresh() {
@@ -82,16 +120,97 @@ export class SelfStudyGraphView extends ItemView {
     this.kick();
   }
 
+  // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: "Node inspector" });
-    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." }); return; }
-    el.createDiv({ text: `${node.type}: ${node.label}` });
-    for (const [k, v] of Object.entries(node.meta || {})) {
-      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
-      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    el.createEl("h4", { text: node ? node.label : "Details" });
+    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." }); return; }
+    const m = node.meta || {};
+    const facts = [m.status, m.day, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`, m.buff].filter(Boolean);
+    el.createDiv({ cls: "rp-muted", text: [typeName(node.type), ...facts].join(" · ") });
+    const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
+    const groups = new Map();
+    for (const e of this.graph.edges) {
+      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
+      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
+      if (!title) continue;
+      if (!groups.has(title)) groups.set(title, new Set());
+      groups.get(title).add(side ? e.source : e.target);
     }
+    for (const [title, ids] of groups) {
+      const line = el.createDiv({ cls: "rp-links" });
+      line.createSpan({ cls: "rp-muted", text: `${title}: ` });
+      [...ids].forEach((id, i) => {
+        if (i) line.createSpan({ text: ", " });
+        const link = line.createEl("a", { text: byId.get(id).label, href: "#" });
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          this.selectedId = id;
+          this.renderInspector(byId.get(id));
+          this.kick();
+        });
+      });
+    }
+    const buttons = this.actions(node);
+    if (!buttons.length) return;
+    const row = el.createDiv({ cls: "rp-page-actions" });
+    for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
+  }
+
+  // What can be changed on the page of a subject, task or win: [button text, action].
+  actions(node) {
+    const { plugin, app } = this;
+    const { links, topics } = plugin.state;
+    const key = node.id.slice(node.id.indexOf(":") + 1);
+    const redo = (text, options) => (plugin.llm.enabled ? [[text, () => this.regenerate({ ...options, all: true })]] : []);
+    const areas = AREAS.map((area) => ({ text: area, area }));
+    const others = (skip) => Object.keys(topics).filter((id) => id !== skip && resolveTopic(id, topics) === id && topicPath(id, topics)).sort();
+
+    if (node.id.startsWith("topic:")) {
+      const tasks = Object.keys(links).filter((k) => linkOf(links, k)?.subjects?.some((s) => topicPath(s, topics)?.chain.includes(key)));
+      return [
+        ["Move to…", async () => {
+          const under = others(key).filter((id) => !topicPath(id, topics).chain.includes(key)).map((id) => ({ text: `#${id}`, parent: id }));
+          const place = await pick(app, [...areas, ...under], `Put #${key} under…`);
+          if (place) plugin.moveTopic(key, place);
+        }],
+        ["Merge into…", async () => {
+          const into = await pick(app, others(key).map((id) => ({ text: `#${id}`, id })), `#${key} is the same as…`);
+          if (!into) return;
+          this.selectedId = `topic:${into.id}`;
+          plugin.mergeTopic(key, into.id);
+        }],
+        ...Object.keys(topics).filter((id) => topics[id].fixed?.alias && resolveTopic(id, topics) === key).map((id) => [`Separate #${id}`, () => plugin.splitTopic(id)]),
+        ...redo("Redo its tasks", { tags: true, wins: true, keys: tasks }),
+      ];
+    }
+    if (node.type === "Task") {
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: [key] });
+      if (ownTag(node.label)) return again; // tagged in the note itself
+      const { area, spends } = categorize(node.label, key, links, topics);
+      const mine = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+      return [
+        ["Area…", async () => {
+          const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
+          if (to) plugin.fixTask(key, node.label, { area: to.area });
+        }],
+        ["Tags…", async () => {
+          const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} #${id}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
+          const tag = await pick(app, known, "Add or remove a tag, or type a new one", (text) => {
+            const id = subjectId(text);
+            return id && !Object.hasOwn(topics, id) ? { text: `New tag #${id}`, id, isNew: true } : null;
+          });
+          if (!tag) return;
+          const under = tag.isNew && !area ? (await pick(app, areas, `#${tag.id} belongs to…`))?.area : area;
+          if (!tag.isNew || under) plugin.toggleSubject(key, node.label, tag.id, under);
+        }],
+        [spends ? "Not an expense" : "Mark as expense", () => plugin.fixTask(key, node.label, { spends: !spends })],
+        ...again,
+      ];
+    }
+    if (node.type === "Win" && plugin.settings.winPhrases) return redo("New phrase", { wins: true, keys: [node.meta.key] });
+    return [];
   }
 
   renderInsights() {
@@ -145,7 +264,8 @@ export class SelfStudyGraphView extends ItemView {
     for (let i = 0; i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
-        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5; // never exactly on top of each other
+        const d2 = dx * dx + dy * dy, d = Math.sqrt(d2), f = 1500 / Math.max(d2, 400); // capped, or close nodes shoot to the edges
         pull(a, b, { x: (dx / d) * f, y: (dy / d) * f });
       }
     }
@@ -153,7 +273,7 @@ export class SelfStudyGraphView extends ItemView {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
-      pull(a, b, { x: (-dx / d) * f, y: (-dy / d) * f });
+      pull(a, b, { x: (dx / d) * f, y: (dy / d) * f }); // towards each other when further apart than the rest length
     }
     let energy = 0;
     for (const n of vis) {
@@ -167,15 +287,16 @@ export class SelfStudyGraphView extends ItemView {
     }
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.strokeStyle = edgeColor;
-    ctx.lineWidth = 1;
     for (const e of edges) {
       const a = P(e.source), b = P(e.target);
+      const related = e.type === "RELATED_TO";
+      ctx.strokeStyle = related ? typeColor.Task : edgeColor;
+      ctx.lineWidth = related ? 1.5 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     for (const n of vis) {
       const p = P(n.id);
-      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fillStyle = dead ? deadColor : typeColor[n.type] || labelColor;

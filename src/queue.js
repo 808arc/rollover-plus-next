@@ -1,10 +1,12 @@
 // The ```rollover-plus``` Queue/Wins block.
-import { Notice, setIcon } from "obsidian";
+import { Notice, moment, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
 import { parseTokens } from "./dates";
+import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 
+const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
 const EDITING = "[contenteditable='true']";
 
 export const withQueue = (Base) => class extends Base {
@@ -31,7 +33,13 @@ export const withQueue = (Base) => class extends Base {
       .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
       .sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority)
         || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today)
+    const stacks = new Map(); // one row per task: its latest win and how often it was won
+    for (const w of this.state.wins) {
+      if (w.day !== today && !s.keepWins) continue;
+      const old = stacks.get(w.key);
+      stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
+    }
+    const wins = [...stacks.values()]
       .sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
 
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
@@ -40,14 +48,31 @@ export const withQueue = (Base) => class extends Base {
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
     if (!s.winsPanel) return;
-    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
+    const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, limit)) {
-      const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
-      setIcon(row.createSpan({ cls: "rp-check" }), "check");
-      row.createSpan({ cls: "rp-text", text: w.outcome });
-      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
-    }
+    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+  }
+
+  // One line, like a task. A click shows what it was about.
+  winRow(list, w, today) {
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    setIcon(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text: w.outcome });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
+    const details = [
+      [w.outcome !== w.title && w.title, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      path.join(" › "),
+      w.buff,
+    ].filter(Boolean);
+    let open = null;
+    row.onclick = () => {
+      if (open) { open.remove(); open = null; return; }
+      open = item.createDiv({ cls: "rp-details" });
+      for (const text of details) open.createDiv({ text });
+    };
   }
 
   panel(grid, label, hidden, onMore) {
@@ -120,6 +145,7 @@ export const withQueue = (Base) => class extends Base {
     const key = p.title.toLowerCase();
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
+    this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
@@ -192,7 +218,8 @@ export const withQueue = (Base) => class extends Base {
   async toggleSub(file, parent, sub, checked) {
     const s = this.settings;
     if (!checked) {
-      await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      const change = await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      if (change) this.dropWin(file, this.state.wins.filter((w) => w.key === sub.key && w.path === file.path).pop());
       return this.refresh();
     }
     const change = await this.editLine(file, sub, this.finishedLines(file, sub, false));

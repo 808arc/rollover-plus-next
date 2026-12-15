@@ -27,12 +27,7 @@ export const withHistory = (Base) => class extends Base {
     const day = isoOf();
     for (const { file, content } of changes) {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      this.state.wins = this.state.wins.filter((w) => {
-        if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
-        (this.state.gone ||= {})[winKey(w)] = Date.now(); // other devices drop it too
-        this.log("reopened", w, file);
-        return false;
-      });
+      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && !done.has(x.key))) this.dropWin(file, w);
     }
     await this.save();
     this.refresh();
@@ -57,28 +52,27 @@ export const withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.saveSoon();
     this.refresh();
-    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
+    if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]); // added when it arrives
   }
 
-  // The win is already listed; the LLM phrase replaces its text when it arrives.
-  async phraseWin(win) {
-    const outcome = await this.llm.winOutcome(win.title);
-    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win)); // a merge may have replaced it
-    if (!now) return;
-    now.outcome = outcome;
-    now.phrased = true;
+  // The task is open again: takes back `win`.
+  dropWin(file, win) {
+    if (!win) return;
+    (this.state.gone ||= {})[winKey(win)] = Date.now(); // other devices drop it too
+    this.state.wins = this.state.wins.filter((w) => w !== win);
+    this.log("reopened", win, file);
     this.saveSoon();
-    this.refresh();
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }

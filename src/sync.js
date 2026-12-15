@@ -4,6 +4,7 @@ import { LOG_CAP } from "./defaults";
 const LOCAL_KEY = "rollover-plus-next-log"; // this device's own copy, outside the synced files
 const LOCAL_EVENTS = 1000;
 const GONE_CAP = 500;
+const LINKS_CAP = 1000;
 
 // The same task finished on the same day in the same note is one win, whichever device recorded it.
 export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
@@ -16,6 +17,29 @@ function mergeCounts(a = {}, b = {}) {
   if (!day) return {};
   const x = a[day] || {}, y = b[day] || {};
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+
+// {key: {at, ...}} maps: the entry written last stays, and so does the last correction by hand (`fixed`).
+function mergeNewest(a = {}, b = {}, cleared) {
+  const newer = (x, y) => !x || y.at > x.at || (y.at === x.at && JSON.stringify(y) > JSON.stringify(x));
+  const kept = new Map(), byHand = new Map();
+  for (const [k, { fixed, ...v }] of [...Object.entries(a), ...Object.entries(b)]) {
+    if (!(v.at > cleared)) continue;
+    if (newer(kept.get(k), v)) kept.set(k, v);
+    if (fixed && newer(byHand.get(k), fixed)) byHand.set(k, fixed);
+  }
+  for (const [k, fixed] of byHand) kept.set(k, { ...kept.get(k), fixed });
+  return sorted([...kept].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP));
+}
+
+// Of two versions of one win, the description written last.
+function described(first, w) {
+  const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""]; // phrased: 5.3
+  const a = age(first), b = age(w);
+  const i = a.findIndex((v, k) => v !== b[k]);
+  if (i < 0 || a[i] > b[i]) return first;
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...(buff && { buff }), ...(describedAt && { describedAt }), ...(w.phrased && { phrased: true }) };
 }
 
 // Order does not matter: merge(a, b) equals merge(b, a), so devices settle on the same log.
@@ -35,13 +59,15 @@ export function mergeState(a = {}, b = {}) {
     if (!kept(w) || (gone.has(k) && (w.ts || 0) <= gone.get(k))) continue;
     const first = wins.get(k);
     if (!first) wins.set(k, w);
-    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+    else wins.set(k, described(first, w));
   }
 
   const events = new Map();
   for (const e of [...(a.events || []), ...(b.events || [])]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
 
   return {
+    links: mergeNewest(a.links, b.links, cleared),
+    topics: mergeNewest(a.topics, b.topics, cleared),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),

@@ -23,7 +23,7 @@ __export(plugin_exports, {
   default: () => plugin_default
 });
 module.exports = __toCommonJS(plugin_exports);
-var import_obsidian12 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/defaults.js
 var import_obsidian = require("obsidian");
@@ -171,27 +171,27 @@ var EXTRA = {
 };
 var DATE_LANGUAGES = "en, ru, uk, pl, he, es, de, fr";
 var normWord = (s) => String(s).toLowerCase().replace(/[ʼ’]/g, "'").replace(/\s+/g, " ").trim();
-var split = (words) => words ? words.split("|") : [];
-var alt = (words) => [...new Set(words)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
+var split = (words2) => words2 ? words2.split("|") : [];
+var alt = (words2) => [...new Set(words2)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
 var find = (pattern) => new RegExp(`${START}${pattern}${END}`, "iu");
-var spaced = (words) => words.length ? `(?:${alt(words)})\\s+` : "";
+var spaced = (words2) => words2.length ? `(?:${alt(words2)})\\s+` : "";
 var cache = /* @__PURE__ */ new Map();
 function dateWords(languages = DATE_LANGUAGES) {
   if (!cache.has(languages)) cache.set(languages, build(languages));
   return cache.get(languages);
 }
 function build(languages) {
-  const words = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
+  const words2 = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
   const all = { on: [], next: [], every: [], and: [] };
   const habits = [];
   const add = (map, list, value) => list.forEach((w) => {
     if (w && !map.has(normWord(w))) map.set(normWord(w), value);
   });
   for (const lang of /* @__PURE__ */ new Set(["en", ...languages.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)])) {
-    let relative, count, weekday, month;
+    let relative, count2, weekday, month;
     try {
       relative = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
-      count = new Intl.RelativeTimeFormat(lang, { numeric: "always" });
+      count2 = new Intl.RelativeTimeFormat(lang, { numeric: "always" });
       weekday = new Intl.DateTimeFormat(lang, { weekday: "long", timeZone: "UTC" });
       month = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", timeZone: "UTC" });
     } catch {
@@ -200,42 +200,42 @@ function build(languages) {
     const extra = EXTRA[lang] || {};
     for (const key of Object.keys(all)) all[key].push(...split(extra[key]));
     for (let d = 0; d < 7; d++) {
-      add(words.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
+      add(words2.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
     }
     for (let m = 0; m < 12; m++) {
-      add(words.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
+      add(words2.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
     }
     for (const [n, unit] of [[0, "day"], [1, "day"], [2, "day"], [1, "week"], [1, "month"], [1, "year"]]) {
       const word = relative.format(n, unit);
-      if (!/\d/.test(word)) add(words.offsets, [word], { n, unit });
+      if (!/\d/.test(word)) add(words2.offsets, [word], { n, unit });
     }
-    for (const [key, list] of Object.entries(extra.offsets || {})) add(words.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
-    for (const [rule, list] of Object.entries(extra.phrases || {})) add(words.repeats, split(list), rule);
+    for (const [key, list] of Object.entries(extra.offsets || {})) add(words2.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
+    for (const [rule2, list] of Object.entries(extra.phrases || {})) add(words2.repeats, split(list), rule2);
     (extra.habit || []).forEach((word, d) => {
       habits.push(normWord(word));
-      add(words.repeats, [word], `every ${DAY_NAMES[d]}`);
+      add(words2.repeats, [word], `every ${DAY_NAMES[d]}`);
     });
     const every = split(extra.every);
     for (const unit of UNITS) {
       const forms = [1, 2, 3, 5, 21].map((n) => normWord(new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "long" }).format(n)).match(/^(\d+) ([^\d()]+)$/u));
-      if (forms[0]) add(words.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
-      if (every.length) words.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
-      const around = [1, 2, 3, 5, 21].map((n) => normWord(count.format(n, unit)).match(/^([^\d()]*?) ?\d+ ([^\d()]+)$/u)).filter(Boolean);
+      if (forms[0]) add(words2.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
+      if (every.length) words2.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
+      const around = [1, 2, 3, 5, 21].map((n) => normWord(count2.format(n, unit)).match(/^([^\d()]*?) ?\d+ ([^\d()]+)$/u)).filter(Boolean);
       if (around.length) {
-        words.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
+        words2.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
       }
     }
-    if (extra.monthDay) words.monthDay.push(find(`(?:${extra.monthDay})`));
+    if (extra.monthDay) words2.monthDay.push(find(`(?:${extra.monthDay})`));
   }
-  const days = `(?:${alt(words.weekdays.keys())})`;
-  const months = `(${alt(words.months.keys())})`;
+  const days = `(?:${alt(words2.weekdays.keys())})`;
+  const months = `(${alt(words2.months.keys())})`;
   const join = `\\s+(?:${alt(all.and)})\\s+`;
   return {
-    ...words,
-    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words.weekdays.keys())})(?=$|[\\s,])`, "giu"),
-    offsetRe: find(`(${alt(words.offsets.keys())})`),
+    ...words2,
+    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words2.weekdays.keys())})(?=$|[\\s,])`, "giu"),
+    offsetRe: find(`(${alt(words2.offsets.keys())})`),
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
-    repeatRe: find(`(${alt([...words.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
+    repeatRe: find(`(${alt([...words2.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"
@@ -293,6 +293,8 @@ var DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  keepWins: true,
+  // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,
   llm: false,
@@ -304,6 +306,8 @@ var DEFAULTS = {
   llmApiKey: "",
   llmModel: "",
   winTone: "clinical",
+  graphPrompt: "",
+  // empty = GRAPH_PROMPT in categories.js
   customWinPrompt: "2-4 word concrete positive outcome in the same language as the task"
 };
 
@@ -346,7 +350,7 @@ function nextOccurrence(baseIso, repeat) {
 }
 var ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 function parseTokens(raw, today, { implicit = true, languages } = {}) {
-  const words = dateWords(languages);
+  const words2 = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
   let priority = null, scheduled = null, repeat = null;
   const take = (re, fn) => {
@@ -358,39 +362,39 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => {
-    const o = words.offsets.get(normWord(word));
+    const o = words2.offsets.get(normWord(word));
     return o && addTo(today, o.n, o.unit);
   };
-  const day = (word) => words.weekdays.get(normWord(word));
+  const day = (word) => words2.weekdays.get(normWord(word));
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
     const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
-    const date = offset(w) || (words.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
+    const date = offset(w) || (words2.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) {
       scheduled ||= date;
       return " ";
     }
-    if (words.repeats.has(w)) {
-      repeat ||= words.repeats.get(w);
+    if (words2.repeats.has(w)) {
+      repeat ||= words2.repeats.get(w);
       return " ";
     }
     return whole;
   });
   if (implicit) {
-    for (const re of words.monthDay) {
+    for (const re of words2.monthDay) {
       repeat ||= take(re, (m) => {
         const n = Number(m[1] || m[2]);
         return n >= 1 && n <= 31 && `every month on the ${ordinal(n)}`;
       });
     }
-    for (const { unit, re } of words.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
-    repeat ||= take(words.everyRe, (m) => {
-      const days = [...new Set([...m[1].matchAll(words.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
+    for (const { unit, re } of words2.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
+    repeat ||= take(words2.everyRe, (m) => {
+      const days = [...new Set([...m[1].matchAll(words2.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
       return `every ${days.join(", ").replace(/, ([^,]*)$/, " and $1")}`;
-    }) || take(words.repeatRe, (m) => words.repeats.get(normWord(m[1])));
-    scheduled ||= take(words.offsetRe, (m) => offset(m[1]));
-    for (const { unit, re } of words.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
-    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words.dayMonthRe, (m) => calendarDate(today, m[1], words.months.get(normWord(m[2])), m[3])) || take(words.monthDayRe, (m) => calendarDate(today, m[2], words.months.get(normWord(m[1])), m[3])) || take(words.onRe, (m) => nextWeekday(today, day(m[1])));
+    }) || take(words2.repeatRe, (m) => words2.repeats.get(normWord(m[1])));
+    scheduled ||= take(words2.offsetRe, (m) => offset(m[1]));
+    for (const { unit, re } of words2.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
+    scheduled ||= take(words2.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words2.dayMonthRe, (m) => calendarDate(today, m[1], words2.months.get(normWord(m[2])), m[3])) || take(words2.monthDayRe, (m) => calendarDate(today, m[2], words2.months.get(normWord(m[1])), m[3])) || take(words2.onRe, (m) => nextWeekday(today, day(m[1])));
   }
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
@@ -718,10 +722,10 @@ var withRollover = (Base) => class extends Base {
     }
     return out;
   }
-  async rolloverToToday(count = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
+  async rolloverToToday(count2 = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
     const dest = this.taskFilePath() ? await this.queueFile() : this.dailyNote((0, import_obsidian4.moment)());
     if (!dest) return new import_obsidian4.Notice("Rollover Plus Next: create or open today's daily note first.");
-    const sources = await this.sourcesFrom(this.notesBefore((0, import_obsidian4.moment)(), count), isoOf());
+    const sources = await this.sourcesFrom(this.notesBefore((0, import_obsidian4.moment)(), count2), isoOf());
     if (!sources.length) return new import_obsidian4.Notice("Rollover Plus Next: no unfinished tasks in earlier daily notes.");
     this.report(await this.moveBlocks(sources, dest), this.taskFilePath() ? "the task file" : "today");
   }
@@ -781,6 +785,93 @@ var import_obsidian6 = require("obsidian");
 
 // src/llm.js
 var import_obsidian5 = require("obsidian");
+
+// src/categories.js
+var START2 = "(?:^|[^\\p{L}])";
+var END2 = "(?=[^\\p{L}]|$)";
+var rule = (stems, whole = "") => new RegExp(`${START2}(?:${stems}${whole && `|(?:${whole})${END2}`})`, "iu");
+var AREA_RULES = [
+  ["Shelter", rule("mortgage|apartment|landlord|аренд|оренд|квартплат|czynsz|alquiler|miete", "rent|lease|flat")],
+  ["Utilities", rule("utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|prąd")],
+  ["Food", rule("grocer|supermarket|breakfast|lunch|dinner|cook|jedzenie|zakupy|продукт|обед|ужин|завтрак", "food|milk|bread|еда|еду|market")],
+  ["Commute", rule("subway|transit|taxi|parking|commute|проезд|метро|бензин|такси", "metro|uber|fuel|train|bus|gas")],
+  ["Treats", rule("coffee|matcha|dessert|concert|кофе|десерт|подарок|кино", "kawa|treat|cake|movie|game|gift")],
+  ["Finances", rule("budget|invest|savings|налог|бюджет|вклад", "bank|tax|taxes|банк")],
+  ["Work", rule("architecture|client|career|portfolio|review|deploy|oauth|slide|invoice|report|inbox|клиент|отчёт|отчет", "deck|code|pr|api")],
+  ["Home", rule("plant|monstera|clean|laundry|полить|монстер|уборк|убрать", "dishes")],
+  ["Health", rule("stretch|hydration|dentist|doctor|workout|siłown|лікар|врач|зуб|трениров", "gym|run|walk|water|sleep|спать|уснуть")],
+  ["Learning", rule("learn|study|course|учить|выучить|курс|лекци", "book|read")],
+  ["Personal", rule("family|friend|hiking|passport|маме|позвон|друз", "call|mom|dad")]
+];
+var AREAS = AREA_RULES.map(([name]) => name);
+var SPENDS = new RegExp(`${START2}(?:(?:pay|buy|purchase|renew|subscribe)${END2}(?! attention)|grocer|supermarket|оплат|заплат|купи|покуп|сплат|придбат|zapłac|kupić|zakupy|comprar|pagar|kaufen|bezahl|acheter|payer${END2})`, "iu");
+function classify(text) {
+  const src = String(text || "");
+  return { area: AREA_RULES.find(([, re]) => re.test(src))?.[0] || null, spends: SPENDS.test(src) };
+}
+var GRAPH_PROMPT = `Task graph. Wiki-style.
+area: 1, from list. Unsure = none.
+spends: true only if doing task = paying or buying. pay rent, buy milk, renew domain = true. clean apartment, cook dinner, plan budget, send invoice = false.
+subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. позвонить маме = mom. Reuse known.
+parent: broader subject. netflix < subscription. None = null.
+related: real link only. Same project, person, goal, or one leads to other. None = [].`;
+var graphRules = (prompt, list = "subjects") => `${prompt?.trim() || GRAPH_PROMPT}
+Areas, no others: ${AREAS.join(", ")}, none.
+Top-level "${list}": each subject once, with parent and area.
+`;
+var checkArea = (answer) => ({
+  area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
+  spends: answer?.spends === true
+});
+var RESERVED = new Set([...AREAS, "Expenses", "General", "None", "Task", "Thing", "Other"].map((a) => a.toLowerCase()));
+function subjectId(name) {
+  const id = String(name ?? "").normalize("NFC").toLowerCase().replace(/^\s*(?:#|the |an? )/u, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+  return /\p{L}/u.test(id) && id.length <= 24 && id.split("-").length <= 3 && !RESERVED.has(id) ? id : null;
+}
+var checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map(subjectId).filter(Boolean))].slice(0, 2);
+function checkTopics(list) {
+  const topics = {};
+  for (const t of Array.isArray(list) ? list : []) {
+    const id = subjectId(t?.name), parent = subjectId(t?.parent), { area } = checkArea(t);
+    if (!id || !area) continue;
+    topics[id] ||= { parent: parent === id ? null : parent, area };
+    if (parent && parent !== id) topics[parent] ||= { parent: null, area };
+  }
+  return topics;
+}
+var read = (map, key) => map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null;
+function resolveTopic(id, topics) {
+  const seen = /* @__PURE__ */ new Set();
+  for (let next; !seen.has(id) && (next = read(topics, id)?.alias); id = next) seen.add(id);
+  return id;
+}
+function topicPath(id, topics = {}) {
+  const chain = [];
+  let at = resolveTopic(id, topics), fixed = at !== id, area = null;
+  for (let t; at && (t = read(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
+    chain.unshift(at);
+    area = t.area;
+    fixed ||= Boolean(t.fixed);
+  }
+  return chain.length ? { area, chain, ...fixed && { fixed } } : null;
+}
+var ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
+var linkOf = (links, key) => {
+  const l = read(links, key);
+  return l?.area !== void 0 ? l : null;
+};
+function categorize(title, key, links, topics) {
+  const own = ownTag(title);
+  if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
+  const { area: guess, spends, subjects = [], fixed } = linkOf(links, key) || classify(title);
+  const about = subjects.map((id) => topicPath(id, topics)).filter(Boolean);
+  const area = fixed?.area !== void 0 ? guess : about.find((t) => t.fixed)?.area || guess;
+  const subject = about.find((t) => t.area === area)?.chain || about[0]?.chain.slice(-1) || [];
+  const money = spends ? ["Finances", "Expenses"] : [];
+  return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : [], ...subject], area, spends, own: false };
+}
+
+// src/llm.js
 var PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
   anthropic: { label: "Anthropic Claude API", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-haiku-5-5" },
@@ -792,14 +883,17 @@ var PROVIDERS = {
   "google-antigravity": { label: "Google Antigravity (local bridge or CLI)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", cli: "antigravity" },
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" }
 };
-var WIN_TONES = { clinical: "Clinical / minimal", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
+var WIN_TONES = { clinical: "Plain", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
 var TONE_STYLE = {
-  clinical: "Clinical/Minimal (e.g. 'Shelter secured', 'Loop closed')",
-  rpg: "RPG/Gamified (e.g. '+15 Stamina · Provisioned', '+20 XP · Quest Cleared')",
-  warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')"
+  clinical: "plain and calm",
+  rpg: "RPG, gamified; game words are fine here (e.g. '+20 XP · Rent quest cleared')",
+  warm: "kind and encouraging (e.g. 'Rent's paid, you can relax now')"
 };
 var PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-var MAX_TOKENS = 2048;
+var BUSY = [429, 503, 529];
+var MAX_RETRIES = 3;
+var MAX_PAUSE = 6e4;
+var MAX_TOKENS = 8192;
 function tonePhrase(title, tone) {
   const ru = /[а-яё]/iu.test(title);
   if (tone === "rpg") return ru ? "+20 XP · Квест закрыт" : "+20 XP · Quest Cleared";
@@ -813,11 +907,42 @@ function parseJSON(text) {
     return null;
   }
 }
-var clean = (value) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || null;
+var clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+var words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
+function short(value, maxWords, maxChars) {
+  const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
+  const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
+  if (!text || fits(text)) return text || null;
+  const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
+  if (words(clause).length > 1 && fits(clause)) return clause;
+  let cut = "";
+  for (const part of text.split(" ")) {
+    const next = cut ? `${cut} ${part}` : part;
+    if (!fits(next)) break;
+    cut = next;
+  }
+  cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, "");
+  return cut || text.slice(0, maxChars).trim();
+}
+var phrase = (value) => short(value, 7, 44);
+var VOICE = `Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. ("pay rent" -> "Rent's paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). `;
+var knownTopics = (topics = {}) => {
+  const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
+    const parent = topics[id].fixed ? topics[id].fixed.parent : topics[id].parent;
+    return parent ? `${id} (${resolveTopic(parent, topics)})` : id;
+  });
+  return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
+};
+var checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
+var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 var LLM = class {
   constructor(settings) {
     this.settings = settings;
     this.warnedAt = 0;
+    this.pausedUntil = 0;
+  }
+  sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
   get enabled() {
     const s = this.settings();
@@ -865,45 +990,71 @@ ${user}` }] }],
     }
   }
   async post(url, headers, body) {
-    const res = await (0, import_obsidian5.requestUrl)({
-      url,
-      method: "POST",
-      throw: false,
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(body)
-    });
-    if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
-    return res.json || {};
+    for (let tries = 0; ; tries++) {
+      for (let left; (left = this.pausedUntil - Date.now()) > 0; ) await this.sleep(left + Math.random() * 1e3);
+      const res = await (0, import_obsidian5.requestUrl)({
+        url,
+        method: "POST",
+        throw: false,
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body)
+      });
+      if (res.status < 400) return res.json || {};
+      const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1e3 || 0;
+      if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
+      this.pausedUntil = Math.max(this.pausedUntil, Date.now() + (asked || 2e3 * 2 ** tries));
+    }
   }
   runCli(s, preset, prompt) {
     if (!import_obsidian5.Platform.isDesktopApp) throw new Error("The CLI runner works on desktop only");
     const { execFile } = require("child_process");
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 3e4 }, (error, stdout) => (
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: 12e4 }, (error, stdout) => (
         // error.message would repeat the prompt, and with it the task text
         error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)
       ));
     });
   }
-  // {priority, effect} for a new task, or null
-  async label(title, today) {
+  // {priority, effect, area, spends, subjects, topics} for a new task, or null
+  async label(title, today, topics) {
     const j = await this.callJSON(
-      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null}. effect = 2-4 word concrete outcome of finishing the task, in the SAME language as the task (e.g. "eat lunch" -> "hunger eliminated"; "оплатить аренду" -> "жильё оплачено"). Today: ${today}.`,
+      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = clean(j?.effect);
-    return priority || effect ? { priority, effect } : null;
+    const effect = phrase(j?.effect);
+    return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
-  async winOutcome(title) {
+  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific
+  async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `Return ONLY JSON {"outcome":"..."} with a 2-4 word concrete positive outcome in the EXACT SAME LANGUAGE as the task. Style: ${style}`,
-      `Completed task: ${title}`
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + graphRules(s.graphPrompt) + knownTopics(topics) + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))
     );
-    return clean(j?.outcome);
+    if (!Array.isArray(j?.wins)) return null;
+    const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
+    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return { wins, topics: checkTopics(j.subjects) };
+  }
+  // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
+  async connect(titles, from, size, topics) {
+    const j = await this.callJSON(
+      `Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. ` + graphRules(this.settings().graphPrompt) + knownTopics(topics) + '"related": up to 3 numbers from the whole list.',
+      numbered(titles)
+    );
+    if (!Array.isArray(j?.tasks)) return null;
+    const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
+    const tasks = Array.from({ length: size }, (_, i) => {
+      const t = byNumber.get(from + i + 1);
+      if (!t) return null;
+      const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return { ...checkTask(t), related };
+    });
+    return { tasks, topics: checkTopics(j.subjects) };
   }
 };
 
@@ -911,6 +1062,7 @@ ${user}` }] }],
 var LOCAL_KEY = "rollover-plus-next-log";
 var LOCAL_EVENTS = 1e3;
 var GONE_CAP = 500;
+var LINKS_CAP = 1e3;
 var winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 var eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
 var byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
@@ -920,6 +1072,25 @@ function mergeCounts(a = {}, b = {}) {
   if (!day) return {};
   const x = a[day] || {}, y = b[day] || {};
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+function mergeNewest(a = {}, b = {}, cleared) {
+  const newer = (x, y) => !x || y.at > x.at || y.at === x.at && JSON.stringify(y) > JSON.stringify(x);
+  const kept = /* @__PURE__ */ new Map(), byHand = /* @__PURE__ */ new Map();
+  for (const [k, { fixed, ...v }] of [...Object.entries(a), ...Object.entries(b)]) {
+    if (!(v.at > cleared)) continue;
+    if (newer(kept.get(k), v)) kept.set(k, v);
+    if (fixed && newer(byHand.get(k), fixed)) byHand.set(k, fixed);
+  }
+  for (const [k, fixed] of byHand) kept.set(k, { ...kept.get(k), fixed });
+  return sorted([...kept].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP));
+}
+function described(first, w) {
+  const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""];
+  const a = age(first), b = age(w);
+  const i = a.findIndex((v, k) => v !== b[k]);
+  if (i < 0 || a[i] > b[i]) return first;
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...buff && { buff }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
 }
 function mergeState(a = {}, b = {}) {
   const cleared = Math.max(a.cleared || 0, b.cleared || 0);
@@ -935,11 +1106,13 @@ function mergeState(a = {}, b = {}) {
     if (!kept(w) || gone.has(k) && (w.ts || 0) <= gone.get(k)) continue;
     const first = wins.get(k);
     if (!first) wins.set(k, w);
-    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+    else wins.set(k, described(first, w));
   }
   const events = /* @__PURE__ */ new Map();
   for (const e of [...a.events || [], ...b.events || []]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
   return {
+    links: mergeNewest(a.links, b.links, cleared),
+    topics: mergeNewest(a.topics, b.topics, cleared),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),
@@ -1029,12 +1202,7 @@ var withHistory = (Base) => class extends Base {
     const day = isoOf();
     for (const { file, content } of changes) {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      this.state.wins = this.state.wins.filter((w) => {
-        if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
-        (this.state.gone ||= {})[winKey(w)] = Date.now();
-        this.log("reopened", w, file);
-        return false;
-      });
+      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && !done.has(x.key))) this.dropWin(file, w);
     }
     await this.save();
     this.refresh();
@@ -1056,26 +1224,25 @@ var withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.saveSoon();
     this.refresh();
-    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
+    if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]);
   }
-  // The win is already listed; the LLM phrase replaces its text when it arrives.
-  async phraseWin(win) {
-    const outcome = await this.llm.winOutcome(win.title);
-    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win));
-    if (!now) return;
-    now.outcome = outcome;
-    now.phrased = true;
+  // The task is open again: takes back `win`.
+  dropWin(file, win) {
+    if (!win) return;
+    (this.state.gone ||= {})[winKey(win)] = Date.now();
+    this.state.wins = this.state.wins.filter((w) => w !== win);
+    this.log("reopened", win, file);
     this.saveSoon();
-    this.refresh();
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }
@@ -1188,6 +1355,7 @@ function finishWithTasks(app, file, task, markers) {
 }
 
 // src/queue.js
+var MIN_WINS = 4;
 var EDITING = "[contenteditable='true']";
 var withQueue = (Base) => class extends Base {
   refresh() {
@@ -1209,20 +1377,46 @@ var withQueue = (Base) => class extends Base {
     const skips = s.queueRotation && this.state.skips[today] || {};
     const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today).sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
+    const stacks = /* @__PURE__ */ new Map();
+    for (const w of this.state.wins) {
+      if (w.day !== today && !s.keepWins) continue;
+      const old = stacks.get(w.key);
+      stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
+    }
+    const wins = [...stacks.values()].sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
     const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
     if (!s.winsPanel) return;
-    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
+    const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, limit)) {
-      const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
-      (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
-      row.createSpan({ cls: "rp-text", text: w.outcome });
-      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
-    }
+    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+  }
+  // One line, like a task. A click shows what it was about.
+  winRow(list, w, today) {
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text: w.outcome });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
+    const details = [
+      [w.outcome !== w.title && w.title, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      path.join(" › "),
+      w.buff
+    ].filter(Boolean);
+    let open = null;
+    row.onclick = () => {
+      if (open) {
+        open.remove();
+        open = null;
+        return;
+      }
+      open = item.createDiv({ cls: "rp-details" });
+      for (const text of details) open.createDiv({ text });
+    };
   }
   panel(grid, label, hidden, onMore) {
     const panel = grid.createDiv({ cls: "rp-panel" });
@@ -1294,6 +1488,7 @@ var withQueue = (Base) => class extends Base {
     const key = p.title.toLowerCase();
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key];
+    this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
@@ -1370,7 +1565,8 @@ var withQueue = (Base) => class extends Base {
   async toggleSub(file, parent, sub, checked) {
     const s = this.settings;
     if (!checked) {
-      await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      const change2 = await this.editLine(file, sub, [formatLine(sub, " ", setField(sub.body, "completion", null))]);
+      if (change2) this.dropWin(file, this.state.wins.filter((w) => w.key === sub.key && w.path === file.path).pop());
       return this.refresh();
     }
     const change = await this.editLine(file, sub, this.finishedLines(file, sub, false));
@@ -1434,13 +1630,13 @@ function detectCommand(raw, today, languages) {
   return null;
 }
 function matchTask(query, items) {
-  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+  const words2 = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
   const same2 = (a, b) => a === b || a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4);
-  const q = words(query);
+  const q = words2(query);
   let best = null;
   let bestScore = 0.5;
   for (const item of items) {
-    const title = words(item.title);
+    const title = words2(item.title);
     const score = q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
     if (score > bestScore) {
       best = item;
@@ -1495,15 +1691,15 @@ var withCapture = (Base) => class extends Base {
   }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const read = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    const read2 = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
     const last = this.lastLine;
-    const task = read(line);
+    const task = read2(line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
     else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
-    else if (added === 1 && this.fresh?.line === line - 1 && read(line - 1)?.title === "") this.fresh.line = line;
+    else if (added === 1 && this.fresh?.line === line - 1 && read2(line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
   onCursorMove(editor) {
@@ -1521,11 +1717,13 @@ var withCapture = (Base) => class extends Base {
     if (!(file instanceof import_obsidian9.TFile) || !this.isCaptureFile(file.path)) return;
     this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
   }
-  // key → number of finished tasks (counts, so a repeated task finished again still registers)
+  // key → number of finished tasks (counts, so a repeated task finished again still registers); "\n" + key → open ones
   doneCounts(content) {
     const counts = /* @__PURE__ */ new Map();
     for (const t of flatTasks(parseTasks(content, this.settings.doneStatusMarkers))) {
-      if (t.status !== "todo") counts.set(t.key, (counts.get(t.key) || 0) + 1);
+      const k = t.status === "todo" ? `
+${t.key}` : t.key;
+      counts.set(k, (counts.get(k) || 0) + 1);
     }
     return counts;
   }
@@ -1552,11 +1750,11 @@ var withCapture = (Base) => class extends Base {
   onEditorChange(editor, info) {
     const file = info?.file;
     if (this.writing || !(file instanceof import_obsidian9.TFile) || !this.isCaptureFile(file.path)) return;
-    const count = editor.lineCount();
+    const count2 = editor.lineCount();
     const prev = this.lineCounts.get(editor);
-    this.lineCounts.set(editor, count);
+    this.lineCounts.set(editor, count2);
     const cursor = editor.getCursor();
-    const added = prev === void 0 ? 0 : count - prev;
+    const added = prev === void 0 ? 0 : count2 - prev;
     if (added === 1 && cursor.line > 0) {
       const done = parseLine(editor.getLine(cursor.line - 1), 0, this.settings.doneStatusMarkers);
       if (done?.title) {
@@ -1607,8 +1805,11 @@ var withCapture = (Base) => class extends Base {
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf());
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
+    this.learn(task.key, label, label.topics);
+    this.saveSoon();
+    if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
     if (info.file?.path === file.path) {
@@ -1700,6 +1901,15 @@ var withCapture = (Base) => class extends Base {
     const delta = new Map([...counts].map(([k, n]) => [k, n - (prev.get(k) || 0)]));
     const fresh = flatTasks(parseTasks(editor.getValue(), markers)).filter((t) => t.status !== "todo").sort((a, b) => b.line - a.line).filter((t) => delta.get(t.key) > 0 && delta.set(t.key, delta.get(t.key) - 1));
     const today = isoOf();
+    for (const w of this.state.wins.filter((x) => x.day === today && x.path === file.path)) {
+      const fell = (prev.get(w.key) || 0) - (counts.get(w.key) || 0);
+      const rose = (counts.get(`
+${w.key}`) || 0) - (prev.get(`
+${w.key}`) || 0);
+      if (fell <= 0 || rose !== fell) continue;
+      this.dropWin(file, w);
+      this.refresh();
+    }
     for (const t of fresh) {
       if (editor.getLine(t.line) !== t.raw) continue;
       const replace = (lines) => this.editorWrite(editor, () => editor.replaceRange(lines.join("\n"), { line: t.line, ch: 0 }, { line: t.line, ch: t.raw.length }));
@@ -1723,37 +1933,9 @@ var withCapture = (Base) => class extends Base {
 };
 
 // src/graph-view.js
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/graph-data.js
-var CATEGORY_RULES = [
-  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
-  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
-  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
-  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
-  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
-  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
-  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
-  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
-  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
-  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
-  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null]
-];
-function classify(text) {
-  const src = String(text || "");
-  const categories = [];
-  let parentCategory = null;
-  for (const [re, cat, parent] of CATEGORY_RULES) {
-    if (!re.test(src)) continue;
-    if (!categories.includes(cat)) categories.push(cat);
-    if (parent && !parentCategory) parentCategory = parent;
-  }
-  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
-    parentCategory = "Expenses";
-  }
-  return { categories: categories.length ? categories : ["General"], parentCategory };
-}
-var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var DAY_EDGE = {
   created: "CREATED_ON",
@@ -1809,7 +1991,7 @@ function taskRecords(events) {
   }
   return { tasks, steps };
 }
-function buildGraph({ events = [], wins = [] } = {}) {
+function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = /* @__PURE__ */ new Map();
   const edges = /* @__PURE__ */ new Map();
@@ -1831,8 +2013,9 @@ function buildGraph({ events = [], wins = [] } = {}) {
     if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
   }
   for (const r of tasks.values()) {
-    const { categories, parentCategory } = classify(r.title);
-    Object.assign(r, { categories, parentCategory });
+    const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
+    const about = (linkOf(links, r.key)?.subjects || []).map((s) => topicPath(s, topics)).filter(Boolean);
+    Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status,
       firstSeen: r.firstSeen,
@@ -1843,24 +2026,40 @@ function buildGraph({ events = [], wins = [] } = {}) {
       path: r.path,
       source: r.source,
       heading: r.heading,
-      categories,
-      parentCategory
+      categories
     });
-    for (const cat of categories) {
-      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
-      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
-      addEdge(id, catId, "BELONGS_TO");
-      if (parentCategory && EXPENSE_SUBS.has(cat)) {
-        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
+    if (own) {
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", `#${name}`, { group: i || categories.length === 1 ? "Subject" : "Area" }));
+      ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
+      addEdge(id, ids.at(-1), "BELONGS_TO");
+    } else {
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (spends) {
+        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Area" });
+        addEdge(id, expenses, "BELONGS_TO");
+        addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
       }
+    }
+    for (const { area: root, chain } of about) {
+      let broader = addNode(`cat:${root}`, "Category", root, { group: "Area" });
+      for (const subject of chain) {
+        const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
+        addEdge(node, broader, "SUBCATEGORY_OF");
+        broader = node;
+      }
+      addEdge(id, broader, "ABOUT");
     }
     if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
     if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
   }
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
+  for (const [key, { related }] of Object.entries(links)) {
+    if (!tasks.has(key)) continue;
+    for (const other of related || []) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
+  }
   const lastWin = /* @__PURE__ */ new Map();
   byTime2(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome });
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
     if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
@@ -1868,17 +2067,15 @@ function buildGraph({ events = [], wins = [] } = {}) {
   return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
 }
 function insights(tasks) {
-  const count = (status) => tasks.filter((t) => t.status === status).length;
+  const count2 = (status) => tasks.filter((t) => t.status === status).length;
   const expensesBySub = {};
   const doneByCategory = {};
   const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
   for (const t of tasks) {
-    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
-      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
-      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
-    }
+    const area = t.area || "General";
+    if (t.spends) expensesBySub[area] = (expensesBySub[area] || 0) + 1;
     if (t.status !== "completed") continue;
-    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
+    doneByCategory[area] = (doneByCategory[area] || 0) + 1;
     weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
   }
   const delays = (t) => t.rolled + t.skipped;
@@ -1888,17 +2085,170 @@ function insights(tasks) {
     doneByCategory,
     hotspots,
     weekdayDone,
-    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
+    totals: { tasks: tasks.length, done: count2("completed"), dropped: count2("dropped") + count2("cancelled"), open: count2("open") }
   };
 }
 
+// src/pick.js
+var import_obsidian10 = require("obsidian");
+function pick(app, items, placeholder, create = () => null) {
+  return new Promise((resolve) => {
+    class Picker extends import_obsidian10.SuggestModal {
+      // defined here: the base class exists only inside Obsidian
+      getSuggestions(query) {
+        const q = query.trim().toLowerCase();
+        return [...items.filter((i) => i.text.toLowerCase().includes(q)), create(q)].filter(Boolean);
+      }
+      renderSuggestion(item, el) {
+        el.setText(item.text);
+      }
+      onChooseSuggestion(item) {
+        resolve(item);
+      }
+      onClose() {
+        setTimeout(() => resolve(null), 0);
+      }
+      // Obsidian closes before it reports the choice
+    }
+    const modal = new Picker(app);
+    modal.setPlaceholder(placeholder);
+    modal.open();
+  });
+}
+
+// src/regenerate.js
+var import_obsidian11 = require("obsidian");
+var AT_ONCE = 5;
+var WINS_PER_REQUEST = 10;
+var TASKS_PER_REQUEST = 20;
+var MAX_TASKS = 300;
+var chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+var count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+async function runParallel(jobs, limit, onDone = () => {
+}) {
+  const results = new Array(jobs.length).fill(false);
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      try {
+        results[i] = await jobs[i]();
+      } catch (error) {
+        console.error("Rollover Plus Next: regeneration step failed", error);
+      }
+      onDone(++done, jobs.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return results;
+}
+var withRegenerate = (Base) => class extends Base {
+  // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
+  // what the user corrected (`fixed`) always stays.
+  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+    const at = Date.now();
+    const { links, topics: known } = this.state;
+    for (const [id, t] of Object.entries(topics)) {
+      const old = Object.hasOwn(known, id) ? known[id] : null;
+      if (old && old.at >= since) continue;
+      const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
+      known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
+    }
+    const fixed = Object.hasOwn(links, key) && links[key].fixed;
+    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...fixed && { fixed } };
+  }
+  // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
+  async describeWins(wins, cleared = this.state.cleared) {
+    const { links, topics } = this.state;
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    if (!answers || this.state.cleared !== cleared) return false;
+    wins.forEach(({ key }, i) => {
+      const { outcome, buff } = answers.wins[i];
+      if (!outcome && !buff) return;
+      if (!known[i] && !linkOf(this.state.links, key)) this.learn(key, answers.wins[i], answers.topics);
+      for (const w of this.state.wins) {
+        if (w.key !== key) continue;
+        if (outcome && (w.phrased || [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome))) Object.assign(w, { outcome, phrased: true });
+        if (buff) w.buff = buff;
+        w.describedAt = Date.now();
+      }
+    });
+    this.saveSoon();
+    this.refresh();
+    return true;
+  }
+  async connectTasks(tasks, from, size, cleared, since) {
+    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
+    if (!answers || this.state.cleared !== cleared) return false;
+    answers.tasks.forEach((a, i) => {
+      if (!a) return;
+      const { key } = tasks[from + i];
+      this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
+    });
+    this.saveSoon();
+    this.refresh();
+    return true;
+  }
+  // What a run would cover. all = redo instead of only filling gaps; keys = only these tasks.
+  regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
+    const { links } = this.state;
+    const wanted = (key) => !keys || keys.includes(key);
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
+    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
+    const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS);
+    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
+    const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
+    return { list: [...targets, ...rest].slice(0, MAX_TASKS), tags: targets.length, wins: phrases };
+  }
+  async regenerate(options = { tags: true, wins: true }, onProgress) {
+    if (!this.llm.enabled) return new import_obsidian11.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    if (this.regenerating) return new import_obsidian11.Notice("Already regenerating.");
+    this.regenerating = true;
+    try {
+      const { list, tags, wins } = this.regenPlan(options);
+      const since = options.all && !options.keys ? Date.now() : 0;
+      const { cleared } = this.state;
+      const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
+      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
+      const all = connect.length + describe.length;
+      if (!all) return new import_obsidian11.Notice("Nothing to regenerate.");
+      onProgress?.(0, all);
+      const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
+      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
+      const failed = results.filter((ok) => !ok).length;
+      const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
+      new import_obsidian11.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
+    } finally {
+      this.regenerating = false;
+    }
+  }
+};
+
 // src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
-var SelfStudyGraphView = class extends import_obsidian10.ItemView {
+var typeName = (type) => type === "Category" ? "Tag" : type;
+var LINK_TITLES = {
+  SUBCATEGORY_OF: ["Part of", "Includes"],
+  ABOUT: ["About", "Tasks"],
+  BELONGS_TO: ["About", "Tasks"],
+  RELATED_TO: ["Related", "Related"],
+  YIELDED: ["Wins", "Task"],
+  SUBTASK_OF: ["Part of", "Subtasks"],
+  IN_NOTE: ["Note", "Tasks"],
+  CREATED_IN: ["Written in", "Tasks"],
+  CREATED_ON: ["Added", "Added"],
+  DONE_ON: ["Done", "Done"],
+  DROPPED_ON: ["Dropped", "Dropped"],
+  CANCELLED_ON: ["Cancelled", "Cancelled"],
+  ROLLED_ON: ["Moved on", "Moved on"],
+  SKIPPED_ON: ["Put off", "Put off"]
+};
+var SelfStudyGraphView = class extends import_obsidian12.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.filters = { Task: true, Category: true, Win: true, Day: false, Note: false };
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = /* @__PURE__ */ new Map();
     this.selectedId = null;
@@ -1929,9 +2279,9 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     root.addClass("rp-graph");
     const bar = root.createDiv({ cls: "rp-toolbar" });
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
-      chip.createSpan({ text: type });
+      chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
@@ -1942,6 +2292,8 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       this.pos.clear();
       this.refresh();
     });
+    this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
+    this.regenEl.addEventListener("click", () => this.regenMenu());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
     const body = root.createDiv({ cls: "rp-graph-body" });
     this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
@@ -1974,6 +2326,32 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       this.dragNode = null;
     });
   }
+  regenMenu() {
+    if (!this.plugin.llm.enabled) return new import_obsidian12.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    const menu = new import_obsidian12.Menu();
+    for (const [title, icon, options] of [
+      ["Fill in what's missing", "sparkles", { tags: true, wins: true }],
+      ["Redo tags and links", "tags", { tags: true, all: true }],
+      ["Redo win phrases", "trophy", { wins: true, all: true }],
+      ["Redo everything", "refresh-cw", { tags: true, wins: true, all: true }]
+    ]) {
+      const { tags, wins } = this.plugin.regenPlan(options);
+      const size = [tags && count(tags, "task"), wins.length && count(wins.length, "win")].filter(Boolean).join(", ");
+      menu.addItem((item) => item.setTitle(`${title} (${size || "nothing"})`).setIcon(icon).setDisabled(!size).onClick(() => this.regenerate(options)));
+    }
+    const { left, bottom } = this.regenEl.getBoundingClientRect();
+    menu.showAtPosition({ x: left, y: bottom }, this.regenEl.ownerDocument);
+  }
+  async regenerate(options) {
+    if (this.plugin.regenerating) return new import_obsidian12.Notice("Already regenerating.");
+    this.regenEl.disabled = true;
+    try {
+      await this.plugin.regenerate(options, (done, all) => this.regenEl.setText(`Regenerating ${done}/${all}`));
+    } finally {
+      this.regenEl.disabled = false;
+      this.regenEl.setText("Regenerate…");
+    }
+  }
   visibleNodes() {
     return (this.graph.nodes || []).filter((n) => this.filters[n.type]);
   }
@@ -1989,19 +2367,98 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     this.kick();
   }
+  // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: "Node inspector" });
+    el.createEl("h4", { text: node ? node.label : "Details" });
     if (!node) {
-      el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." });
+      el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." });
       return;
     }
-    el.createDiv({ text: `${node.type}: ${node.label}` });
-    for (const [k, v] of Object.entries(node.meta || {})) {
-      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
-      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    const m = node.meta || {};
+    const facts = [m.status, m.day, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`, m.buff].filter(Boolean);
+    el.createDiv({ cls: "rp-muted", text: [typeName(node.type), ...facts].join(" · ") });
+    const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
+    const groups = /* @__PURE__ */ new Map();
+    for (const e of this.graph.edges) {
+      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
+      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
+      if (!title) continue;
+      if (!groups.has(title)) groups.set(title, /* @__PURE__ */ new Set());
+      groups.get(title).add(side ? e.source : e.target);
     }
+    for (const [title, ids] of groups) {
+      const line = el.createDiv({ cls: "rp-links" });
+      line.createSpan({ cls: "rp-muted", text: `${title}: ` });
+      [...ids].forEach((id, i) => {
+        if (i) line.createSpan({ text: ", " });
+        const link = line.createEl("a", { text: byId.get(id).label, href: "#" });
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          this.selectedId = id;
+          this.renderInspector(byId.get(id));
+          this.kick();
+        });
+      });
+    }
+    const buttons = this.actions(node);
+    if (!buttons.length) return;
+    const row = el.createDiv({ cls: "rp-page-actions" });
+    for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
+  }
+  // What can be changed on the page of a subject, task or win: [button text, action].
+  actions(node) {
+    const { plugin, app } = this;
+    const { links, topics } = plugin.state;
+    const key = node.id.slice(node.id.indexOf(":") + 1);
+    const redo = (text, options) => plugin.llm.enabled ? [[text, () => this.regenerate({ ...options, all: true })]] : [];
+    const areas = AREAS.map((area) => ({ text: area, area }));
+    const others = (skip) => Object.keys(topics).filter((id) => id !== skip && resolveTopic(id, topics) === id && topicPath(id, topics)).sort();
+    if (node.id.startsWith("topic:")) {
+      const tasks = Object.keys(links).filter((k) => linkOf(links, k)?.subjects?.some((s) => topicPath(s, topics)?.chain.includes(key)));
+      return [
+        ["Move to…", async () => {
+          const under = others(key).filter((id) => !topicPath(id, topics).chain.includes(key)).map((id) => ({ text: `#${id}`, parent: id }));
+          const place = await pick(app, [...areas, ...under], `Put #${key} under…`);
+          if (place) plugin.moveTopic(key, place);
+        }],
+        ["Merge into…", async () => {
+          const into = await pick(app, others(key).map((id) => ({ text: `#${id}`, id })), `#${key} is the same as…`);
+          if (!into) return;
+          this.selectedId = `topic:${into.id}`;
+          plugin.mergeTopic(key, into.id);
+        }],
+        ...Object.keys(topics).filter((id) => topics[id].fixed?.alias && resolveTopic(id, topics) === key).map((id) => [`Separate #${id}`, () => plugin.splitTopic(id)]),
+        ...redo("Redo its tasks", { tags: true, wins: true, keys: tasks })
+      ];
+    }
+    if (node.type === "Task") {
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: [key] });
+      if (ownTag(node.label)) return again;
+      const { area, spends } = categorize(node.label, key, links, topics);
+      const mine = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+      return [
+        ["Area…", async () => {
+          const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
+          if (to) plugin.fixTask(key, node.label, { area: to.area });
+        }],
+        ["Tags…", async () => {
+          const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} #${id}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
+          const tag = await pick(app, known, "Add or remove a tag, or type a new one", (text) => {
+            const id = subjectId(text);
+            return id && !Object.hasOwn(topics, id) ? { text: `New tag #${id}`, id, isNew: true } : null;
+          });
+          if (!tag) return;
+          const under = tag.isNew && !area ? (await pick(app, areas, `#${tag.id} belongs to…`))?.area : area;
+          if (!tag.isNew || under) plugin.toggleSubject(key, node.label, tag.id, under);
+        }],
+        [spends ? "Not an expense" : "Mark as expense", () => plugin.fixTask(key, node.label, { spends: !spends })],
+        ...again
+      ];
+    }
+    if (node.type === "Win" && plugin.settings.winPhrases) return redo("New phrase", { wins: true, keys: [node.meta.key] });
+    return [];
   }
   renderInsights() {
     const el = this.insightsEl;
@@ -2052,7 +2509,8 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     for (let i = 0; i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
-        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5;
+        const d2 = dx * dx + dy * dy, d = Math.sqrt(d2), f = 1500 / Math.max(d2, 400);
         pull(a, b, { x: dx / d * f, y: dy / d * f });
       }
     }
@@ -2060,7 +2518,7 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
-      pull(a, b, { x: -dx / d * f, y: -dy / d * f });
+      pull(a, b, { x: dx / d * f, y: dy / d * f });
     }
     let energy = 0;
     for (const n of vis) {
@@ -2077,10 +2535,11 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       energy += Math.abs(p.vx) + Math.abs(p.vy);
     }
     ctx.clearRect(0, 0, cw, ch);
-    ctx.strokeStyle = edgeColor;
-    ctx.lineWidth = 1;
     for (const e of edges) {
       const a = P(e.source), b = P(e.target);
+      const related = e.type === "RELATED_TO";
+      ctx.strokeStyle = related ? typeColor.Task : edgeColor;
+      ctx.lineWidth = related ? 1.5 : 1;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -2088,7 +2547,7 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     }
     for (const n of vis) {
       const p = P(n.id);
-      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -2150,9 +2609,69 @@ var withGraph = (Base) => class extends Base {
   }
 };
 
+// src/tag-edits.js
+var withTagEdits = (Base) => class extends Base {
+  // An edited task keeps its tags, and tasks related to it stay related.
+  renameLinks(from, to) {
+    const { links } = this.state;
+    if (from === to) return;
+    const at = Date.now();
+    if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], at };
+    for (const [key, link] of Object.entries(links)) {
+      if (key === to || !link.related?.includes(from)) continue;
+      links[key] = { ...link, at, related: [...new Set(link.related.map((k) => k === from ? to : k))].filter((k) => k !== key) };
+    }
+  }
+  // values: any of {area, spends, subjects}
+  fixTask(key, title, values) {
+    const { links } = this.state;
+    const link = Object.hasOwn(links, key) ? links[key] : { ...classify(title), related: [], at: Date.now() };
+    const { fixed, ...said } = link;
+    links[key] = { ...said, fixed: { ...fixed, ...values, at: Date.now() } };
+    this.tagsChanged();
+  }
+  // Up to two subjects: adding a third replaces the oldest.
+  toggleSubject(key, title, id, area) {
+    const { links, topics } = this.state;
+    const now = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+    if (!Object.hasOwn(topics, id)) topics[id] = { parent: null, area, at: Date.now(), fixed: { parent: null, area, at: Date.now() } };
+    this.fixTask(key, title, { subjects: now.includes(id) ? now.filter((s) => s !== id) : [...now, id].slice(-2) });
+  }
+  // Into a broader subject (`parent`), or right under an area.
+  moveTopic(id, { parent = null, area = topicPath(parent, this.state.topics)?.area }) {
+    if (!area || topicPath(parent, this.state.topics)?.chain.includes(id)) return;
+    this.fixTopic(id, { parent, area });
+  }
+  // `id` becomes another name for `into`; tasks and narrower subjects follow.
+  mergeTopic(id, into) {
+    const { topics } = this.state;
+    const place = topicPath(into, topics);
+    if (!place || resolveTopic(into, topics) === id) return;
+    const { parent } = { ...topics[into], ...topics[into].fixed };
+    if (parent && resolveTopic(parent, topics) === id) this.moveTopic(into, this.placeOf(id));
+    this.fixTopic(id, { alias: into, parent: null, area: place.area });
+  }
+  splitTopic(id) {
+    this.fixTopic(id, { parent: null, area: topicPath(id, this.state.topics).area });
+  }
+  placeOf(id) {
+    const { parent, area } = { ...this.state.topics[id], ...this.state.topics[id].fixed };
+    return parent ? { parent } : { area };
+  }
+  fixTopic(id, values) {
+    const { fixed, ...said } = this.state.topics[id];
+    this.state.topics[id] = { ...said, fixed: { ...values, at: Date.now() } };
+    this.tagsChanged();
+  }
+  tagsChanged() {
+    this.saveSoon();
+    this.refresh();
+  }
+};
+
 // src/settings.js
-var import_obsidian11 = require("obsidian");
-var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
+var import_obsidian13 = require("obsidian");
+var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -2160,8 +2679,8 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
   async templateHeadings() {
     const { template } = this.plugin.dailyConfig();
     if (!template) return [];
-    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian11.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
-    if (!(file instanceof import_obsidian11.TFile)) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian13.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof import_obsidian13.TFile)) return [];
     const { lines } = splitLines(await this.app.vault.read(file));
     const levels = headingLevels(lines);
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
@@ -2177,9 +2696,9 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       this.plugin.syncRibbon();
       this.plugin.refresh();
     };
-    const toggle = (key, name, desc) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
-    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
-    const dropdown = (key, name, desc, options, then) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
+    const toggle = (key, name, desc) => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
+    const dropdown = (key, name, desc, options, then) => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
       await save(key, v);
       await then?.(v);
     }));
@@ -2225,7 +2744,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
-    new import_obsidian11.Setting(el).setHeading().setName("Typing");
+    new import_obsidian13.Setting(el).setHeading().setName("Typing");
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
@@ -2267,7 +2786,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
     );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
-    new import_obsidian11.Setting(el).setHeading().setName("Queue block");
+    new import_obsidian13.Setting(el).setHeading().setName("Queue block");
     text(
       "taskFile",
       "Task file",
@@ -2282,7 +2801,8 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4))
     );
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
-    toggle("winsPanel", "Wins panel", "Show today's finished tasks beside the queue.");
+    toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
+    toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -2292,13 +2812,13 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
     dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
     if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
-    new import_obsidian11.Setting(el).setHeading().setName("Event log");
+    new import_obsidian13.Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
     toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
     this.clearLogButton(el);
-    new import_obsidian11.Setting(el).setHeading().setName("LLM");
-    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, and phrases for wins. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    new import_obsidian13.Setting(el).setHeading().setName("LLM");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and sorts and links tasks in the graph. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown(
       "llmProvider",
       "Provider",
@@ -2311,6 +2831,14 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
         await this.display();
       }
     );
+    const rules = new import_obsidian13.Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.").addTextArea((t) => {
+      t.inputEl.rows = 10;
+      t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => save("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+    }).addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => {
+      await save("graphPrompt", "");
+      await this.display();
+    }));
+    rules.settingEl.addClass("rp-prompt");
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
     if (provider.cli) {
@@ -2328,7 +2856,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     }
     text("llmEndpoint", "Address", "", void 0, provider.endpoint);
     text("llmModel", "Model", "", void 0, provider.model);
-    new import_obsidian11.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
+    new import_obsidian13.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
       t.inputEl.type = "password";
       t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
     });
@@ -2336,7 +2864,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new import_obsidian11.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
+    new import_obsidian13.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
       const reset = () => {
         armed = null;
         b.setButtonText("Clear");
@@ -2353,12 +2881,12 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
 };
 
 // src/plugin.js
-var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian12.Plugin))))))) {
+var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian14.Plugin))))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
@@ -2390,7 +2918,7 @@ var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withH
       this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian12.moment)())?.path && file.path !== this.taskFilePath()) return;
+      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian14.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.refresh(), 300);
     }));
@@ -2427,13 +2955,13 @@ var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withH
   }
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new import_obsidian12.Notice("Rollover Plus Next is already moving tasks.");
+    if (this.busy) return new import_obsidian14.Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try {
       return await fn();
     } catch (error) {
       console.error(`Rollover Plus Next: ${name} failed`, error);
-      new import_obsidian12.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
+      new import_obsidian14.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
     } finally {
       this.busy = false;
     }
@@ -2451,8 +2979,13 @@ RolloverPlusNextPlugin.helpers = {
   matchTask,
   buildGraph,
   classify,
+  categorize,
+  subjectId,
+  topicPath,
+  GRAPH_PROMPT,
   PROVIDERS,
   mergeState,
+  short,
   blockGuard
 };
 var plugin_default = RolloverPlusNextPlugin;

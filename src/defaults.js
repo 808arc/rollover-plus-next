@@ -43,6 +43,7 @@ export const DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  keepWins: true, // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,
   llm: false, // off = no network requests at all
@@ -53,5 +54,6 @@ export const DEFAULTS = {
   llmApiKey: "",
   llmModel: "",
   winTone: "clinical",
+  graphPrompt: "", // empty = GRAPH_PROMPT in categories.js
   customWinPrompt: "2-4 word concrete positive outcome in the same language as the task",
 };

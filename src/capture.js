@@ -80,11 +80,12 @@ export const withCapture = (Base) => class extends Base {
     this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
   }
 
-  // key → number of finished tasks (counts, so a repeated task finished again still registers)
+  // key → number of finished tasks (counts, so a repeated task finished again still registers); "\n" + key → open ones
   doneCounts(content) {
     const counts = new Map();
     for (const t of flatTasks(parseTasks(content, this.settings.doneStatusMarkers))) {
-      if (t.status !== "todo") counts.set(t.key, (counts.get(t.key) || 0) + 1);
+      const k = t.status === "todo" ? `\n${t.key}` : t.key;
+      counts.set(k, (counts.get(k) || 0) + 1);
     }
     return counts;
   }
@@ -167,8 +168,11 @@ export const withCapture = (Base) => class extends Base {
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf());
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
+    this.learn(task.key, label, label.topics);
+    this.saveSoon();
+    if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
     if (info.file?.path === file.path) { // still open in this editor, maybe with unsaved text
@@ -268,6 +272,14 @@ export const withCapture = (Base) => class extends Base {
       .sort((a, b) => b.line - a.line) // bottom-up: earlier line numbers stay valid
       .filter((t) => delta.get(t.key) > 0 && delta.set(t.key, delta.get(t.key) - 1));
     const today = isoOf();
+    // Unticked: one less finished and one more open. A finished task that was only deleted keeps its win.
+    for (const w of this.state.wins.filter((x) => x.day === today && x.path === file.path)) {
+      const fell = (prev.get(w.key) || 0) - (counts.get(w.key) || 0);
+      const rose = (counts.get(`\n${w.key}`) || 0) - (prev.get(`\n${w.key}`) || 0);
+      if (fell <= 0 || rose !== fell) continue;
+      this.dropWin(file, w);
+      this.refresh();
+    }
     for (const t of fresh) {
       if (editor.getLine(t.line) !== t.raw) continue;
       const replace = (lines) => this.editorWrite(editor, () =>
