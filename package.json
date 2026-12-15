@@ -6,12 +6,14 @@
   "main": "main.js",
   "license": "MIT",
   "scripts": {
+    "build": "node build.mjs",
     "test": "node test/test.js",
     "gate": "node tools/gate.js",
-    "lint": "eslint main.js manifest.json --max-warnings 0",
-    "check": "node --check main.js"
+    "lint": "eslint src manifest.json --max-warnings 0",
+    "check": "npm run build && git diff --exit-code -- main.js && npm test"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "eslint": "^10.9.1",
     "eslint-plugin-obsidianmd": "^0.4.2",
     "jsdom": "^24.0.0",

@@ -1,7 +1,8 @@
 # Step 04: One rollover pipeline, notice undo, event log
 Labels: step, refactor · Branch: `step/04-pipeline`
+Modules: `src/defaults.js`, `src/main.js`, `src/notes.js`, `src/rollover.js`, `src/history.js`, `src/capture.js` (`editorReplace` only)
 
-## Port verbatim from `reference/main.js`
+## Port verbatim from `reference/src/`
 - Top: `ISO`, `isoOf`, `LOG_CAP`, `DEFAULTS` (only keys: the 3.1 rollover keys + `holdScheduled`, `prioritySort`, `eventLog`, `exportFolder`; later steps add theirs).
 - Plugin: `onload` (only: settings/state load, `run`, `file-open` → `autoRollover`, `onLayoutReady`, `editor-menu`, the 5 rollover/export commands), `onunload`, `save`, `saveSoon`, `run`, `dailyConfig`, `notePath`, `dailyNote`, `noteDate`, `notesBefore`, `ensureDailyNote`, `findHeading`, `taskSection`, `insertTasks`, `removeBlocks`, `collect`, `moveBlocks`, `writeIfUnchanged`, `report`, `sourcesFrom`, `rolloverToToday`, `autoRollover`, `rolloverToTomorrow`, `selectedBlocks`, `sendSelection`, `notify`, `undo`, `log`, `exportLog`, `editorReplace`.
 - Keep `saveSettings() { return this.save(); }` as an alias until step 11 (old settings tab calls it).

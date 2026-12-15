@@ -220,6 +220,12 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 
 Works with Obsidian's core Daily Notes plugin or Periodic Notes with daily notes enabled. If neither is on, daily notes are read from the vault root as `YYYY-MM-DD.md`.
 
+## Development
+
+The source is in `src/`. Run `npm install`, then `npm run build` to bundle it into `main.js`, the single file Obsidian loads. Commit both. `npm run check` rebuilds, confirms that `main.js` is up to date, and runs the tests.
+
+`rollover-plus-agent-kit/` is a standalone copy of the plan, tests and target code used for the 5.2 rewrite.
+
 ## Attribution
 
 Rollover Plus is based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions. The upstream project is available under the MIT License. See [LICENSE](LICENSE).
