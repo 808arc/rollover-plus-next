@@ -98,10 +98,12 @@ run("features/rollover", async (t) => {
   await t("rollover: undo keeps what was written in both notes since", async () => {
     const { plugin, app, get, undo } = await daily();
     await plugin.rolloverToToday();
-    app.vault.set(NOTE, get(NOTE).replace("wrote", "x") + "later thought\n");
+    assert.ok(get(NOTE).includes("\n## Journal\n"), get(NOTE));
+    app.vault.set(NOTE, get(NOTE).replace("\n## Journal\n", "\n## Journal, renamed\n") + "later thought\n");
     app.vault.set(YDAY, get(YDAY) + "\nP.S.");
     await plugin.undo(undo.at(-1));
     assert.ok(get(NOTE).endsWith("later thought\n") && !get(NOTE).includes("open one"), get(NOTE));
+    assert.ok(get(NOTE).includes("\n## Journal, renamed\n"), "an edited line is kept too");
     assert.strictEqual(get(YDAY), OLD + "\nP.S.");
   });
 
