@@ -257,6 +257,7 @@ class RolloverPlusPlugin extends Plugin {
     this.state = { skips: {}, wins: [], events: [], ..._state };
     this.renderers = new Set();
     this.lineCounts = new WeakMap();
+    this.doneSeen = new Map();
     this.busy = false;
 
     this.addSettingTab(new RolloverSettingTab(this.app, this));
@@ -269,10 +270,12 @@ class RolloverPlusPlugin extends Plugin {
 
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       void this.autoRollover(file);
+      void this.snapshotDone(file);
     }));
     this.app.workspace.onLayoutReady(() => {
       const file = this.app.workspace.getActiveFile();
       void this.autoRollover(file);
+      void this.snapshotDone(file);
     });
     this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(this.app.vault.on("modify", (file) => {
@@ -387,7 +390,6 @@ class RolloverPlusPlugin extends Plugin {
   }
 
   taskFilePath() { return null; } // step 9
-
   async queueFile() { return this.dailyNote(moment()); } // step 9
 
   // Blank = daily notes folder, "/" = whole vault, else a comma list of folders. The task file always counts.
@@ -787,6 +789,20 @@ class RolloverPlusPlugin extends Plugin {
   }
 
   // ------------------------------------------------------------------- typing in notes
+  async snapshotDone(file) {
+    if (!(file instanceof TFile) || !this.isCaptureFile(file.path)) return;
+    this.doneSeen.set(file.path, this.doneCounts(await this.app.vault.cachedRead(file)));
+  }
+
+  // key → number of finished tasks (counts, so a repeated task finished again still registers)
+  doneCounts(content) {
+    const counts = new Map();
+    for (const t of flatTasks(parseTasks(content, this.settings.doneStatusMarkers))) {
+      if (t.status !== "todo") counts.set(t.key, (counts.get(t.key) || 0) + 1);
+    }
+    return counts;
+  }
+
   // Runs an editor write without re-triggering capture.
   editorWrite(editor, fn) {
     this.writing = true;
@@ -812,6 +828,8 @@ class RolloverPlusPlugin extends Plugin {
     this.lineCounts.set(editor, count);
     const cursor = editor.getCursor();
     if (prev !== undefined && count === prev + 1 && cursor.line > 0) void this.capture(editor, file, cursor.line - 1);
+    clearTimeout(this.scanTimer);
+    this.scanTimer = setTimeout(() => void this.scanCompletions(editor, file), 500);
   }
 
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
@@ -858,6 +876,34 @@ class RolloverPlusPlugin extends Plugin {
     }
     this.log("moved", info, dest, { from: file.path });
     this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${info.title}`, [{ file: dest, content: old }, { file, content: before }]);
+  }
+
+  // Newly ticked tasks: stamp [completion::], add the next [repeat::] occurrence, record the win.
+  async scanCompletions(editor, file) {
+    const markers = this.settings.doneStatusMarkers;
+    const prev = this.doneSeen.get(file.path);
+    const counts = this.doneCounts(editor.getValue());
+    this.doneSeen.set(file.path, counts);
+    if (!prev) return;
+    const delta = new Map([...counts].map(([k, n]) => [k, n - (prev.get(k) || 0)]));
+    const fresh = flatTasks(parseTasks(editor.getValue(), markers))
+      .filter((t) => t.status !== "todo")
+      .sort((a, b) => b.line - a.line) // bottom-up: earlier line numbers stay valid
+      .filter((t) => delta.get(t.key) > 0 && delta.set(t.key, delta.get(t.key) - 1));
+    const today = isoOf();
+    for (const t of fresh) {
+      if (editor.getLine(t.line) !== t.raw) continue;
+      const replace = (lines) => this.editorWrite(editor, () =>
+        editor.replaceRange(lines.join("\n"), { line: t.line, ch: 0 }, { line: t.line, ch: t.raw.length }));
+      if (t.status === "done") {
+        if (!t.completion) replace(completedLines(t, today, this.settings.recurringTasks && !t.indent));
+        this.addWin(file, t);
+      } else if (!getField(t.body, "cancelled")) { // queue drops already carry the field and were logged
+        replace([formatLine(t, t.mark, setField(t.body, "cancelled", today))]);
+        this.log("dropped", t, file);
+      }
+    }
+    this.doneSeen.set(file.path, this.doneCounts(editor.getValue()));
   }
 }
 
