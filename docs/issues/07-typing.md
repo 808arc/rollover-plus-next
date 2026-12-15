@@ -1,6 +1,6 @@
 # Step 07: Typed checkbox → parsed and moved to the queue
 Labels: step, feat · Branch: `step/07-typing`
-Modules: `src/capture.js`, `src/notes.js` (`isCaptureFile`), `src/defaults.js`, `src/main.js`
+Modules: `src/capture.js`, `src/notes.js` (`isCaptureFile`), `src/defaults.js`, `src/plugin.js`
 
 ## Port verbatim
 - `DEFAULTS` += `typeToSchedule`, `moveToQueue`, `captureFolders`.

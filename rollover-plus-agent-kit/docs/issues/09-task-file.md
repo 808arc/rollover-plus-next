@@ -1,6 +1,6 @@
 # Step 09: Task file mode
 Labels: step, feat · Branch: `step/09-task-file`
-Modules: `src/notes.js`, `src/rollover.js`, `src/queue.js`, `src/capture.js`, `src/defaults.js`, `src/main.js`
+Modules: `src/notes.js`, `src/rollover.js`, `src/queue.js`, `src/capture.js`, `src/defaults.js`, `src/plugin.js`
 
 ## Port verbatim
 - `DEFAULTS` += `taskFile: "RolloverPlus/Tasks.md"`.

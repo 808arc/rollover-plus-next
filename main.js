@@ -17,12 +17,12 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/main.js
-var main_exports = {};
-__export(main_exports, {
-  default: () => main_default
+// src/plugin.js
+var plugin_exports = {};
+__export(plugin_exports, {
+  default: () => plugin_default
 });
-module.exports = __toCommonJS(main_exports);
+module.exports = __toCommonJS(plugin_exports);
 var import_obsidian9 = require("obsidian");
 
 // src/defaults.js
@@ -931,7 +931,7 @@ var RolloverSettingTab = class extends import_obsidian8.PluginSettingTab {
   }
 };
 
-// src/main.js
+// src/plugin.js
 var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRollover(withNotes(import_obsidian9.Plugin))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
@@ -1021,5 +1021,5 @@ var RolloverPlusPlugin = class extends withCapture(withQueue(withHistory(withRol
   }
 };
 RolloverPlusPlugin.helpers = { splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines };
-var main_default = RolloverPlusPlugin;
+var plugin_default = RolloverPlusPlugin;
 module.exports = module.exports.default;

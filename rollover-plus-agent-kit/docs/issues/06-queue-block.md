@@ -1,6 +1,6 @@
 # Step 06: Queue / Wins code block
 Labels: step, feat · Branch: `step/06-queue-block`
-Modules: `src/queue.js`, `src/history.js` (`addWin`), `src/markdown.js` (`rebuildBody`, `completedLines`), `src/defaults.js`, `src/main.js`
+Modules: `src/queue.js`, `src/history.js` (`addWin`), `src/markdown.js` (`rebuildBody`, `completedLines`), `src/defaults.js`, `src/plugin.js`
 
 ## Port verbatim
 - `rebuildBody`, `completedLines`; helpers += `rebuildBody, completedLines`.

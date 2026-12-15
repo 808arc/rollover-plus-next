@@ -2,7 +2,7 @@
 import { build } from "esbuild";
 
 await build({
-  entryPoints: ["src/main.js"],
+  entryPoints: ["src/plugin.js"],
   outfile: "main.js",
   bundle: true,
   format: "cjs",

@@ -1,6 +1,6 @@
 # Step 11: Settings tab, manifest, release 5.2.0
 Labels: step, chore · Branch: `step/11-release`
-Modules: `src/settings.js`, `src/main.js`
+Modules: `src/settings.js`, `src/plugin.js`
 
 ## Do
 - `RolloverSettingTab` = reference class verbatim; drop the `saveSettings` alias.

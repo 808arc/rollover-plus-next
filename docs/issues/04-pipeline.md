@@ -1,6 +1,6 @@
 # Step 04: One rollover pipeline, notice undo, event log
 Labels: step, refactor · Branch: `step/04-pipeline`
-Modules: `src/defaults.js`, `src/main.js`, `src/notes.js`, `src/rollover.js`, `src/history.js`, `src/capture.js` (`editorReplace` only)
+Modules: `src/defaults.js`, `src/plugin.js`, `src/notes.js`, `src/rollover.js`, `src/history.js`, `src/capture.js` (`editorReplace` only)
 
 ## Port verbatim from `reference/src/`
 - Top: `ISO`, `isoOf`, `LOG_CAP`, `DEFAULTS` (only keys: the 3.1 rollover keys + `holdScheduled`, `prioritySort`, `eventLog`, `exportFolder`; later steps add theirs).
