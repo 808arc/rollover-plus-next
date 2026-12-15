@@ -31,6 +31,18 @@ t("sec-06: data.json is not tracked", () => {
   assert(git(["ls-files", "--", "data.json"]).trim() === "", "data.json is tracked");
 });
 
+t("sec-06: a nested data.json is ignored", () => {
+  if (!haveGit) return "skip";
+  try { git(["check-ignore", "-q", "--no-index", ".obsidian/plugins/x/data.json"]); }
+  catch { throw new Error("git check-ignore .obsidian/plugins/x/data.json failed: nested data.json is not ignored"); }
+});
+
+t("sec-06: no data.json is tracked anywhere", () => {
+  if (!haveGit) return "skip";
+  const hits = git(["ls-files", "--", "*data.json"]).trim();
+  assert(hits === "", "tracked: " + hits.split("\n").join(", "));
+});
+
 t("sec-06: data.example.json exists and holds no key values", () => {
   const file = path.join(root, "data.example.json");
   assert(fs.existsSync(file), "data.example.json is missing");
