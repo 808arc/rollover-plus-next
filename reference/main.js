@@ -153,7 +153,7 @@ function completedLines(t, today, recur) {
 // "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
 // Never splits a comma between digits (1,200). A colon splits only before a comma list. null = one task.
 function splitSubtasks(title) {
-  const items = (s) => s.split(/,(?!\d)|(?<!\d),/u).map((x) => x.trim()).filter(Boolean);
+  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
   if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
   const parts = items(title);
@@ -235,7 +235,7 @@ function parseTokens(raw, today) {
     return v || null;
   };
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
-  priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(?<=\S)(!{2,3})$/u, level);
+  priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
 
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
@@ -474,9 +474,18 @@ class RolloverPlusPlugin extends Plugin {
   collect(content, destIso, range = null) {
     const s = this.settings;
     const { lines } = splitLines(content);
-    let tasks = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo");
+    const all = parseTasks(content, s.doneStatusMarkers);
+    let tasks = all.filter((t) => t.status === "todo");
     if (range) {
-      tasks = tasks.filter((t) => t.line >= range.from && t.line <= range.to);
+      // A nested task selected on its own moves with its deeper lines; a selected parent covers its children.
+      let covered = -1;
+      tasks = flatTasks(all).filter((t) => t.status === "todo" && t.line >= range.from && t.line <= range.to).flatMap((t) => {
+        if (t.line <= covered) return [];
+        let end = t.end;
+        while (end + 1 < lines.length && lines[end + 1].search(/\S/) > t.indent.length) end++;
+        covered = end;
+        return [{ ...t, end }];
+      });
     } else if (s.sourceHeading && s.sourceHeading !== "none") {
       const h = this.findHeading(lines, s.sourceHeading, false);
       if (!h) return [];
@@ -486,7 +495,8 @@ class RolloverPlusPlugin extends Plugin {
     if (destIso && s.holdScheduled) tasks = tasks.filter((t) => !t.scheduled || t.scheduled <= destIso);
     return tasks.map((t) => {
       const end = s.rolloverChildren || range ? t.end : t.line;
-      return { ...t, end, lines: lines.slice(t.line, end + 1) };
+      const own = lines.slice(t.line, end + 1);
+      return { ...t, end, lines: range ? own.map((l) => (l.startsWith(t.indent) ? l.slice(t.indent.length) : l)) : own };
     });
   }
 
