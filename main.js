@@ -1,384 +1,34 @@
 "use strict";
+/*
+ * Rollover Plus 5.0.0
+ * Rolls unfinished tasks between daily notes (held while scheduled later, most important first),
+ * renders a ```rollover-plus``` Queue/Wins block, turns typed @dates and ! into Dataview fields,
+ * moves typed checkboxes under today's Tasks heading, repeats [repeat::] tasks, logs events.
+ * Task line: - [ ] text %%fx: effect%% [scheduled:: 2026-12-20] [priority:: high] [repeat:: every monday]
+ */
+const { Plugin, PluginSettingTab, Setting, Notice, TFile, moment, normalizePath } = require("obsidian");
 
-const obsidian = require("obsidian");
+const ISO = "YYYY-MM-DD";
+const isoOf = (m = moment()) => m.format(ISO);
+const LOG_CAP = 5000;
 
-// Daily Notes and Periodic Notes expose settings through their plugin instances.
-function getDailyNoteSettings(app) {
-  const periodic = app.plugins?.getPlugin?.("periodic-notes");
-  const options = periodic?.settings?.daily?.enabled
-    ? periodic.settings.daily
-    : app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options;
-  return {
-    format: options?.format || "YYYY-MM-DD",
-    folder: options?.folder?.trim() || "",
-    template: options?.template?.trim() || "",
-  };
-}
-
-function getEffectiveDailyNoteSettings(app, overrideFolder = "") {
-  const settings = getDailyNoteSettings(app);
-  return { ...settings, folder: overrideFolder.trim() || settings.folder };
-}
-
-async function getNotePath(app, folder, filename) {
-  const path = obsidian.normalizePath(`${folder}/${filename}.md`);
-  const slash = path.lastIndexOf("/");
-  const parent = slash === -1 ? "" : path.slice(0, slash);
-  if (parent && !app.vault.getAbstractFileByPath(parent)) {
-    await app.vault.createFolder(parent);
-  }
-  return path;
-}
-
-async function getTemplateContents(app, template) {
-  if (!template) return "";
-  const file = app.metadataCache.getFirstLinkpathDest(template, "");
-  if (!(file instanceof obsidian.TFile)) {
-    throw new Error(`Daily note template not found: ${template}`);
-  }
-  return app.vault.cachedRead(file);
-}
-
-class DailyNotesFolderMissingError extends Error {}
-
-async function createDailyNote(app, date, overrideFolder = "") {
-  const { vault } = app;
-  const moment = obsidian.moment;
-  const { template, format, folder } = getEffectiveDailyNoteSettings(app, overrideFolder);
-  const templateContents = await getTemplateContents(app, template);
-  const filename = date.format(format);
-  const normalizedPath = await getNotePath(app, folder, filename);
-  try {
-      const createdFile = await vault.create(normalizedPath, templateContents
-          .replace(/{{\s*date\s*}}/gi, filename)
-          .replace(/{{\s*time\s*}}/gi, moment().format("HH:mm"))
-          .replace(/{{\s*title\s*}}/gi, filename)
-          .replace(/{{\s*(date|time)\s*(([+-]\d+)([yqmwdhs]))?\s*(:.+?)?}}/gi, (_, _timeOrDate, calc, timeDelta, unit, momentFormat) => {
-          const now = moment();
-          const currentDate = date.clone().set({
-              hour: now.get("hour"),
-              minute: now.get("minute"),
-              second: now.get("second"),
-          });
-          if (calc) {
-              currentDate.add(parseInt(timeDelta, 10), unit);
-          }
-          if (momentFormat) {
-              return currentDate.format(momentFormat.substring(1).trim());
-          }
-          return currentDate.format(format);
-      })
-          .replace(/{{\s*yesterday\s*}}/gi, date.clone().subtract(1, "day").format(format))
-          .replace(/{{\s*tomorrow\s*}}/gi, date.clone().add(1, "d").format(format)));
-      return createdFile;
-  }
-  catch (err) {
-      console.error(`Failed to create file: '${normalizedPath}'`, err);
-      new obsidian.Notice("Unable to create new file.");
-  }
-}
-async function createOrGetDailyNote(app, date, overrideFolder = "") {
-  const settings = getEffectiveDailyNoteSettings(app, overrideFolder);
-  const path = await getNotePath(app, settings.folder, date.format(settings.format));
-  const existingFile = app.vault.getAbstractFileByPath(path);
-  if (existingFile instanceof obsidian.TFile) return existingFile;
-
-  if (!overrideFolder) {
-    const periodic = app.plugins?.getPlugin?.("periodic-notes");
-    const provider = periodic?.settings?.daily?.enabled
-      ? periodic
-      : app.internalPlugins?.getPluginById?.("daily-notes")?.instance;
-    if (provider?.createDailyNote) {
-      try {
-        const file = await provider.createDailyNote(date.clone());
-        // Some providers return no file even though they created the note.
-        const created = file || app.vault.getAbstractFileByPath(path);
-        if (created instanceof obsidian.TFile && created.path === path) return created;
-      } catch (error) {
-        console.warn("Rollover Plus: Native daily note creation failed.", error);
-        const created = app.vault.getAbstractFileByPath(path);
-        if (created instanceof obsidian.TFile) return created;
-      }
-    }
-  }
-  return createDailyNote(app, date, overrideFolder);
-}
-
-class UndoModal extends obsidian.Modal {
-  constructor(plugin) {
-    super(plugin.app);
-    this.plugin = plugin;
-  }
-
-  async parseChange(change) {
-    const { file, oldContent } = change;
-    let currentContent = await this.plugin.app.vault.read(file);
-
-    const oldContentLineCount = oldContent.split('\n').length;
-    const currentContentLineCount = currentContent.split('\n').length;
-    const diff = Math.abs(oldContentLineCount - currentContentLineCount);
-
-    let s = '';
-    if (oldContentLineCount > currentContentLineCount) {
-      s = `- ${file.basename}.${file.extension}: add ${diff} line${diff === 1 ? '' : 's'}.`;
-    } else if (oldContentLineCount < currentContentLineCount) {
-      s = `- ${file.basename}.${file.extension}: remove ${diff} line${diff === 1 ? '' : 's'}.`;
-    } else {
-      if (oldContent == currentContent) {
-        s = `- ${file.basename}.${file.extension}: will not be modified.`;
-      } else {
-        s = `- ${file.basename}.${file.extension}: will be modified to its previous state, with the same number of lines (but different content).`;
-      }
-    }
-
-    return s
-  }
-
-  async confirmUndo(undoHistoryInstance) {
-    await this.plugin.runRolloverOperation("Undo rollover", () =>
-      this.plugin.restoreUndoChanges(undoHistoryInstance)
-    );
-  }
-
-  async onOpen() {
-    let { contentEl, plugin } = this;
-    contentEl.createEl('h3', { text: 'Undo last rollover' });
-    contentEl.createEl('div', { text: 'This restores every file changed by the last rollover. Any edits made to those files since then will be overwritten.' });
-    contentEl.createEl('div', { text: 'Rollover actions can be undone for up to 2 minutes. Undo history is cleared when Obsidian closes.' });
-    contentEl.createEl('h4', { text: 'Changes made with undo:' });
-
-    const undoHistoryInstance = plugin.undoHistory[0];
-    const modTextArray = await Promise.all(
-      undoHistoryInstance.changes.map((change) => this.parseChange(change))
-    );
-    modTextArray.forEach(txt => {
-      contentEl.createEl('div', { text: txt });
-    });
-
-    new obsidian.Setting(contentEl)
-      .addButton(button => button
-        .setButtonText('Confirm undo')
-        .onClick(async () => {
-          await this.confirmUndo(undoHistoryInstance);
-          this.close();
-        })
-      );
-  }
-
-  onClose() {
-    let { contentEl } = this;
-    contentEl.empty();
-  }
-}
-
-class RolloverSettingTab extends obsidian.PluginSettingTab {
-  constructor(app, plugin) {
-    super(app, plugin);
-    this.plugin = plugin;
-  }
-
-  async getTemplateHeadings() {
-    const { template = "" } = getDailyNoteSettings(this.app) || {};
-    if (!template) return [];
-
-    const templatePath = obsidian.normalizePath(template.trim());
-    let file = this.app.metadataCache?.getFirstLinkpathDest?.(templatePath, "");
-
-    if (!file) {
-      file = this.app.vault.getAbstractFileByPath(templatePath);
-    }
-
-    if (!file && !templatePath.endsWith(".md")) {
-      file = this.app.vault.getAbstractFileByPath(templatePath + ".md");
-    }
-
-    if (!file) {
-      return [];
-    }
-
-    const templateContents = await this.app.vault.read(file);
-    return this.plugin.extractTemplateHeadings(templateContents);
-  }
-
-  getHeadingOptions(templateHeadings, selectedHeading, emptyLabel) {
-    const options = { none: emptyLabel };
-    templateHeadings.forEach((heading) => {
-      options[heading] = heading;
-    });
-
-    if (
-      selectedHeading &&
-      selectedHeading !== "none" &&
-      !Object.prototype.hasOwnProperty.call(options, selectedHeading)
-    ) {
-      options[selectedHeading] = `${selectedHeading} (saved setting)`;
-    }
-
-    return options;
-  }
-
-  async display() {
-    const templateHeadings = await this.getTemplateHeadings();
-
-    this.containerEl.empty();
-    new obsidian.Setting(this.containerEl)
-      .setName("Automatic rollover on daily note open")
-      .setDesc(
-        "When you open today's daily note, roll over unfinished tasks from the automatic rollover source below. Runs once per day after finding tasks. Uses your heading and move/copy settings."
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.rolloverOnFileCreate)
-          .onChange(async (value) => {
-            this.plugin.settings.rolloverOnFileCreate = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Automatic rollover source")
-      .setDesc(
-        "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps. If tasks are copied instead of moved, past week copies them again each day."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions({ yesterday: "Yesterday", "past-week": "Past week" })
-          .setValue(this.plugin.settings.automaticRolloverSource)
-          .onChange(async (value) => {
-            this.plugin.settings.automaticRolloverSource = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Daily note folder")
-      .setDesc(
-        "Optional folder override for rollover source and destination notes. Leave blank to use the folder from Daily Notes or Periodic Notes."
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("Use Daily Notes setting")
-          .setValue(this.plugin.settings.dailyNoteFolder || "")
-          .onChange(async (value) => {
-            this.plugin.settings.dailyNoteFolder = value.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Rollover to today source")
-      .setDesc(
-        "Yesterday uses the most recent earlier daily note. Past week uses the seven most recent earlier notes, even with gaps, and hides the separate past-week command."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions({ "previous-note": "Yesterday", "past-week": "Past week" })
-          .setValue(this.plugin.settings.rolloverToTodaySource)
-          .onChange(async (value) => {
-            this.plugin.settings.rolloverToTodaySource = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Roll over from heading")
-      .setDesc(
-        "For bulk rollover, only collect unfinished tasks inside this heading. Choose all headings to collect them from the whole source note."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions(
-            this.getHeadingOptions(
-              templateHeadings,
-              this.plugin.settings.sourceHeading,
-              "All headings"
-            )
-          )
-          .setValue(this.plugin.settings.sourceHeading || "none")
-          .onChange((value) => {
-            this.plugin.settings.sourceHeading = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Roll over to heading")
-      .setDesc(
-        "Place rolled tasks under this heading. Auto-detect uses the first heading containing the word task or tasks, then falls back to the end of the note."
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOptions(
-            this.getHeadingOptions(
-              templateHeadings,
-              this.plugin.settings.templateHeading,
-              "Auto-detect Tasks heading"
-            )
-          )
-          .setValue(this.plugin.settings.templateHeading || "none")
-          .onChange((value) => {
-            this.plugin.settings.templateHeading = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Delete tasks from source note")
-      .setDesc(
-        `After tasks are safely added to the destination, remove their exact source blocks. When disabled, bulk rollover commands copy tasks instead. The current-selection command always moves its selected task.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.deleteOnComplete || false)
-          .onChange((value) => {
-            this.plugin.settings.deleteOnComplete = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Remove empty tasks in rollover")
-      .setDesc(
-        `Skip empty task boxes. If source deletion is enabled, empty boxes are cleaned from the source.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.removeEmptyTodos || false)
-          .onChange((value) => {
-            this.plugin.settings.removeEmptyTodos = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Roll over task children")
-      .setDesc(
-        `Move or copy indented Markdown lines beneath each task together with the parent task.`
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.rolloverChildren || false)
-          .onChange((value) => {
-            this.plugin.settings.rolloverChildren = value;
-            this.plugin.saveSettings();
-          })
-      );
-
-    new obsidian.Setting(this.containerEl)
-      .setName("Done status markers")
-      .setDesc(
-        `Characters that represent done status in checkboxes. Default is "xX-". Add any characters that should be considered as marking a task complete.`
-      )
-      .addText((text) =>
-        text
-          .setValue(this.plugin.settings.doneStatusMarkers || "xX-")
-          .onChange((value) => {
-            this.plugin.settings.doneStatusMarkers = value;
-            this.plugin.saveSettings();
-          })
-      );
-  }
-}
+const DEFAULTS = {
+  dailyNoteFolder: "",
+  rolloverOnFileCreate: false, // upstream key name, kept for saved settings
+  automaticRolloverSource: "yesterday",
+  rolloverToTodaySource: "previous-note",
+  lastAutomaticRollover: null,
+  sourceHeading: "none",
+  templateHeading: "### ⭐ Tasks:",
+  deleteOnComplete: true,
+  removeEmptyTodos: true,
+  rolloverChildren: true,
+  doneStatusMarkers: "xX-",
+  holdScheduled: true,
+  prioritySort: true,
+  eventLog: true,
+  exportFolder: "RolloverPlus",
+};
 
 // ============================================================================
 // Markdown: one parser for every path
@@ -473,871 +123,373 @@ function parseTasks(content, markers) {
 const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
 
+// ============================================================================
+// Plugin
+// ============================================================================
+class RolloverPlusPlugin extends Plugin {
+  async onload() {
+    const { _state, features, ...saved } = (await this.loadData()) || {};
+    this.settings = { ...DEFAULTS, ...saved };
+    for (const k of Object.keys(features || {})) if (k in DEFAULTS && !(k in saved)) this.settings[k] = features[k]; // 4.0 data
+    this.state = { skips: {}, wins: [], events: [], ..._state };
+    this.busy = false;
 
-class RolloverPlusPlugin extends obsidian.Plugin {
-  async loadSettings() {
-    const DEFAULT_SETTINGS = {
-      dailyNoteFolder: "",
-      rolloverToTodaySource: "previous-note",
-      // Keep the upstream setting key for saved automatic-rollover preferences.
-      rolloverOnFileCreate: false,
-      automaticRolloverSource: "yesterday",
-      lastAutomaticRollover: null,
-      sourceHeading: "none",
-      templateHeading: "### ⭐ Tasks:",
-      deleteOnComplete: true,
-      removeEmptyTodos: true,
-      rolloverChildren: true,
-      doneStatusMarkers: "xX-",
-    };
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-  }
-
-  async saveSettings() {
-    await this.saveData(this.settings);
-  }
-
-  getTodoBlocksFromContent(content, withChildren = this.settings.rolloverChildren) {
-    const { lines } = this.splitNoteContent(content);
-    const tasks = parseTasks(content, this.settings.doneStatusMarkers);
-    // Without children every open task is its own block, so a nested one can be selected alone.
-    return (withChildren ? tasks : flatTasks(tasks))
-      .filter((task) => task.status === "todo")
-      .map((task) => {
-        const endLine = withChildren ? task.end : task.line;
-        return { startLine: task.line, endLine, lines: lines.slice(task.line, endLine + 1) };
-      });
-  }
-
-  getRolloverTodoBlocksFromContent(
-    content,
-    withChildren = this.settings.rolloverChildren
-  ) {
-    const selectedHeading = (this.settings.sourceHeading || "").trim();
-    if (!selectedHeading || selectedHeading === "none") {
-      return this.getTodoBlocksFromContent(content, withChildren);
-    }
-
-    const { lines } = this.splitNoteContent(content);
-    const section = this.getHeadingSectionRange(lines, selectedHeading);
-    if (!section) {
-      return [];
-    }
-
-    return this.getTodoBlocksFromContent(content, withChildren).filter(
-      (block) => block.startLine >= section.startLine && block.endLine < section.endLine
-    );
-  }
-
-  splitNoteContent(content) {
-    const newlineMatch = content.match(/\r\n|\n|\r/);
-    return {
-      lines: content.split(/\r\n|\n|\r/),
-      newline: newlineMatch ? newlineMatch[0] : "\n",
-    };
-  }
-
-  normalizeHeading(heading) {
-    return heading
-      .trim()
-      .replace(/^#{1,}\s+/, "")
-      .replace(/[\uFE0E\uFE0F]/g, "")
-      .replace(/[:\s]+$/, "")
-      .toLocaleLowerCase();
-  }
-
-  isTaskHeading(line) {
-    return (
-      /^\s*#{1,6}\s+/.test(line) &&
-      /\btasks?\b/i.test(this.normalizeHeading(line))
-    );
-  }
-
-  getHeadingLevel(line) {
-    const match = line.match(/^\s*(#{1,6})\s+/);
-    return match ? match[1].length : 0;
-  }
-
-  extractTemplateHeadings(content) {
-    const headings = [];
-    const seen = new Set();
-    const { lines } = this.splitNoteContent(content);
-    const markdownLines = markdownMask(lines);
-    lines.forEach((line, index) => {
-      if (!markdownLines[index]) return;
-      const match = line.match(/^\s*(#{1,6}\s+\S.*?\s*)$/);
-      if (!match) {
-        return;
-      }
-
-      const heading = match[1].trim();
-      if (!seen.has(heading)) {
-        seen.add(heading);
-        headings.push(heading);
-      }
+    this.addSettingTab(new RolloverSettingTab(this.app, this));
+    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      void this.autoRollover(file);
+    }));
+    this.app.workspace.onLayoutReady(() => {
+      const file = this.app.workspace.getActiveFile();
+      void this.autoRollover(file);
     });
-    return headings;
-  }
+    this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, info) => {
+      if (!info?.file || !this.selectedBlocks(editor).length) return;
+      menu.addItem((item) => item.setTitle("Send selection to tomorrow").setIcon("calendar-plus")
+        .onClick(() => this.run("Send selection", () => this.sendSelection(editor, info.file))));
+    }));
 
-  getHeadingLevels(lines) {
-    return headingLevels(lines);
-  }
-
-  findSelectedHeadingIndex(lines, selectedHeading, levels = this.getHeadingLevels(lines)) {
-    const heading = (selectedHeading || "").trim();
-    if (!heading || heading === "none") {
-      return -1;
-    }
-
-    const exactMatchIndex = lines.findIndex((line, index) => levels[index] > 0 && line.trim() === heading);
-    if (exactMatchIndex !== -1) {
-      return exactMatchIndex;
-    }
-
-    const normalizedHeading = this.normalizeHeading(heading);
-    return lines.findIndex(
-      (line, index) =>
-        levels[index] > 0 &&
-        this.normalizeHeading(line) === normalizedHeading
-    );
-  }
-
-  getHeadingSectionRange(lines, selectedHeading) {
-    const levels = this.getHeadingLevels(lines);
-    const headingIndex = this.findSelectedHeadingIndex(lines, selectedHeading, levels);
-    if (headingIndex === -1) {
-      return null;
-    }
-
-    const headingLevel = this.getHeadingLevel(lines[headingIndex]);
-    let endLine = lines.length;
-    for (let i = headingIndex + 1; i < lines.length; i++) {
-      const level = levels[i];
-      if (level > 0 && level <= headingLevel) {
-        endLine = i;
-        break;
-      }
-    }
-
-    return { headingIndex, startLine: headingIndex + 1, endLine };
-  }
-
-  isRolloverHeading(line) {
-    if (this.isTaskHeading(line)) {
-      return true;
-    }
-
-    const selectedHeadings = [
-      this.settings.templateHeading,
-      this.settings.sourceHeading,
-    ];
-    return selectedHeadings.some((selectedHeading) => {
-      const heading = (selectedHeading || "").trim();
-      return (
-        heading !== "" &&
-        heading !== "none" &&
-        this.getHeadingLevel(line) > 0 &&
-        this.normalizeHeading(line) === this.normalizeHeading(heading)
-      );
+    this.addCommand({ id: "rollover-tomorrow", name: "Rollover to tomorrow", callback: () => this.run("Rollover to tomorrow", () => this.rolloverToTomorrow()) });
+    this.addCommand({ id: "rollover-today", name: "Rollover to today", callback: () => this.run("Rollover to today", () => this.rolloverToToday()) });
+    this.addCommand({
+      id: "rollover-past-week", name: "Rollover to-dos from the past week",
+      checkCallback: (checking) => {
+        if (this.settings.rolloverToTodaySource === "past-week") return false;
+        if (!checking) this.run("Rollover past week", () => this.rolloverToToday(7));
+        return true;
+      },
     });
-  }
-
-  findTemplateHeadingIndex(lines, templateHeading, levels = this.getHeadingLevels(lines)) {
-    const selectedHeading = (templateHeading || "").trim();
-    if (selectedHeading && selectedHeading !== "none") {
-      const selectedHeadingIndex = this.findSelectedHeadingIndex(
-        lines,
-        selectedHeading,
-        levels
-      );
-      if (selectedHeadingIndex !== -1) {
-        return selectedHeadingIndex;
-      }
-    }
-
-    return lines.findIndex((line, index) => levels[index] > 0 && this.isTaskHeading(line));
-  }
-
-  removeTodoBlocksFromContent(content, blocks) {
-    const { lines, newline } = this.splitNoteContent(content);
-    const removedLineIndices = new Set();
-    const touchedHeadingIndices = new Set();
-    let currentHeading = -1;
-    const containingHeadings = this.getHeadingLevels(lines).map((level, index) => {
-      const containing = currentHeading;
-      if (level > 0) currentHeading = index;
-      return containing;
+    this.addCommand({
+      id: "send-selection-to-tomorrow", name: "Send selection to tomorrow",
+      editorCheckCallback: (checking, editor, ctx) => {
+        if (!ctx.file) return false;
+        if (!checking) this.run("Send selection", () => this.sendSelection(editor, ctx.file));
+        return true;
+      },
     });
-
-    blocks.forEach((block) => {
-      for (let i = block.startLine; i <= block.endLine; i++) {
-        removedLineIndices.add(i);
-      }
-
-      const headingIndex = containingHeadings[block.startLine];
-      if (headingIndex !== -1 && this.isRolloverHeading(lines[headingIndex])) {
-        touchedHeadingIndices.add(headingIndex);
-      }
-    });
-
-    const sourceSection = this.getHeadingSectionRange(
-      lines,
-      this.settings.sourceHeading
-    );
-    if (
-      sourceSection &&
-      blocks.some(
-        (block) =>
-          block.startLine >= sourceSection.startLine &&
-          block.endLine < sourceSection.endLine
-      )
-    ) {
-      touchedHeadingIndices.add(sourceSection.headingIndex);
-    }
-
-    const entries = lines
-      .map((text, originalIndex) => ({ text, originalIndex }))
-      .filter((entry) => !removedLineIndices.has(entry.originalIndex));
-
-    this.removeBlankResidueAtBlockSeams(entries, blocks, lines);
-    this.removeEmptyRolloverHeadingEntries(entries, touchedHeadingIndices);
-    return entries.map((entry) => entry.text).join(newline);
+    this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
   }
 
-  removeBlankResidueAtBlockSeams(entries, blocks, originalLines) {
-    const isBlank = (entry) => /^\s*$/.test(entry.text);
-    const originalEndsWithNewline =
-      originalLines.length > 1 && originalLines[originalLines.length - 1] === "";
-
-    [...blocks]
-      .sort((a, b) => b.startLine - a.startLine)
-      .forEach((block) => {
-        let rightIndex = entries.findIndex(
-          (entry) => entry.originalIndex > block.endLine
-        );
-        if (rightIndex === -1) {
-          rightIndex = entries.length;
-        }
-
-        let leftRunStart = rightIndex;
-        while (leftRunStart > 0 && isBlank(entries[leftRunStart - 1])) {
-          leftRunStart--;
-        }
-
-        let rightRunEnd = rightIndex;
-        while (rightRunEnd < entries.length && isBlank(entries[rightRunEnd])) {
-          rightRunEnd++;
-        }
-
-        const leftBlanks = entries
-          .slice(leftRunStart, rightIndex)
-          .filter((entry) => entry.originalIndex < block.startLine);
-        const rightBlanks = entries
-          .slice(rightIndex, rightRunEnd)
-          .filter((entry) => entry.originalIndex > block.endLine);
-        const hasContentBefore = leftRunStart > 0;
-        const hasContentAfter = rightRunEnd < entries.length;
-
-        const removeOriginalIndices = new Set();
-        if (!hasContentBefore) {
-          [...leftBlanks, ...rightBlanks].forEach((entry) =>
-            removeOriginalIndices.add(entry.originalIndex)
-          );
-        } else if (!hasContentAfter) {
-          leftBlanks.forEach((entry) =>
-            removeOriginalIndices.add(entry.originalIndex)
-          );
-          const terminalBlank = originalEndsWithNewline
-            ? rightBlanks[rightBlanks.length - 1]
-            : null;
-          rightBlanks.forEach((entry) => {
-            if (entry !== terminalBlank) {
-              removeOriginalIndices.add(entry.originalIndex);
-            }
-          });
-        } else if (leftBlanks.length > 0 && rightBlanks.length > 0) {
-          rightBlanks.forEach((entry) =>
-            removeOriginalIndices.add(entry.originalIndex)
-          );
-        }
-
-        if (removeOriginalIndices.size > 0) {
-          for (let i = entries.length - 1; i >= 0; i--) {
-            if (removeOriginalIndices.has(entries[i].originalIndex)) {
-              entries.splice(i, 1);
-            }
-          }
-        }
-      });
+  onunload() {
+    if (this.saveTimer) { clearTimeout(this.saveTimer); void this.save(); }
   }
 
-  insertTodosInNote(content, todos, templateHeading) {
-    const { lines, newline } = this.splitNoteContent(content);
-    const levels = this.getHeadingLevels(lines);
-    const headingLineIndex = this.findTemplateHeadingIndex(
-      lines,
-      templateHeading,
-      levels
-    );
-
-    let insertionIndex = lines.length;
-    if (headingLineIndex !== -1) {
-      for (let i = headingLineIndex + 1; i < lines.length; i++) {
-        if (levels[i] > 0) {
-          insertionIndex = i;
-          break;
-        }
-      }
-    }
-
-    insertionIndex = this.removeEmptyTodosAndBlankLinesAbove(
-      lines,
-      insertionIndex
-    );
-    lines.splice(insertionIndex, 0, ...todos);
-
-    return {
-      content: lines.join(newline),
-      headingFound: headingLineIndex !== -1,
-    };
+  async save() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    await this.saveData({ ...this.settings, _state: this.state });
   }
 
-  removeTomorrowMentionFromTask(line) {
-    return line.replace(/^(\s*[*+-] \[[^\]]*\]\s*)(?:tomorrow|tmrw)(?:\s*[:,-]\s*|\s+)/i, "$1");
+  saveSettings() { return this.save(); } // alias for the 3.1 settings tab, dropped in step 11
+
+  saveSoon() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.save(), 1000);
   }
 
-  isBareEmptyTodo(line) {
-    return /^\s*[-*+] \[\s*\]\s*$/.test(line);
-  }
-
-  isEffectivelyEmptyTodoBlock(block) {
-    return (
-      this.isBareEmptyTodo(block.lines[0] || "") &&
-      block.lines.slice(1).every((line) => /^\s*$/.test(line))
-    );
-  }
-
-  prepareTodoBlocks(blocks, stripTomorrowMention = false) {
-    const movedBlocks = [];
-    let emptyCount = 0;
-
-    blocks.forEach((block) => {
-      if (this.settings.removeEmptyTodos && this.isEffectivelyEmptyTodoBlock(block)) {
-        emptyCount++;
-        return;
-      }
-
-      movedBlocks.push({
-        ...block,
-        lines: stripTomorrowMention
-          ? block.lines.map((line) => this.removeTomorrowMentionFromTask(line))
-          : [...block.lines],
-      });
-    });
-
-    return {
-      blocks: movedBlocks,
-      lines: movedBlocks.flatMap((block) => block.lines),
-      taskCount: movedBlocks.length,
-      emptyCount,
-    };
-  }
-
-  removeEmptyTodosAndBlankLinesAbove(lines, insertionIndex) {
-    while (
-      insertionIndex > 0 &&
-      (/^\s*$/.test(lines[insertionIndex - 1]) ||
-        /^\s*[-*+] \[\s*\]\s*$/.test(lines[insertionIndex - 1]))
-    ) {
-      lines.splice(insertionIndex - 1, 1);
-      insertionIndex--;
-    }
-
-    return insertionIndex;
-  }
-
-  removeEmptyRolloverHeadingEntries(entries, candidateOriginalIndices) {
-    const candidates = Array.from(candidateOriginalIndices).sort((a, b) => b - a);
-
-    candidates.forEach((originalIndex) => {
-      const headingIndex = entries.findIndex(
-        (entry) => entry.originalIndex === originalIndex
-      );
-      if (headingIndex === -1) {
-        return;
-      }
-
-      const headingLevel = this.getHeadingLevel(entries[headingIndex].text);
-      let sectionEnd = entries.length;
-      for (let i = headingIndex + 1; i < entries.length; i++) {
-        const level = this.getHeadingLevel(entries[i].text);
-        if (level > 0 && level <= headingLevel) {
-          sectionEnd = i;
-          break;
-        }
-      }
-
-      const bodyIsEmpty = entries
-        .slice(headingIndex + 1, sectionEnd)
-        .every(
-          (entry) => /^\s*$/.test(entry.text) || this.isBareEmptyTodo(entry.text)
-        );
-
-      if (bodyIsEmpty) {
-        entries.splice(headingIndex, sectionEnd - headingIndex);
-      }
-    });
-  }
-
-  getCleanFolder(folder) {
-    // Check if user defined folder with root `/` e.g. `/dailies`
-    if (folder.startsWith("/")) {
-      folder = folder.substring(1);
-    }
-
-    // Check if user defined folder with trailing `/` e.g. `dailies/`
-    if (folder.endsWith("/")) {
-      folder = folder.substring(0, folder.length - 1);
-    }
-
-    return folder;
-  }
-
-  getDailyNoteAtDate(date) {
-    const { dailyNoteFolder } = this.settings;
-    let { folder, format } = getEffectiveDailyNoteSettings(this.app, dailyNoteFolder);
-    folder = this.getCleanFolder(folder);
-    const notePath = obsidian.normalizePath(
-      `${folder}${folder === "" ? "" : "/"}${date.format(format)}.md`
-    );
-    const file = this.app.vault.getAbstractFileByPath(notePath);
-    return file instanceof obsidian.TFile ? file : null;
-  }
-
-  getAllConfiguredDailyNotes() {
-    const effectiveSettings = getEffectiveDailyNoteSettings(this.app,
-      this.settings.dailyNoteFolder
-    );
-    const folder = this.getCleanFolder(effectiveSettings.folder);
-    const root =
-      folder === ""
-        ? this.app.vault.getRoot()
-        : this.app.vault.getAbstractFileByPath(obsidian.normalizePath(folder));
-    if (!root) {
-      throw new DailyNotesFolderMissingError(
-        "Failed to find daily notes folder"
-      );
-    }
-
-    const notes = [];
-    obsidian.Vault.recurseChildren(root, (file) => {
-      if (file instanceof obsidian.TFile && file.extension === "md") {
-        const date = this.getDateFromDailyNote(file, effectiveSettings);
-        if (date) notes.push({ file, date });
-      }
-    });
-    return notes;
-  }
-
-  getDateFromDailyNote(file, effectiveSettings = null) {
-    let { folder, format } =
-      effectiveSettings ||
-      getEffectiveDailyNoteSettings(this.app, this.settings.dailyNoteFolder);
-    folder = this.getCleanFolder(folder);
-    const prefix = folder === "" ? "" : `${folder}/`;
-    if (!file.path.startsWith(prefix) || !file.path.endsWith(".md")) {
-      return null;
-    }
-
-    const relativePath = file.path.slice(prefix.length, -3);
-    const date = obsidian.moment(relativePath, format, true);
-    return date.isValid() ? date : null;
-  }
-
-  createOrGetDailyNote(date) {
-    return createOrGetDailyNote(this.app, date, this.settings.dailyNoteFolder);
-  }
-
-  getRecentDailyNotesBefore(date, dailyNotes, limit = 1) {
-    const recent = [];
-    for (const item of Object.values(dailyNotes)) {
-      const file = item.file || item;
-      const fileDate = item.date || this.getDateFromDailyNote(file);
-      if (!fileDate || !fileDate.isBefore(date, "day")) continue;
-      const time = fileDate.valueOf();
-      const index = recent.findIndex((entry) => entry.time < time);
-      recent.splice(index === -1 ? recent.length : index, 0, { file, time });
-      if (recent.length > limit) recent.pop();
-    }
-    return recent.map((entry) => entry.file);
-  }
-
-  recordUndo(changes) {
-    if (changes.length === 0) {
-      return;
-    }
-    this.undoHistoryTime = new Date();
-    this.undoHistory = [{ changes }];
-  }
-
-  async restoreUndoChanges(undoHistoryInstance) {
-    if (this.undoHistory[0] !== undoHistoryInstance || Date.now() - this.undoHistoryTime.getTime() > 120000) {
-      new obsidian.Notice("This rollover can no longer be undone.");
-      return;
-    }
-    for (let i = undoHistoryInstance.changes.length - 1; i >= 0; i--) {
-      const change = undoHistoryInstance.changes[i];
-      await this.app.vault.modify(change.file, change.oldContent);
-    }
-    this.undoHistory = [];
-  }
-
-  async insertIntoDestination(destinationNote, todoLines) {
-    const { vault } = this.app;
-    let oldContent = "";
-    let newContent = "";
-    let headingFound = true;
-    let changed = false;
-
-    const buildContent = (currentContent) => {
-      oldContent = currentContent;
-      const insertion = this.insertTodosInNote(
-        currentContent,
-        todoLines,
-        this.settings.templateHeading
-      );
-      newContent = insertion.content;
-      headingFound = insertion.headingFound;
-      changed = newContent !== currentContent;
-      return newContent;
-    };
-
-    await vault.process(destinationNote, buildContent);
-
-    return { oldContent, newContent, headingFound, changed };
-  }
-
-  async writeSourceSafely(sourceNote, expectedContent, updatedContent) {
-    const { vault } = this.app;
-
-    let written = false;
-    await vault.process(sourceNote, (currentContent) => {
-      if (currentContent !== expectedContent) {
-        return currentContent;
-      }
-      written = true;
-      return updatedContent;
-    });
-    return written;
-  }
-
-  applyRollover({ destinationNote, ...source }) {
-    return this.applyRolloverBatch([source], destinationNote);
-  }
-
-  async applyRolloverBatch(sources, destinationNote) {
-    const changes = [];
-    const lines = sources.flatMap((source) => source.prepared.lines);
-    const result = {
-      taskCount: sources.reduce((sum, source) => sum + source.prepared.taskCount, 0),
-      emptyCount: sources.reduce((sum, source) => sum + source.prepared.emptyCount, 0),
-      headingFound: true,
-      sourceDeleted: sources.every((source) => source.forceDeleteSource || this.settings.deleteOnComplete),
-      sourceWriteSkipped: false,
-      changed: false,
-    };
-    if (lines.length > 0 && !destinationNote) {
-      throw new Error("A destination note is required for non-empty tasks.");
-    }
-    if (sources.some((source) => source.sourceNote.path === destinationNote?.path)) {
-      throw new Error("The source and destination notes are the same file.");
-    }
-
-    try {
-      // Save every collected task in one destination write before touching sources.
-      if (lines.length > 0) {
-        const update = await this.insertIntoDestination(destinationNote, lines);
-        result.headingFound = update.headingFound;
-        if (update.changed) {
-          changes.push({ file: destinationNote, oldContent: update.oldContent });
-        }
-      }
-
-      for (const source of sources) {
-        if (!(source.forceDeleteSource || this.settings.deleteOnComplete)) continue;
-        const { sourceNote, sourceContent, sourceBlocks, sourceWriter } = source;
-        const updatedSource = this.removeTodoBlocksFromContent(sourceContent, sourceBlocks);
-        if (updatedSource === sourceContent) continue;
-        const written = sourceWriter
-          ? await sourceWriter(updatedSource)
-          : await this.writeSourceSafely(sourceNote, sourceContent, updatedSource);
-        if (written === false) {
-          result.sourceWriteSkipped = true;
-          result.sourceDeleted = false;
-        } else {
-          changes.push({ file: sourceNote, oldContent: sourceContent });
-        }
-      }
-      result.changed = changes.length > 0;
-      return result;
-    } finally {
-      // A partial failure must still leave the entire completed part undoable.
-      this.recordUndo(changes);
-    }
-  }
-
-  showRolloverResult(result, destinationLabel) {
-    const parts = [];
-    if (!result.headingFound && result.taskCount > 0) {
-      parts.push(
-        `Rollover Plus couldn't find a task heading in ${destinationLabel}. Tasks were added to the end of the note.`
-      );
-    }
-    if (result.taskCount > 0) {
-      parts.push(
-        `${result.taskCount} task${result.taskCount === 1 ? "" : "s"} rolled over to ${destinationLabel}.`
-      );
-    }
-    if (result.emptyCount > 0) {
-      parts.push(
-        `${result.emptyCount} empty task${result.emptyCount === 1 ? "" : "s"} ${
-          result.sourceDeleted ? "removed" : "skipped"
-        }.`
-      );
-    }
-    if (result.sourceWriteSkipped) {
-      parts.push(
-        "The source changed while the destination was being saved, so the source task was kept to avoid data loss."
-      );
-    }
-    if (parts.length > 0) {
-      const message = parts.join("\n");
-      new obsidian.Notice(message, 4000 + message.length * 3);
-    }
-  }
-
-  async runRolloverOperation(name, operation) {
-    if (this.rolloverInProgress) {
-      new obsidian.Notice("Rollover Plus is already moving tasks.", 4000);
-      return;
-    }
-
-    this.rolloverInProgress = true;
-    try {
-      return await operation();
-    } catch (error) {
+  // One rollover-type operation at a time; failures end in a notice.
+  async run(name, fn) {
+    if (this.busy) return new Notice("Rollover Plus is already moving tasks.");
+    this.busy = true;
+    try { return await fn(); }
+    catch (error) {
       console.error(`Rollover Plus: ${name} failed`, error);
-      new obsidian.Notice(
-        `Rollover Plus: ${name} failed. Source tasks were kept unless the destination had already been saved.`,
-        8000
-      );
-    } finally {
-      this.rolloverInProgress = false;
+      new Notice(`Rollover Plus: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8000);
+    } finally { this.busy = false; }
+  }
+
+  // ---------------------------------------------------------------- daily notes
+  dailyConfig() {
+    const periodic = this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily;
+    const core = this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
+    const o = periodic?.enabled ? periodic : core;
+    const folder = (this.settings.dailyNoteFolder || o.folder || "").trim().replace(/^\/+|\/+$/g, "");
+    return { folder, format: o.format || ISO, template: (o.template || "").trim() };
+  }
+
+  notePath(m) {
+    const { folder, format } = this.dailyConfig();
+    return normalizePath(`${folder ? `${folder}/` : ""}${m.format(format)}.md`);
+  }
+
+  dailyNote(m) {
+    const file = this.app.vault.getAbstractFileByPath(this.notePath(m));
+    return file instanceof TFile ? file : null;
+  }
+
+  noteDate(file) {
+    const { folder, format } = this.dailyConfig();
+    const prefix = folder ? `${folder}/` : "";
+    if (file.extension !== "md" || !file.path.startsWith(prefix)) return null;
+    const d = moment(file.path.slice(prefix.length, -3), format, true);
+    return d.isValid() ? d : null;
+  }
+
+  // The n most recent daily notes before day m, newest first (gaps allowed).
+  notesBefore(m, n) {
+    return this.app.vault.getMarkdownFiles()
+      .map((file) => ({ file, d: this.noteDate(file) }))
+      .filter((x) => x.d?.isBefore(m, "day"))
+      .sort((a, b) => b.d - a.d)
+      .slice(0, n)
+      .map((x) => x.file);
+  }
+
+  async ensureDailyNote(m) {
+    const existing = this.dailyNote(m);
+    if (existing) return existing;
+    const { template, format } = this.dailyConfig();
+    const path = this.notePath(m);
+    const dir = path.split("/").slice(0, -1).join("/");
+    if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    const tpl = template && this.app.metadataCache.getFirstLinkpathDest(template, "");
+    const text = tpl instanceof TFile ? await this.app.vault.read(tpl) : "";
+    return this.app.vault.create(path, text.replace(/{{\s*(date|time|title)\s*(?::(.+?))?\s*}}/gi, (_, key, fmt) =>
+      fmt ? m.format(fmt.trim()) : key === "time" ? moment().format("HH:mm") : m.format(format)));
+  }
+
+  taskFilePath() { return null; } // step 9
+
+  async queueFile() { return this.dailyNote(moment()); } // step 9
+
+  // ------------------------------------------------------- headings & pipeline
+  // Heading index by exact/normalized name; with `taskFallback`, the first heading containing "task(s)".
+  findHeading(lines, wanted, taskFallback) {
+    const levels = headingLevels(lines);
+    const clean = (h) => h.trim().replace(/^#+\s+/, "").replace(/[\uFE0E\uFE0F]/g, "").replace(/[:\s]+$/, "").toLowerCase();
+    const w = (wanted || "").trim();
+    let i = w && w !== "none" ? lines.findIndex((l, k) => levels[k] && (l.trim() === w || clean(l) === clean(w))) : -1;
+    if (i === -1 && taskFallback) i = lines.findIndex((l, k) => levels[k] && /(?:^|[^\p{L}])tasks?(?:[^\p{L}]|$)/iu.test(clean(l)));
+    return i === -1 ? null : { index: i, levels };
+  }
+
+  // Where moved tasks go: the line before the next heading after the Tasks heading.
+  taskSection(lines) {
+    const h = this.findHeading(lines, this.settings.templateHeading, true);
+    if (!h) return null;
+    const next = h.levels.findIndex((lv, k) => k > h.index && lv > 0);
+    return { start: h.index, end: next === -1 ? lines.length : next };
+  }
+
+  insertTasks(content, newLines) {
+    const { lines, nl } = splitLines(content);
+    const section = this.taskSection(lines);
+    let at = section ? section.end : lines.length;
+    const floor = section ? section.start + 1 : 0;
+    while (at > floor && /^\s*(?:[-*+] \[\s*\]\s*)?$/.test(lines[at - 1])) lines.splice(--at, 1); // blanks + bare template boxes
+    lines.splice(at, 0, ...newLines);
+    if (section && at + newLines.length < lines.length) lines.splice(at + newLines.length, 0, "");
+    return { content: lines.join(nl), found: Boolean(section) };
+  }
+
+  removeBlocks(content, blocks) {
+    const { lines, nl } = splitLines(content);
+    const drop = new Set(blocks.flatMap((b) => Array.from({ length: b.end - b.line + 1 }, (_, k) => b.line + k)));
+    const out = [];
+    let seam = false;
+    lines.forEach((line, i) => {
+      if (drop.has(i)) { seam = true; return; }
+      if (seam && !line.trim() && (!out.length || !out[out.length - 1].trim())) return; // no double blank at a seam
+      seam = false;
+      out.push(line);
+    });
+    return out.join(nl);
+  }
+
+  // Open tasks to roll toward `destIso` (null = no hold), as blocks with their lines.
+  collect(content, destIso, range = null) {
+    const s = this.settings;
+    const { lines } = splitLines(content);
+    let tasks = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo");
+    if (range) {
+      tasks = tasks.filter((t) => t.line >= range.from && t.line <= range.to);
+    } else if (s.sourceHeading && s.sourceHeading !== "none") {
+      const h = this.findHeading(lines, s.sourceHeading, false);
+      if (!h) return [];
+      const next = h.levels.findIndex((lv, k) => k > h.index && lv > 0 && lv <= h.levels[h.index]);
+      tasks = tasks.filter((t) => t.line > h.index && (next === -1 || t.end < next));
     }
+    if (destIso && s.holdScheduled) tasks = tasks.filter((t) => !t.scheduled || t.scheduled <= destIso);
+    return tasks.map((t) => {
+      const end = s.rolloverChildren || range ? t.end : t.line;
+      return { ...t, end, lines: lines.slice(t.line, end + 1) };
+    });
+  }
+
+  // Destination is written first, then each source: a failure never loses a task.
+  // sources: [{file, content, blocks, write?(next) → bool}]
+  async moveBlocks(sources, dest, { forceDelete = false, stripTomorrow = false } = {}) {
+    const s = this.settings;
+    const remove = forceDelete || s.deleteOnComplete;
+    const isEmpty = (b) => !b.title && b.lines.slice(1).every((l) => !l.trim());
+    const moved = sources.flatMap((src) => src.blocks).filter((b) => !(s.removeEmptyTodos && isEmpty(b)));
+    const result = { moved: moved.length, empty: 0, found: true, kept: false, removed: remove, changes: [] };
+    result.empty = sources.reduce((n, src) => n + src.blocks.length, 0) - moved.length;
+    if (s.prioritySort) moved.sort((a, b) => rank(b.priority) - rank(a.priority)); // stable
+    if (stripTomorrow) for (const b of moved) b.lines[0] = b.lines[0].replace(/^(\s*[*+-] \[[^\]]*\]\s*)(?:tomorrow|tmrw)(?:\s*[:,-]\s*|\s+)/i, "$1");
+    if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
+    try {
+      if (moved.length) {
+        let old = null;
+        await this.app.vault.process(dest, (c) => {
+          old = c;
+          const r = this.insertTasks(c, moved.flatMap((b) => b.lines));
+          result.found = r.found;
+          return r.content;
+        });
+        result.changes.push({ file: dest, content: old });
+      }
+      for (const src of remove ? sources : []) {
+        const next = this.removeBlocks(src.content, src.blocks);
+        const ok = src.write ? await src.write(next) : await this.writeIfUnchanged(src.file, src.content, next);
+        if (ok) result.changes.push({ file: src.file, content: src.content });
+        else result.kept = true;
+      }
+    } catch (error) {
+      if (result.changes.length) this.notify("Rollover Plus: rollover stopped halfway.", result.changes);
+      throw error;
+    }
+    for (const b of moved) this.log("rolled", b, dest, { from: sources.find((src) => src.blocks.includes(b))?.file.path });
+    return result;
+  }
+
+  async writeIfUnchanged(file, expected, next) {
+    let ok = false;
+    await this.app.vault.process(file, (c) => (c === expected ? ((ok = true), next) : c));
+    return ok;
+  }
+
+  report(r, label) {
+    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const parts = [];
+    if (r.moved && !r.found) parts.push(`No task heading in ${label}'s note: added at the end.`);
+    if (r.moved) parts.push(`${plural(r.moved, "task")} rolled over to ${label}.`);
+    if (r.empty) parts.push(`${plural(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
+    if (r.kept) parts.push("A source note changed meanwhile, so its tasks were kept there.");
+    if (parts.length) this.notify(parts.join("\n"), r.changes);
+  }
+
+  // ------------------------------------------------------------ rollover paths
+  async sourcesFrom(files, destIso) {
+    const out = [];
+    for (const file of files) {
+      const content = await this.app.vault.read(file);
+      const blocks = this.collect(content, destIso);
+      if (blocks.length) out.push({ file, content, blocks });
+    }
+    return out;
+  }
+
+  async rolloverToToday(count = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
+    const dest = this.taskFilePath() ? await this.queueFile() : this.dailyNote(moment());
+    if (!dest) return new Notice("Rollover Plus: create or open today's daily note first.");
+    const sources = await this.sourcesFrom(this.notesBefore(moment(), count), isoOf());
+    if (!sources.length) return new Notice("Rollover Plus: no unfinished tasks in earlier daily notes.");
+    this.report(await this.moveBlocks(sources, dest), this.taskFilePath() ? "the task file" : "today");
+  }
+
+  async autoRollover(file) {
+    const s = this.settings;
+    if (!s.rolloverOnFileCreate || this.busy || !(file instanceof TFile)) return;
+    const todayNote = this.dailyNote(moment());
+    const day = isoOf();
+    if (todayNote?.path !== file.path || (s.lastAutomaticRollover?.day === day && s.lastAutomaticRollover.path === file.path)) return;
+    const notes = s.automaticRolloverSource === "past-week"
+      ? this.notesBefore(moment(), 7)
+      : [this.dailyNote(moment().subtract(1, "day"))].filter(Boolean);
+    await this.run("Automatic rollover", async () => {
+      const sources = await this.sourcesFrom(notes, day);
+      if (!sources.length) return;
+      const dest = this.taskFilePath() ? await this.queueFile() : todayNote;
+      try { this.report(await this.moveBlocks(sources, dest), this.taskFilePath() ? "the task file" : "today"); }
+      finally {
+        s.lastAutomaticRollover = { day, path: file.path }; // never twice a day, even after a partial write
+        await this.save();
+      }
+    });
   }
 
   async rolloverToTomorrow() {
-    const now = obsidian.moment();
-    const currentDailyNote = this.getDailyNoteAtDate(now);
-    if (!currentDailyNote) {
-      new obsidian.Notice("Rollover Plus couldn't find today's daily note.", 6000);
-      return;
-    }
-
-    const sourceContent = await this.app.vault.read(currentDailyNote);
-    const sourceBlocks = this.getRolloverTodoBlocksFromContent(sourceContent);
-    if (sourceBlocks.length === 0) {
-      new obsidian.Notice("Rollover Plus: No unfinished tasks found in today's note.", 4000);
-      return;
-    }
-
-    const prepared = this.prepareTodoBlocks(sourceBlocks, true);
-    const tomorrow = now.clone().add(1, "day");
-    let tomorrowNote = null;
-    if (prepared.lines.length > 0) {
-      tomorrowNote = this.getDailyNoteAtDate(tomorrow);
-      if (!tomorrowNote) {
-        tomorrowNote = await this.createOrGetDailyNote(tomorrow);
-      }
-      if (!tomorrowNote) {
-        new obsidian.Notice(
-          "Rollover Plus couldn't create tomorrow's daily note. Today's tasks were kept.",
-          6000
-        );
-        return;
-      }
-    }
-
-    const result = await this.applyRollover({
-      sourceNote: currentDailyNote,
-      destinationNote: tomorrowNote,
-      sourceContent,
-      sourceBlocks,
-      prepared,
-    });
-    this.showRolloverResult(result, "tomorrow");
+    const src = this.dailyNote(moment());
+    if (!src) return new Notice("Rollover Plus: no daily note for today.");
+    const tomorrow = moment().add(1, "day");
+    const content = await this.app.vault.read(src);
+    const blocks = this.collect(content, isoOf(tomorrow));
+    if (!blocks.length) return new Notice("Rollover Plus: no unfinished tasks in today's note.");
+    const dest = await this.ensureDailyNote(tomorrow);
+    this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
   }
 
-  async rolloverToToday(noteLimit = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
-    const today = obsidian.moment();
-    const todayNote = this.getDailyNoteAtDate(today);
-    if (!todayNote) {
-      new obsidian.Notice(
-        "Rollover Plus couldn't find today's daily note. Create or open it first, then run this command again.",
-        7000
-      );
-      return;
-    }
-
-    let allDailyNotes;
-    try {
-      allDailyNotes = this.getAllConfiguredDailyNotes();
-    } catch (error) {
-      if (!(error instanceof DailyNotesFolderMissingError)) {
-        throw error;
-      }
-      new obsidian.Notice("Rollover Plus couldn't find the daily notes folder.", 6000);
-      return;
-    }
-
-    const previousNotes = this.getRecentDailyNotesBefore(today, allDailyNotes, noteLimit);
-    if (previousNotes.length === 0) {
-      new obsidian.Notice("Rollover Plus: No earlier daily note found.", 4000);
-      return;
-    }
-
-    const sources = [];
-    for (const sourceNote of previousNotes) {
-      const sourceContent = await this.app.vault.read(sourceNote);
-      const sourceBlocks = this.getRolloverTodoBlocksFromContent(sourceContent);
-      if (sourceBlocks.length === 0) continue;
-      sources.push({
-        sourceNote,
-        sourceContent,
-        sourceBlocks,
-        prepared: this.prepareTodoBlocks(sourceBlocks),
-      });
-    }
-    if (sources.length === 0) {
-      new obsidian.Notice("Rollover Plus: No unfinished tasks found in the earlier daily notes.", 4000);
-      return;
-    }
-
-    const result = await this.applyRolloverBatch(sources, todayNote);
-    this.showRolloverResult(result, "today");
-  }
-
-  async rolloverOnDailyNoteOpen(file) {
-    if (!this.settings.rolloverOnFileCreate || this.rolloverInProgress ||
-        !(file instanceof obsidian.TFile)) return;
-
-    const today = obsidian.moment();
-    const todayNote = this.getDailyNoteAtDate(today);
-    if (!todayNote || file.path !== todayNote.path) return;
-
-    const day = today.format("YYYY-MM-DD");
-    const previous = this.settings.lastAutomaticRollover;
-    if (previous?.day === day && previous.path === file.path) return;
-
-    // Yesterday is a direct lookup: only past week scans the daily notes.
-    const sourceNotes = (this.settings.automaticRolloverSource === "past-week"
-      ? this.getRecentDailyNotesBefore(today, this.getAllConfiguredDailyNotes(), 7)
-      : [this.getDailyNoteAtDate(today.clone().subtract(1, "day"))]
-    ).filter((note) => note && note.path !== todayNote.path);
-    if (sourceNotes.length === 0) return;
-
-    return this.runRolloverOperation("Automatic rollover", async () => {
-      const sources = [];
-      for (const sourceNote of sourceNotes) {
-        const sourceContent = await this.app.vault.read(sourceNote);
-        const sourceBlocks = this.getRolloverTodoBlocksFromContent(sourceContent);
-        if (sourceBlocks.length === 0) continue;
-        sources.push({
-          sourceNote,
-          sourceContent,
-          sourceBlocks,
-          prepared: this.prepareTodoBlocks(sourceBlocks),
-        });
-      }
-      if (sources.length === 0) return;
-
-      const previousUndo = this.undoHistory[0];
-      let completed = false;
-      try {
-        const result = await this.applyRolloverBatch(sources, todayNote);
-        completed = true;
-        this.showRolloverResult(result, "today");
-      } finally {
-        // Remember partial writes too, so a source-save failure cannot duplicate tasks
-        // on the next open. Undo remains available and does not trigger another run.
-        if (completed || this.undoHistory[0] !== previousUndo) {
-          this.settings.lastAutomaticRollover = { day, path: todayNote.path };
-          await this.saveSettings();
-        }
-      }
-    });
-  }
-
-  getEditorSelectionRange(editor) {
+  selectedBlocks(editor) {
     const from = editor.getCursor("from");
     const to = editor.getCursor("to");
-    let endLine = to.line;
-    if ((from.line !== to.line || from.ch !== to.ch) && to.ch === 0) {
-      endLine = Math.max(from.line, to.line - 1);
-    }
-    return { from: { ...from }, to: { ...to }, startLine: from.line, endLine };
+    const last = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
+    return this.collect(editor.getValue(), null, { from: from.line, to: last });
   }
 
-  expandSelectedTaskBlock(lines, taskBlock) {
-    if (!this.settings.rolloverChildren) {
-      return taskBlock;
-    }
-
-    const parentIndent = lines[taskBlock.startLine].search(/\S/);
-    let endLine = taskBlock.startLine;
-    while (endLine + 1 < lines.length) {
-      const nextIndent = lines[endLine + 1].search(/\S/);
-      if (nextIndent <= parentIndent) {
-        break;
-      }
-      endLine++;
-    }
-
-    return {
-      startLine: taskBlock.startLine,
-      endLine,
-      lines: lines.slice(taskBlock.startLine, endLine + 1),
-    };
-  }
-
-  getTodoBlocksInSelection(content, selection) {
-    const { lines } = this.splitNoteContent(content);
-    const blocks = this.getTodoBlocksFromContent(content, false)
-      .filter(
-        (block) =>
-          block.startLine >= selection.startLine &&
-          block.startLine <= selection.endLine
-      )
-      .map((block) => this.expandSelectedTaskBlock(lines, block));
-    // A selected parent already includes its children. Do not count them twice.
-    let coveredThrough = -1;
-    return blocks.filter((block) => {
-      if (block.startLine <= coveredThrough) return false;
-      coveredThrough = block.endLine;
+  async sendSelection(editor, file) {
+    const content = editor.getValue();
+    const blocks = this.selectedBlocks(editor);
+    if (!blocks.length) return new Notice("Rollover Plus: put the cursor on an unfinished task, or select some.");
+    const tomorrow = moment().add(1, "day");
+    const dest = await this.ensureDailyNote(tomorrow);
+    if (dest.path === file.path) return new Notice("Rollover Plus: these tasks are already in tomorrow's note.");
+    const write = async (next) => {
+      if (editor.getValue() !== content) return false;
+      this.editorReplace(editor, content, next);
       return true;
-    });
+    };
+    this.report(await this.moveBlocks([{ file, content, blocks, write }], dest, { forceDelete: true, stripTomorrow: true }), "tomorrow");
   }
 
-  sameEditorSelection(editor, selection) {
-    const from = editor.getCursor("from");
-    const to = editor.getCursor("to");
-    return (
-      from.line === selection.from.line &&
-      from.ch === selection.from.ch &&
-      to.line === selection.to.line &&
-      to.ch === selection.to.ch
-    );
+  // ------------------------------------------------------------------- notices & undo
+  notify(message, changes = []) {
+    if (!changes.length) return new Notice(message, 5000);
+    const frag = document.createDocumentFragment();
+    frag.createSpan({ text: `${message} ` });
+    let notice = null;
+    frag.createEl("a", { text: "Undo", href: "#" }).addEventListener("click", (event) => {
+      event.preventDefault();
+      notice?.hide();
+      void this.run("Undo", () => this.undo(changes));
+    });
+    return (notice = new Notice(frag, 8000));
   }
+
+  async undo(changes) {
+    for (const { file, content } of [...changes].reverse()) await this.app.vault.modify(file, content);
+    // Drop today's wins whose task is no longer done after the restore.
+    const day = isoOf();
+    for (const { file, content } of changes) {
+      const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
+      this.state.wins = this.state.wins.filter((w) => w.day !== day || w.path !== file.path || done.has(w.key));
+    }
+    await this.save();
+    this.refresh();
+    new Notice("Undone.");
+  }
+
+  // ------------------------------------------------------------------- log & wins
+  log(type, task, file, extra = {}) {
+    if (!this.settings.eventLog) return;
+    this.state.events.push({ ts: Date.now(), day: isoOf(), type, key: task.key, title: task.title, path: file?.path || null, ...extra });
+    if (this.state.events.length > LOG_CAP) this.state.events.splice(0, this.state.events.length - LOG_CAP);
+    this.saveSoon();
+  }
+
+  async exportLog() {
+    const dir = normalizePath(this.settings.exportFolder || "RolloverPlus");
+    if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    const path = `${dir}/rollover-plus-log-${isoOf()}.json`;
+    const json = JSON.stringify({ exportedAt: new Date().toISOString(), events: this.state.events, wins: this.state.wins }, null, 2);
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) await this.app.vault.modify(existing, json);
+    else await this.app.vault.create(path, json);
+    new Notice(`Exported ${path}`);
+  }
+
+  refresh() {} // step 6
+
+  // ------------------------------------------------------------------- typing in notes
 
   editorReplace(editor, before, after) {
     let a = 0;
@@ -1346,166 +498,207 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     while (b > a && c > a && before[b - 1] === after[c - 1]) { b--; c--; }
     editor.replaceRange(after.slice(a, c), editor.offsetToPos(a), editor.offsetToPos(b));
   }
+}
 
-  async rolloverCurrentSelection(editor, view) {
-    const sourceNote = view?.file || this.app.workspace.getActiveFile();
-    if (!(sourceNote instanceof obsidian.TFile)) {
-      new obsidian.Notice("Rollover Plus: Open a Markdown note and select a task first.", 5000);
-      return;
-    }
-
-    const sourceContent = editor.getValue();
-    const selection = this.getEditorSelectionRange(editor);
-    const selectedBlocks = this.getTodoBlocksInSelection(
-      sourceContent,
-      selection
-    );
-
-    if (selectedBlocks.length === 0) {
-      new obsidian.Notice(
-        "Rollover Plus: Put the cursor on an unfinished Markdown task, or select one or more.",
-        5000
-      );
-      return;
-    }
-
-    const prepared = this.prepareTodoBlocks(selectedBlocks, true);
-    const tomorrow = obsidian.moment().add(1, "day");
-    let tomorrowNote = null;
-    if (prepared.lines.length > 0) {
-      tomorrowNote = this.getDailyNoteAtDate(tomorrow);
-      if (!tomorrowNote) {
-        tomorrowNote = await this.createOrGetDailyNote(tomorrow);
-      }
-      if (!tomorrowNote) {
-        new obsidian.Notice(
-          "Rollover Plus couldn't create tomorrow's daily note. The selected tasks were kept.",
-          6000
-        );
-        return;
-      }
-      if (sourceNote.path === tomorrowNote.path) {
-        new obsidian.Notice(
-          "Rollover Plus: The selected tasks are already in tomorrow's daily note.",
-          5000
-        );
-        return;
-      }
-    }
-
-    const result = await this.applyRollover({
-      sourceNote,
-      destinationNote: tomorrowNote,
-      sourceContent,
-      sourceBlocks: selectedBlocks,
-      prepared,
-      forceDeleteSource: true,
-      sourceWriter: async (updatedSource) => {
-        if (
-          editor.getValue() !== sourceContent ||
-          !this.sameEditorSelection(editor, selection)
-        ) {
-          return false;
-        }
-        this.editorReplace(editor, sourceContent, updatedSource);
-        return true;
-      },
-    });
-    this.showRolloverResult(result, "tomorrow");
+// ============================================================================
+// Settings
+// ============================================================================
+class RolloverSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
   }
 
-  async onload() {
-    await this.loadSettings();
-    this.undoHistory = [];
-    this.undoHistoryTime = new Date();
-    this.rolloverInProgress = false;
+  async templateHeadings() {
+    const { template } = this.plugin.dailyConfig();
+    if (!template) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "")
+      || this.app.vault.getAbstractFileByPath(normalizePath(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof TFile)) return [];
+    const { lines } = splitLines(await this.app.vault.read(file));
+    const levels = headingLevels(lines);
+    return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
+  }
 
-    this.addSettingTab(new RolloverSettingTab(this.app, this));
-
-    this.registerEvent(this.app.workspace.on("file-open", (file) =>
-      this.rolloverOnDailyNoteOpen(file)
-    ));
-    this.app.workspace.onLayoutReady(() => {
-      void this.rolloverOnDailyNoteOpen(this.app.workspace.getActiveFile());
+  getHeadingOptions(templateHeadings, selectedHeading, emptyLabel) {
+    const options = { none: emptyLabel };
+    templateHeadings.forEach((heading) => {
+      options[heading] = heading;
     });
-    this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, view) => {
-      if (!(view?.file instanceof obsidian.TFile) ||
-          this.getTodoBlocksInSelection(editor.getValue(), this.getEditorSelectionRange(editor)).length === 0) return;
-      menu.addItem((item) => item
-        .setTitle("Send selection to tomorrow")
-        .setIcon("calendar-plus")
-        .onClick(() => this.runRolloverOperation("Selection rollover", () =>
-          this.rolloverCurrentSelection(editor, view)
-        ))
+
+    if (
+      selectedHeading &&
+      selectedHeading !== "none" &&
+      !Object.prototype.hasOwnProperty.call(options, selectedHeading)
+    ) {
+      options[selectedHeading] = `${selectedHeading} (saved setting)`;
+    }
+
+    return options;
+  }
+
+  async display() {
+    const templateHeadings = await this.templateHeadings();
+
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Automatic rollover on daily note open")
+      .setDesc(
+        "When you open today's daily note, roll over unfinished tasks from the automatic rollover source below. Runs once per day after finding tasks. Uses your heading and move/copy settings."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.rolloverOnFileCreate)
+          .onChange(async (value) => {
+            this.plugin.settings.rolloverOnFileCreate = value;
+            await this.plugin.saveSettings();
+          })
       );
-    }));
 
-    this.addCommand({
-      id: "rollover-tomorrow",
-      name: "Rollover to tomorrow",
-      callback: () =>
-        this.runRolloverOperation("Rollover to tomorrow", () =>
-          this.rolloverToTomorrow()
-        ),
-    });
+    new Setting(this.containerEl)
+      .setName("Automatic rollover source")
+      .setDesc(
+        "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps. If tasks are copied instead of moved, past week copies them again each day."
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions({ yesterday: "Yesterday", "past-week": "Past week" })
+          .setValue(this.plugin.settings.automaticRolloverSource)
+          .onChange(async (value) => {
+            this.plugin.settings.automaticRolloverSource = value;
+            await this.plugin.saveSettings();
+          })
+      );
 
-    this.addCommand({
-      id: "rollover-today",
-      name: "Rollover to today",
-      callback: () =>
-        this.runRolloverOperation("Rollover to today", () =>
-          this.rolloverToToday()
-        ),
-    });
+    new Setting(this.containerEl)
+      .setName("Daily note folder")
+      .setDesc(
+        "Optional folder override for rollover source and destination notes. Leave blank to use the folder from Daily Notes or Periodic Notes."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("Use Daily Notes setting")
+          .setValue(this.plugin.settings.dailyNoteFolder || "")
+          .onChange(async (value) => {
+            this.plugin.settings.dailyNoteFolder = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
 
-    this.addCommand({
-      id: "rollover-past-week",
-      name: "Rollover to-dos from the past week",
-      checkCallback: (checking) => {
-        if (this.settings.rolloverToTodaySource === "past-week") return false;
-        if (!checking) {
-          void this.runRolloverOperation("Rollover from the last seven daily notes", () =>
-            this.rolloverToToday(7)
-          );
-        }
-        return true;
-      },
-    });
+    new Setting(this.containerEl)
+      .setName("Rollover to today source")
+      .setDesc(
+        "Yesterday uses the most recent earlier daily note. Past week uses the seven most recent earlier notes, even with gaps, and hides the separate past-week command."
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions({ "previous-note": "Yesterday", "past-week": "Past week" })
+          .setValue(this.plugin.settings.rolloverToTodaySource)
+          .onChange(async (value) => {
+            this.plugin.settings.rolloverToTodaySource = value;
+            await this.plugin.saveSettings();
+          })
+      );
 
-    this.addCommand({
-      id: "send-selection-to-tomorrow",
-      name: "Send selection to tomorrow",
-      editorCheckCallback: (checking, editor, ctx) => {
-        if (!ctx.file) return false;
-        if (!checking) {
-          return this.runRolloverOperation("Selection rollover", () =>
-            this.rolloverCurrentSelection(editor, ctx)
-          );
-        }
-        return true;
-      },
-    });
+    new Setting(this.containerEl)
+      .setName("Roll over from heading")
+      .setDesc(
+        "For bulk rollover, only collect unfinished tasks inside this heading. Choose all headings to collect them from the whole source note."
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions(
+            this.getHeadingOptions(
+              templateHeadings,
+              this.plugin.settings.sourceHeading,
+              "All headings"
+            )
+          )
+          .setValue(this.plugin.settings.sourceHeading || "none")
+          .onChange((value) => {
+            this.plugin.settings.sourceHeading = value;
+            this.plugin.saveSettings();
+          })
+      );
 
-    this.addCommand({
-      id: "undo-last-rollover",
-      name: "Undo last rollover",
-      checkCallback: (checking) => {
-        // no history, don't allow undo
-        if (!this.rolloverInProgress && this.undoHistory.length > 0) {
-          if (Date.now() - this.undoHistoryTime.getTime() > 120000) {
-            return false;
-          }
-          if (!checking) {
-            new UndoModal(this).open();
-          }
-          return true;
-        }
-        return false;
-      },
-    });
+    new Setting(this.containerEl)
+      .setName("Roll over to heading")
+      .setDesc(
+        "Place rolled tasks under this heading. Auto-detect uses the first heading containing the word task or tasks, then falls back to the end of the note."
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions(
+            this.getHeadingOptions(
+              templateHeadings,
+              this.plugin.settings.templateHeading,
+              "Auto-detect Tasks heading"
+            )
+          )
+          .setValue(this.plugin.settings.templateHeading || "none")
+          .onChange((value) => {
+            this.plugin.settings.templateHeading = value;
+            this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("Delete tasks from source note")
+      .setDesc(
+        `After tasks are safely added to the destination, remove their exact source blocks. When disabled, bulk rollover commands copy tasks instead. The current-selection command always moves its selected task.`
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.deleteOnComplete || false)
+          .onChange((value) => {
+            this.plugin.settings.deleteOnComplete = value;
+            this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("Remove empty tasks in rollover")
+      .setDesc(
+        `Skip empty task boxes. If source deletion is enabled, empty boxes are cleaned from the source.`
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.removeEmptyTodos || false)
+          .onChange((value) => {
+            this.plugin.settings.removeEmptyTodos = value;
+            this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("Roll over task children")
+      .setDesc(
+        `Move or copy indented Markdown lines beneath each task together with the parent task.`
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.rolloverChildren || false)
+          .onChange((value) => {
+            this.plugin.settings.rolloverChildren = value;
+            this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(this.containerEl)
+      .setName("Done status markers")
+      .setDesc(
+        `Characters that represent done status in checkboxes. Default is "xX-". Add any characters that should be considered as marking a task complete.`
+      )
+      .addText((text) =>
+        text
+          .setValue(this.plugin.settings.doneStatusMarkers || "xX-")
+          .onChange((value) => {
+            this.plugin.settings.doneStatusMarkers = value;
+            this.plugin.saveSettings();
+          })
+      );
   }
 }
 
 RolloverPlusPlugin.helpers = { parseTasks, parseLine };
-
 module.exports = RolloverPlusPlugin;
