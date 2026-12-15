@@ -44,7 +44,7 @@ The arrows at the top of the Queue change this. Press once for **newest first**,
 | To do this | Do that |
 |---|---|
 | Finish a task | Tick its checkbox |
-| See subtasks | Click the count next to the task, such as `1/3`: one of three is done. Click again to hide them. |
+| See subtasks | Click the count next to the task, such as `1/3`: one of three is done. The other tasks are hidden until you click it again. |
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
 | Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
 | Put off all tasks shown | Press the round arrow at the top of the Queue. It is there only when more tasks are waiting. |
@@ -64,7 +64,7 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **Click a win** to see its task, date, tags and second line, if it has one. The second line is written by the [LLM](llm.md).
 - **The text** is the task itself, or the result you wrote in `%%fx: ...%%`.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
-- **If not all fit**, the next ones are shown every five minutes. The line under the title fills up until then. The time stands still while your pointer is on the wins, one is open, or Obsidian is hidden. The **pause** button at the top stops this until you press it again.
+- **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open or Obsidian is hidden. Click the timer to pause, and click again to go on.
 - **The arrows at the top** switch between newest first and oldest first.
 - **To see them all,** click `+N`. They open in a window.
 

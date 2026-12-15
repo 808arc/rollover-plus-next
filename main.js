@@ -304,8 +304,8 @@ var DEFAULTS = {
   // Trail starts with the time nodes shown
   graphLanguage: "English",
   // any language, by name
-  rotateWins: 5,
-  // minutes; 0 = never
+  winSeconds: 30,
+  // until the next win comes up; 0 = never
   winsPaused: false,
   // the pause button at the top of the wins
   keepWins: true,
@@ -1541,6 +1541,41 @@ function finishWithTasks(app, file, task, markers) {
   return lines;
 }
 
+// src/sand-timer.js
+var NS = "http://www.w3.org/2000/svg";
+var ROWS = [7, 7, 6, 5, 3, 2];
+var STEP = 1.45;
+var GLASS = "M3 1h14M3 23h14M4 1c0 6 5 8 5 11s-5 5-5 11M16 1c0 6-5 8-5 11s5 5 5 11";
+var SPOTS = ROWS.flatMap((n, row) => Array.from({ length: n }, (_, i) => [10 + (i - (n - 1) / 2) * STEP, 2.9 + row * 1.4]).sort(([a], [b]) => Math.abs(a - 10) - Math.abs(b - 10)));
+var GRAINS = SPOTS.length;
+var still = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+function sandTimer(parent) {
+  const add = (to, tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    to.append(el);
+    return el;
+  };
+  const svg = add(parent, "svg", { class: "rp-glass", viewBox: "0 0 20 24" });
+  add(svg, "path", { d: GLASS });
+  const above = SPOTS.map(([cx, cy]) => add(svg, "circle", { cx, cy, r: 0.6 }));
+  const below = SPOTS.map(([cx, cy]) => add(svg, "circle", { cx, cy: 24 - cy, r: 0.6 }));
+  let shown = null;
+  return (fallen, turned = false) => {
+    if (fallen === shown && !turned) return;
+    above.forEach((grain, i) => grain.classList.toggle("is-off", i < fallen));
+    below.forEach((grain, i) => grain.classList.toggle("is-off", i >= fallen));
+    if (!still()) {
+      if (turned) svg.animate?.({ transform: ["rotate(-180deg)", "none"] }, { duration: 700, easing: "ease-in-out" });
+      else if (shown !== null && fallen === shown + 1) {
+        const [x, y] = SPOTS[fallen - 1];
+        below[fallen - 1].animate?.({ transform: [`translate(${10 - x}px, ${y - 12}px)`, `translate(${10 - x}px, 0)`, "none"] }, { duration: 650, easing: "ease-in" });
+      }
+    }
+    shown = fallen;
+  };
+}
+
 // src/queue.js
 var MIN_WINS = 4;
 var SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
@@ -1561,10 +1596,11 @@ var withQueue = (Base) => class extends Base {
     const file = await this.queueFile(create);
     const queue = await this.queueTasks(file);
     if (el.querySelector(EDITING)) return;
+    const scrolled = el.querySelector(".rp-list.is-focus")?.scrollTop || 0;
     el.empty();
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const wins = this.latestWins();
-    const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
+    const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash rp-block" : "rp-dash rp-block rp-single" });
     const hidden = queue.length - limit;
     const qList = this.panel(grid, "Queue", {
       hidden,
@@ -1572,22 +1608,38 @@ var withQueue = (Base) => class extends Base {
       onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit))
     });
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
-    for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
-    if (!s.winsPanel) return;
+    const focus = queue.find((t) => t.key === this.focused && t.children.length);
+    const look = (key) => {
+      this.focused = key;
+      this.refresh();
+    };
+    for (const task of focus ? [focus] : queue.slice(0, limit)) this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key));
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
+    if (focus) this.keepHeight(qList, rows, scrolled);
+    if (!s.winsPanel) return;
     const wList = this.panel(grid, "Wins", {
       hidden: wins.length - rows,
       sort: wins.length > 1 && "winSort",
-      timer: s.rotateWins > 0 && wins.length > rows
+      timer: s.winSeconds > 0 && wins.length > rows
     });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     const draw = () => {
-      const from = wins.length > rows ? this.winTurn * rows % wins.length : 0;
+      const from = wins.length > rows ? this.winTurn % wins.length : 0;
       for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w);
     };
     draw();
-    this.winLists.set(wList, draw);
+    const glass = wList.parentElement.querySelector(".rp-sand");
+    this.winLists.set(wList, { draw, timer: glass && sandTimer(glass) });
     this.drawTimers();
+  }
+  // One task with its subtasks takes no more room than the list it replaced. A fade shows that there is more below.
+  keepHeight(list, rows, scrolled) {
+    list.addClass("is-focus");
+    list.style.setProperty("--rp-rows", String(rows));
+    const fade = () => list.toggleClass("has-more", list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+    list.addEventListener("scroll", fade);
+    list.scrollTop = scrolled;
+    fade();
   }
   // Open tasks that are not held, in the order of the queue.
   async queueTasks(file) {
@@ -1626,25 +1678,33 @@ var withQueue = (Base) => class extends Base {
     const orders = SORTS[setting];
     this.settings[setting] = orders[(orders.indexOf(this.settings[setting]) + 1) % orders.length];
     if (setting === "winSort") this.winTurn = 0;
+    else this.focused = null;
     await this.save();
     this.refresh();
   }
-  // Wins that do not fit take turns. Only their list is redrawn, so a task being edited or swiped is left alone.
+  // Wins that do not fit take turns: the top one leaves and the next comes up from below.
+  // Only their list is redrawn, so a task being edited or swiped is left alone.
   turnWins(turn = this.winTurn + 1) {
     this.winTurn = turn;
     this.winsTurnedAt = Date.now();
-    for (const [list, draw] of this.shownWinLists()) {
+    for (const [list, { draw }] of this.shownWinLists()) {
+      const old = list.firstElementChild;
       list.empty();
       draw();
-      list.animate?.({ opacity: [0, 1] }, 500);
+      if (!old?.animate || still()) continue;
+      const last = list.lastElementChild, height = `${last.offsetHeight}px`, gap = `-${getComputedStyle(list).rowGap}`;
+      list.prepend(old);
+      const timing = { duration: 700, easing: "ease-in-out" };
+      last.animate({ height: ["0px", height], marginTop: [gap, "0px"], opacity: [0, 1] }, timing);
+      old.animate({ height: [height, "0px"], marginBottom: ["0px", gap], opacity: [1, 0] }, timing).onfinish = () => old.remove();
     }
-    this.drawTimers();
+    this.drawTimers(true);
   }
-  // The line under the title fills up until the next wins are shown.
-  drawTimers() {
-    const { winsPaused, rotateWins } = this.settings;
-    const gone = winsPaused || !rotateWins ? 0 : Math.min(1, (Date.now() - this.winsTurnedAt) / (rotateWins * 6e4));
-    for (const list of this.shownWinLists().keys()) list.parentElement.style.setProperty("--rp-gone", gone.toFixed(4));
+  // The grains fall until the next win comes up.
+  drawTimers(turned = false) {
+    const every = this.settings.winSeconds * 1e3;
+    const fallen = Math.min(GRAINS, Math.floor((Date.now() - this.winsTurnedAt) / every * GRAINS));
+    for (const { timer } of this.shownWinLists().values()) timer?.(fallen, turned);
   }
   async pauseWins() {
     this.settings.winsPaused = !this.settings.winsPaused;
@@ -1656,15 +1716,15 @@ var withQueue = (Base) => class extends Base {
     for (const list of this.winLists.keys()) if (!list.isConnected) this.winLists.delete(list);
     return this.winLists;
   }
-  // Runs every second. Nobody should lose a win they are reading: time stands still while the pointer is
-  // on the wins, one is open, or the window is hidden.
+  // Runs every second. Time stands still while a win is open or the window is hidden. The pointer does not
+  // count: a phone has none, and it may just have been left there.
   autoTurnWins() {
     const now = Date.now(), passed = now - (this.winsTickedAt || now);
     this.winsTickedAt = now;
     const lists = [...this.shownWinLists().keys()];
-    const every = this.settings.rotateWins * 6e4;
+    const every = this.settings.winSeconds * 1e3;
     if (!every || !lists.length || this.settings.winsPaused) return;
-    if (document.hidden || lists.some((list) => list.querySelector(".rp-details") || list.parentElement.matches(":hover"))) {
+    if (document.hidden || lists.some((list) => list.querySelector(".rp-details"))) {
       this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
     } else if (now - this.winsTurnedAt >= every) this.turnWins();
     else this.drawTimers();
@@ -1699,14 +1759,15 @@ var withQueue = (Base) => class extends Base {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const order = sort && this.settings[sort];
     const [icon, mark] = order !== SORTS[sort]?.[0] && MARKS[order] || ["arrow-up-down", ""];
-    const head = panel.createDiv({ cls: timer ? "rp-head rp-timed" : "rp-head", text: label + mark });
+    const head = panel.createDiv({ cls: "rp-head", text: label + mark });
     if (timer) {
-      const { winsPaused, rotateWins } = this.settings;
+      const { winsPaused, winSeconds } = this.settings;
       const b = head.createEl("button", {
         cls: "clickable-icon rp-timer",
-        attr: { "aria-label": winsPaused ? "Show other wins again" : `Other wins every ${count(rotateWins, "minute")}. Click to pause` }
+        attr: { "aria-label": winsPaused ? "Show other wins again" : `The next win comes up every ${count(winSeconds, "second")}. Click to pause` }
       });
-      (0, import_obsidian9.setIcon)(b, winsPaused ? "play" : "pause");
+      if (winsPaused) (0, import_obsidian9.setIcon)(b, "play");
+      else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
     if (sort) {
@@ -1724,15 +1785,15 @@ var withQueue = (Base) => class extends Base {
     }
     return panel.createDiv({ cls: "rp-list" });
   }
-  taskRow(list, file, task) {
+  // `open` = its subtasks are shown, onFold = its count was clicked.
+  taskRow(list, file, task, open, onFold) {
     const s = this.settings;
     const item = list.createDiv({ cls: "rp-item" });
     if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
-    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
     if (s.inlineEditing) this.attachEdit(text, file, task);
-    const open = this.unfolded.has(task.key);
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
@@ -1741,10 +1802,7 @@ var withQueue = (Base) => class extends Base {
         text: `${done}/${task.children.length}`,
         attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(open) }
       });
-      fold.onclick = () => {
-        if (!this.unfolded.delete(task.key)) this.unfolded.add(task.key);
-        this.refresh();
-      };
+      fold.onclick = onFold;
     }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
@@ -1805,6 +1863,7 @@ var withQueue = (Base) => class extends Base {
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key];
     if (this.unfolded.delete(task.key)) this.unfolded.add(key);
+    if (this.focused === task.key) this.focused = key;
     this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
@@ -1914,6 +1973,7 @@ var withQueue = (Base) => class extends Base {
       this.log("skipped", task, file);
       counts[task.key] = last;
     }
+    this.focused = null;
     await this.save();
     this.refresh();
   }
@@ -1926,6 +1986,7 @@ var withQueue = (Base) => class extends Base {
     this.log("skipped", task, file);
     const counts = this.skipsToday();
     counts[task.key] = (counts[task.key] || 0) + 1;
+    this.focused = null;
     await this.save();
     this.refresh();
   }
@@ -1968,7 +2029,12 @@ var withFullList = (Base) => class extends Base {
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
       const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort" });
-      for (const task of queue) this.taskRow(list2, file, task);
+      for (const task of queue) {
+        this.taskRow(list2, file, task, this.unfolded.has(task.key), () => {
+          if (!this.unfolded.delete(task.key)) this.unfolded.add(task.key);
+          this.refresh();
+        });
+      }
       return;
     }
     const wins = this.latestWins();
@@ -3700,7 +3766,10 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
-    text("rotateWins", "Rotate wins", "Minutes until the Wins panel shows the next ones, when not all fit. 0 = never.", (v) => Math.max(0, parseInt(v, 10) || 0));
+    text("winSeconds", "Rotate wins", "Seconds until the next win comes up, when not all fit. 0 = never.", (v) => {
+      const n = parseInt(v, 10) || 0;
+      return n > 0 ? Math.max(5, n) : 0;
+    });
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -3801,7 +3870,9 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
 var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian19.Plugin)))))))))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
-    this.settings = { ...DEFAULTS, ...saved };
+    const { rotateWins } = saved;
+    delete saved.rotateWins;
+    this.settings = { ...DEFAULTS, ...rotateWins === 0 && { winSeconds: 0 }, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
@@ -3812,6 +3883,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;
     this.unfolded = /* @__PURE__ */ new Set();
+    this.focused = null;
     this.winsTurnedAt = Date.now();
     this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 1e3));
     this.lineCounts = /* @__PURE__ */ new WeakMap();

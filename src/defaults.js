@@ -51,7 +51,7 @@ export const DEFAULTS = {
   winPhrases: true,
   graphTime: true, // Trail starts with the time nodes shown
   graphLanguage: "English", // any language, by name
-  rotateWins: 5, // minutes; 0 = never
+  winSeconds: 30, // until the next win comes up; 0 = never
   winsPaused: false, // the pause button at the top of the wins
   keepWins: true, // the block also shows wins from earlier days
   tonePhrases: false,

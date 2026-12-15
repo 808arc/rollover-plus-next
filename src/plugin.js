@@ -36,7 +36,9 @@ import { RolloverSettingTab } from "./settings";
 class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
-    this.settings = { ...DEFAULTS, ...saved };
+    const { rotateWins } = saved; // 5.5.0: minutes
+    delete saved.rotateWins;
+    this.settings = { ...DEFAULTS, ...(rotateWins === 0 && { winSeconds: 0 }), ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
@@ -47,7 +49,8 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;
-    this.unfolded = new Set(); // tasks whose subtasks are shown
+    this.unfolded = new Set(); // tasks whose subtasks are shown in the full list
+    this.focused = null; // the only task a block shows, with its subtasks
     this.winsTurnedAt = Date.now();
     this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 1000));
     this.lineCounts = new WeakMap();

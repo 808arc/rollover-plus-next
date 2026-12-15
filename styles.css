@@ -32,9 +32,17 @@
 .rp-head button:first-of-type { margin-left: auto; }
 .rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
 .rp-dash .rp-sort.is-sorted { opacity: 1; color: var(--interactive-accent); }
-.rp-timed { position: relative; }
-.rp-timed::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--interactive-accent); transform: scaleX(var(--rp-gone, 0)); transform-origin: left; transition: transform 1s linear; }
-@media (prefers-reduced-motion: reduce) { .rp-timed::after { transition: none; } }
+.rp-glass { width: 20px; height: 24px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; }
+.rp-glass circle { fill: var(--interactive-accent); stroke: none; transition: opacity .3s; }
+.rp-glass .is-off { opacity: 0; }
+.rp-win { overflow: hidden; }
+.rp-list.is-focus { overflow-y: auto; height: calc(var(--rp-rows) * (24px + var(--size-4-1)) - var(--size-4-1)); }
+.rp-list.is-focus .rp-row { position: sticky; top: 0; z-index: 1; background: var(--background-primary); }
+.rp-list.is-focus .rp-sub { min-height: 24px; margin-top: var(--size-4-1); scroll-snap-align: end; } /* level with the wins */
+.rp-list.is-focus { scroll-snap-type: y proximity; }
+.rp-list.has-more { mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+@media (min-width: 601px) { .rp-block .rp-row .rp-text:not([contenteditable]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } } /* one line each, level with the wins */
+@media (max-width: 600px) { .rp-list.is-focus { height: auto; } .rp-list.has-more { mask-image: none; } }
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
 
