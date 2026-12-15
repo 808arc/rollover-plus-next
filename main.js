@@ -280,7 +280,7 @@ var DEFAULTS = {
   eventLog: true,
   queueLimit: 4,
   queueSort: "priority",
-  // or newest, oldest: the button at the top of the queue
+  // or newest, oldest, custom: the button at the top of the queue
   winSort: "newest",
   // or oldest
   taskFile: "RolloverPlus/Tasks.md",
@@ -1311,6 +1311,8 @@ function mergeState(a = {}, b = {}) {
     graphReset,
     checkedAt: Math.max(a.checkedAt || 0, b.checkedAt || 0),
     skips: mergeCounts(a.skips, b.skips),
+    order: [a.order, b.order].filter((x) => x?.at > cleared).sort((x, y) => y.at - x.at || (JSON.stringify(x) < JSON.stringify(y) ? 1 : -1))[0] || null,
+    // the one made last
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
@@ -1461,7 +1463,7 @@ var withHistory = (Base) => class extends Base {
     this.saveSoon();
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, order: null, cleared: Date.now() });
     await this.clearVersions();
     await this.save();
     this.refresh();
@@ -1574,6 +1576,93 @@ function finishWithTasks(app, file, task, markers) {
   return lines;
 }
 
+// src/drag.js
+var HOLD = 400;
+var EDGE = 18;
+var scrollerOf = (el) => {
+  for (let e = el; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+  return null;
+};
+function attachDrag(item, ignore, onDrop, onCancel) {
+  let start = null, dragging = false, y = 0, hold = null, timer = null, before = null;
+  const place = () => {
+    const middle = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+    while (item.nextElementSibling && middle(item.nextElementSibling) < y) item.before(item.nextElementSibling);
+    while (item.previousElementSibling && middle(item.previousElementSibling) > y) item.after(item.previousElementSibling);
+  };
+  const begin = () => {
+    dragging = true;
+    before = [...item.parentElement.children];
+    item.addClass("is-dragging");
+    window.getSelection?.()?.removeAllRanges();
+    try {
+      item.setPointerCapture?.(start.id);
+    } catch {
+    }
+    const scroller = scrollerOf(item.parentElement);
+    timer = scroller && setInterval(() => {
+      const r = scroller.getBoundingClientRect();
+      const by = y < r.top + EDGE ? -3 : y > r.bottom - EDGE ? 3 : 0;
+      if (by) {
+        scroller.scrollTop += by;
+        place();
+      }
+    }, 16);
+  };
+  const end = (dropped) => {
+    clearTimeout(hold);
+    clearInterval(timer);
+    start = null;
+    if (!dragging) return;
+    dragging = false;
+    item.removeClass("is-dragging");
+    const stop = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    item.addEventListener("click", stop, true);
+    setTimeout(() => item.removeEventListener("click", stop, true), 0);
+    if (dropped && [...item.parentElement.children].some((el, i) => el !== before[i])) onDrop();
+    else onCancel();
+  };
+  item.addEventListener("pointerdown", (e) => {
+    if (e.button > 0 || e.target.closest(ignore)) return;
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    y = e.clientY;
+    if (e.pointerType === "touch") hold = setTimeout(() => start && begin(), HOLD);
+  });
+  item.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dx = Math.abs(e.clientX - start.x), dy = Math.abs(e.clientY - start.y);
+    if (!dragging) {
+      if (e.pointerType === "touch") {
+        if (dx > 8 || dy > 8) {
+          clearTimeout(hold);
+          start = null;
+        }
+        return;
+      }
+      if (dy < 6 || dy < dx) return;
+      begin();
+    }
+    e.stopImmediatePropagation();
+    y = e.clientY;
+    place();
+  });
+  item.addEventListener("pointerup", () => end(true));
+  item.addEventListener("pointercancel", () => end(false));
+  item.addEventListener("lostpointercapture", () => end(true));
+  item.addEventListener("touchmove", (e) => {
+    if (dragging) e.preventDefault();
+  }, { passive: false });
+  item.addEventListener("contextmenu", (e) => {
+    if (dragging) e.preventDefault();
+  });
+}
+
 // src/sand-timer.js
 var NS = "http://www.w3.org/2000/svg";
 var ROWS = [7, 7, 6, 5, 3, 2];
@@ -1611,18 +1700,22 @@ function sandTimer(parent) {
 
 // src/queue.js
 var MIN_WINS = 4;
-var SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
-var ICONS = { newest: "arrow-down", oldest: "arrow-up" };
+var SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest"] };
+var ICONS = { newest: "arrow-down", oldest: "arrow-up", custom: "grip-vertical" };
 var TITLES = { Queue: "Inbox" };
-var ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first" };
+var ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first", custom: "your order" };
+var ORDER_CAP = 500;
+var IN_BLOCK = 50;
 var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
 var EDITING = "[contenteditable='true']";
+var NO_GRAB = `input, button, .rp-text${EDITING}`;
+var BUSY2 = `${EDITING}, .is-dragging`;
 var withQueue = (Base) => class extends Base {
   refresh() {
     for (const r of [...this.renderers]) {
       if (!r.el.isConnected) this.renderers.delete(r);
-      else if (!r.el.querySelector(EDITING)) void r.fn();
+      else if (!r.el.querySelector(BUSY2)) void r.fn();
     }
     this.refreshGraph();
   }
@@ -1631,8 +1724,10 @@ var withQueue = (Base) => class extends Base {
     if (!s.dashboard) return el.empty();
     const file = await this.queueFile(create);
     const queue = await this.queueTasks(file);
-    if (el.querySelector(EDITING)) return;
-    const scrolled = [...el.querySelectorAll(".rp-list")].map((list) => list.scrollTop);
+    if (el.querySelector(BUSY2)) return;
+    const places = this.places.get(el) || {};
+    this.places.set(el, places);
+    for (const list of el.querySelectorAll(".rp-list")) places[list.dataset.view] = list.scrollTop;
     el.empty();
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const wins = this.latestWins();
@@ -1649,9 +1744,13 @@ var withQueue = (Base) => class extends Base {
       this.focused = key;
       this.refresh();
     };
-    for (const task of focus ? [focus] : queue.slice(0, limit)) this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key));
+    const view = { sorts: s, sortedAt: this.sortedAt };
+    (focus ? [focus] : queue.slice(0, IN_BLOCK)).forEach((task, i) => {
+      const item = this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key), !focus && view);
+      item.toggleClass("is-more", i >= limit);
+    });
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
-    if (focus) this.keepHeight(qList, rows, scrolled[0]);
+    this.keepHeight(qList, rows, places, `queue ${focus?.key || ""}`, focus);
     if (!s.winsPanel) return;
     const wList = this.panel(grid, "Wins", {
       hidden: wins.length - rows,
@@ -1667,28 +1766,31 @@ var withQueue = (Base) => class extends Base {
     const draw = () => {
       if (win) return this.winRow(wList, win, true, () => lookAt(null));
       const from = wins.length > rows ? this.winTurn % wins.length : 0;
-      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, false, () => lookAt(w.key));
+      for (const [i, w] of [...wins.slice(from), ...wins.slice(0, from)].slice(0, IN_BLOCK).entries()) {
+        this.winRow(wList, w, false, () => lookAt(w.key)).toggleClass("is-more", i >= rows);
+      }
     };
     draw();
-    if (win) this.keepHeight(wList, rows, scrolled[1]);
+    this.keepHeight(wList, rows, places, `wins ${win?.key || ""}`, win);
     const glass = wList.parentElement.querySelector(".rp-sand");
-    this.winLists.set(wList, { draw, timer: glass && sandTimer(glass) });
+    this.winLists.set(wList, { draw, rows, timer: glass && sandTimer(glass) });
     this.drawTimers();
   }
-  // One task with its subtasks takes no more room than the list it replaced. The rest can be scrolled to.
-  keepHeight(list, rows, scrolled) {
-    list.addClass("is-focus");
+  // Both lists are `rows` high, whatever they hold. The rest can be scrolled to.
+  keepHeight(list, rows, places, view, focus) {
+    list.toggleClass("is-focus", Boolean(focus));
     list.style.setProperty("--rp-rows", String(rows));
-    list.scrollTop = scrolled || 0;
+    list.dataset.view = view;
+    list.scrollTop = places[view] || 0;
   }
   // Open tasks that are not held, in the order of the queue.
-  async queueTasks(file) {
+  async queueTasks(file, order) {
     const s = this.settings, today = isoOf();
     const content = file ? await this.app.vault.cachedRead(file) : "";
-    return parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort(this.queueOrder(s.queueRotation && this.state.skips[today] || {}));
+    return parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort(this.queueOrder(s.queueRotation && this.state.skips[today] || {}, order));
   }
   // One entry per task: its latest win and how often it was won. Subtasks are behind the count of their task.
-  latestWins() {
+  latestWins(order = this.settings.winSort) {
     const stacks = /* @__PURE__ */ new Map();
     for (const w of this.state.wins) {
       if (w.day !== isoOf() && !this.settings.keepWins) continue;
@@ -1696,13 +1798,19 @@ var withQueue = (Base) => class extends Base {
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
     }
-    const way = this.settings.winSort === "oldest" ? -1 : 1;
+    const way = order === "oldest" ? -1 : 1;
     return [...stacks.values()].sort((a, b) => way * (b.ts - a.ts));
   }
   // Tasks put off today come last in every order.
-  queueOrder(skips) {
+  queueOrder(skips, queueSort = this.settings.queueSort) {
     const put = (t) => skips[t.key] || 0;
-    const { queueSort } = this.settings;
+    if (queueSort === "custom" && this.state.order) {
+      const { keys, day, back } = this.state.order;
+      const placed = new Map(keys.map((key, i) => [key, i]));
+      const at = (t) => placed.get(t.key) ?? keys.length;
+      const later = (t) => day === isoOf() && put(t) <= back[t.key] ? 0 : put(t);
+      return (a, b) => later(a) - later(b) || at(a) - at(b) || a.line - b.line;
+    }
     if (queueSort !== "newest" && queueSort !== "oldest") {
       return (a, b) => put(a) - put(b) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line;
     }
@@ -1715,14 +1823,37 @@ var withQueue = (Base) => class extends Base {
     const way = queueSort === "newest" ? -1 : 1;
     return (a, b) => put(a) - put(b) || way * (since(a) - since(b) || a.line - b.line);
   }
-  async nextSort(setting) {
-    const orders = SORTS[setting];
-    this.settings[setting] = orders[(orders.indexOf(this.settings[setting]) + 1) % orders.length];
-    if (setting === "winSort") {
-      this.winTurn = 0;
-      this.focusedWin = null;
-    } else this.focused = null;
-    this.sortedAt[setting] = Date.now();
+  // view = {sorts, sortedAt}: the blocks share one, in the settings; a window has its own.
+  async nextSort(setting, view) {
+    const orders = SORTS[setting].filter((x) => x !== "custom" || this.state.order);
+    await this.useSort(setting, orders[(orders.indexOf(view.sorts[setting]) + 1) % orders.length], view);
+  }
+  async useSort(setting, order, view) {
+    view.sorts[setting] = order;
+    view.sortedAt[setting] = Date.now();
+    if (view.sorts === this.settings) {
+      this.places = /* @__PURE__ */ new WeakMap();
+      if (setting === "winSort") {
+        this.winTurn = 0;
+        this.focusedWin = null;
+      } else this.focused = null;
+      await this.save();
+    }
+    this.refresh();
+  }
+  // The user's own order, as `keys` are shown now that `key` was moved. It stays until it is changed.
+  async reorder(keys, key, view) {
+    const day = isoOf(), skips = this.state.skips[day] || {}, old = this.state.order;
+    const was = view.sorts.queueSort === "custom" && old?.keys || [];
+    const kept = new Set(was);
+    const next = keys.filter((k) => k === key || !skips[k] || !kept.has(k));
+    was.forEach((k, i) => {
+      if (!next.includes(k)) next.splice(i ? next.indexOf(was[i - 1]) + 1 : 0, 0, k);
+    });
+    const back = { ...old?.day === day && old.back, ...skips[key] && { [key]: skips[key] } };
+    this.state.order = { keys: next.slice(0, ORDER_CAP), at: Date.now(), day, back };
+    if (view.sorts.queueSort !== "custom") view.sortedAt.queueSort = Date.now();
+    view.sorts.queueSort = "custom";
     await this.save();
     this.refresh();
   }
@@ -1731,16 +1862,31 @@ var withQueue = (Base) => class extends Base {
   turnWins(turn = this.winTurn + 1) {
     this.winTurn = turn;
     this.winsTurnedAt = Date.now();
-    for (const [list, { draw }] of this.shownWinLists()) {
+    for (const [list, { draw, rows }] of this.shownWinLists()) {
+      const redraw = () => {
+        list.empty();
+        draw();
+      };
       const old = list.firstElementChild;
-      list.empty();
-      draw();
-      if (!old?.animate || still()) continue;
-      const last = list.lastElementChild, height = `${last.offsetHeight}px`, gap = `-${getComputedStyle(list).rowGap}`;
-      list.prepend(old);
-      const timing = { duration: 700, easing: "ease-in-out" };
-      last.animate({ height: ["0px", height], marginTop: [gap, "0px"], opacity: [0, 1] }, timing);
-      old.animate({ height: [height, "0px"], marginBottom: ["0px", gap], opacity: [1, 0] }, timing).onfinish = () => old.remove();
+      if (!old?.animate) redraw();
+      else if (still()) {
+        list.animate({ opacity: [1, 0] }, { duration: 350, easing: "ease-in", fill: "forwards" }).onfinish = (e) => {
+          redraw();
+          list.animate({ opacity: [0, 1] }, { duration: 550, easing: "ease-out" });
+          e.target.cancel();
+        };
+      } else {
+        redraw();
+        list.addClass("is-turning");
+        const next = list.children[rows - 1], height = `${next.offsetHeight}px`, gap = `-${getComputedStyle(list).rowGap}`;
+        list.prepend(old);
+        const timing = { duration: 1e3, easing: "cubic-bezier(.45, 0, .15, 1)" };
+        next.animate({ height: ["0px", height], marginTop: [gap, "0px"], opacity: [0, 1] }, timing);
+        old.animate({ height: [height, "0px"], marginBottom: ["0px", gap], opacity: [1, 0] }, timing).onfinish = () => {
+          old.remove();
+          list.removeClass("is-turning");
+        };
+      }
     }
     this.drawTimers(true);
   }
@@ -1760,7 +1906,7 @@ var withQueue = (Base) => class extends Base {
     for (const list of this.winLists.keys()) if (!list.isConnected) this.winLists.delete(list);
     return this.winLists;
   }
-  // Runs every second. Time stands still while a win is open or the window is hidden. The pointer does not
+  // Runs every second. Time stands still while a win is open, the list is scrolled or the window is hidden. The pointer does not
   // count: a phone has none, and it may just have been left there.
   autoTurnWins() {
     const now = Date.now(), passed = now - (this.winsTickedAt || now);
@@ -1768,7 +1914,7 @@ var withQueue = (Base) => class extends Base {
     const lists = [...this.shownWinLists().keys()];
     const every = this.settings.winSeconds * 1e3;
     if (!every || !lists.length || this.settings.winsPaused) return;
-    if (document.hidden || lists.some((list) => list.matches(".is-focus"))) {
+    if (document.hidden || lists.some((list) => list.matches(".is-focus") || list.scrollTop > 0)) {
       this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
     } else if (now - this.winsTurnedAt >= every) this.turnWins();
     else this.drawTimers();
@@ -1794,7 +1940,7 @@ var withQueue = (Base) => class extends Base {
       row.addClass("is-link");
       row.onclick = onFold;
     }
-    if (!open) return;
+    if (!open) return item;
     const about = item.createDiv({ cls: "rp-details" });
     for (const line of details) about.createDiv({ text: line });
     for (const { title, depth } of w.steps || []) {
@@ -1803,12 +1949,13 @@ var withQueue = (Base) => class extends Base {
       (0, import_obsidian9.setIcon)(step.createSpan({ cls: "rp-check" }), "check");
       step.createSpan({ text: title });
     }
+    return item;
   }
-  panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
+  panel(grid, label, { hidden = 0, sort, timer, onReroll, view = { sorts: this.settings, sortedAt: this.sortedAt } } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
-    const order = sort && this.settings[sort];
+    const order = sort && view.sorts[sort];
     const head = panel.createDiv({ cls: "rp-head", text: TITLES[label] || label });
-    const ago = Date.now() - (this.sortedAt[sort] || 0);
+    const ago = Date.now() - (view.sortedAt[sort] || 0);
     if (ago < SAID) {
       const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
       said.style.animationDelay = `${-ago}ms`;
@@ -1817,7 +1964,12 @@ var withQueue = (Base) => class extends Base {
       const b = head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
       if (ICONS[order]) (0, import_obsidian9.setIcon)(b, ICONS[order]);
       else b.setText("!");
-      b.onclick = () => this.nextSort(sort);
+      b.onclick = () => this.nextSort(sort, view);
+      if (order !== this.settings[sort]) {
+        const pin = head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } });
+        (0, import_obsidian9.setIcon)(pin, "pin");
+        pin.onclick = () => this.useSort(sort, order, { sorts: this.settings, sortedAt: this.sortedAt });
+      }
     }
     if (timer) {
       const { winsPaused, winSeconds } = this.settings;
@@ -1840,9 +1992,19 @@ var withQueue = (Base) => class extends Base {
     return panel.createDiv({ cls: "rp-list" });
   }
   // `open` = its subtasks are shown, onFold = its count was clicked.
-  taskRow(list, file, task, open, onFold) {
+  // view = where it can be dragged to another place.
+  taskRow(list, file, task, open, onFold, view) {
     const s = this.settings;
     const item = list.createDiv({ cls: "rp-item" });
+    item.dataset.key = task.key;
+    if (view) {
+      attachDrag(
+        item,
+        NO_GRAB,
+        () => void this.reorder([...list.children].map((x) => x.dataset.key), task.key, view),
+        () => this.refresh()
+      );
+    }
     if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
@@ -1874,6 +2036,7 @@ var withQueue = (Base) => class extends Base {
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
     }
+    return item;
   }
   // The count of finished subtasks, such as 1/6, or 6 for a win. A click shows or hides them.
   foldButton(row, text, open, onFold) {
@@ -1921,6 +2084,8 @@ var withQueue = (Base) => class extends Base {
     if (skips?.[task.key]) skips[key] = skips[task.key];
     if (this.unfolded.delete(task.key)) this.unfolded.add(key);
     if (this.focused === task.key) this.focused = key;
+    const { order } = this.state;
+    if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => k === task.key ? key : k), at: Date.now() };
     this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
@@ -1934,7 +2099,7 @@ var withQueue = (Base) => class extends Base {
   attachSwipe(el, onSwipe) {
     let sx = 0, sy = 0, dx = 0, active = false, horizontal = false;
     el.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(`input, button, ${EDITING}`) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
+      if (e.target.closest(NO_GRAB) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
       sx = e.clientX;
       sy = e.clientY;
       dx = 0;
@@ -2031,6 +2196,7 @@ var withQueue = (Base) => class extends Base {
       counts[task.key] = last;
     }
     this.focused = null;
+    this.places = /* @__PURE__ */ new WeakMap();
     await this.save();
     this.refresh();
   }
@@ -2058,7 +2224,9 @@ var ListModal = class extends import_obsidian10.Modal {
   }
   onOpen() {
     this.titleEl?.setText(TITLES[this.label] || this.label);
-    this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label) };
+    const { queueSort, winSort } = this.plugin.settings;
+    const view = { sorts: { queueSort, winSort }, sortedAt: {} };
+    this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label, view) };
     this.plugin.renderers.add(this.entry);
     void this.entry.fn();
   }
@@ -2078,10 +2246,10 @@ var withFullList = (Base) => class extends Base {
   openFullList(label) {
     new ListModal(this.app, this, label).open();
   }
-  async renderFullList(el, label) {
+  async renderFullList(el, label, view) {
     const file = await this.queueFile();
-    const queue = label === "Queue" ? await this.queueTasks(file) : [];
-    if (el.querySelector(EDITING)) return;
+    const queue = label === "Queue" ? await this.queueTasks(file, view.sorts.queueSort) : [];
+    if (el.querySelector(BUSY2)) return;
     el.empty();
     const fold = (key) => () => {
       if (!this.unfolded.delete(key)) this.unfolded.add(key);
@@ -2089,12 +2257,12 @@ var withFullList = (Base) => class extends Base {
     };
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
-      const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort" });
-      for (const task of queue) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key));
+      const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort", view });
+      for (const task of queue) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key), view);
       return;
     }
-    const wins = this.latestWins();
-    const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort" });
+    const wins = this.latestWins(view.sorts.winSort);
+    const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort", view });
     for (const w of wins) this.winRow(list, w, this.unfolded.has(`win:${w.key}`), fold(`win:${w.key}`));
   }
 };
@@ -3939,6 +4107,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;
     this.unfolded = /* @__PURE__ */ new Set();
+    this.places = /* @__PURE__ */ new WeakMap();
     this.sortedAt = {};
     this.focused = this.focusedWin = null;
     this.winsTurnedAt = Date.now();

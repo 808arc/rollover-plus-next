@@ -4,18 +4,23 @@
 
 ### Added
 
+- Drag a task up or down to make your own order. On a touch screen, hold it first. The order is kept on the next days and becomes a choice of the sort button.
+- Both lists scroll, so tasks and wins that do not fit can be reached without opening the window. On a phone, use `+N`.
 - Sort buttons at the top of the Queue (by priority, newest first or oldest first) and Wins (newest or oldest first). The sign on the button shows the order: `!`, ↓ or ↑. The new order also appears next to the title for a moment. The choice is remembered.
 - Wins show what got better, in two to four words, such as `Health improved`. The LLM bases this on the tags in Trail, how often you did the task and its subtasks. Without an LLM, or if its answer only repeats the task, the task's area decides. Click the win to see the task.
 - A win with subtasks shows how many you finished. They no longer take up lines of their own.
 - A sand timer at the top of Wins shows when the next win comes up. Click it to pause.
-- The time stands still while a win is open or Obsidian is hidden.
+- The time stands still while a win is open, the list is scrolled down or Obsidian is hidden.
 
 ### Fixed
 
+- Swiping a task sideways for **Later** did not start in Live Preview.
 - Subtasks inside subtasks are indented in the Queue. They looked like subtasks of the main task.
 
 ### Changed
 
+- Wins change with a smooth movement, or a fade if your system is set to reduce motion.
+- Sorting in the window that `+N` opens does not change the dashboard. The pin there uses that order in the dashboard too.
 - Subtasks in the Queue are folded, so each task takes one line. A count such as `1/3` shows how many are done. Click it to see only that task with its subtasks, in the same space. Click again to go back.
 - The Queue is titled **Inbox** in the block. Settings and commands still call it Queue.
 - No frame appears around the block when you point at it.

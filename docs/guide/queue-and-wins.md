@@ -46,12 +46,15 @@ The first button at the top of the Queue changes this. Its sign shows the order:
 | Finish a task | Tick its checkbox |
 | See subtasks | Click the count next to the task, such as `1/3`: one of three is done. The other tasks are hidden until you click it again. |
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
+| Make your own order | Drag a task up or down. On a touch screen, hold it first. |
 | Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
 | Put off all tasks shown | Press the round arrow at the top of the Queue. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click it. Enter saves, Escape cancels. |
 
-`+N` at the top is the number of tasks that do not fit. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too.
+**Your own order** is kept on the next days. New tasks come last in it, and a task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
+
+Scroll the list to see tasks that do not fit (on a phone, use `+N`). `+N` at the top is their number. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too. Sorting there does not change the dashboard, unless you press the pin.
 
 When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
 
@@ -65,7 +68,7 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **The text** says what got better, such as `Health improved`. It is the result you wrote in `%%fx: ...%%`, or the [LLM](llm.md)'s text, or a fixed one for the task's area in [Trail](trail.md). If none of these is known, you see the task itself.
 - **A number** such as `6` is how many subtasks you finished with it. Unfinished ones are not shown.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
-- **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open or Obsidian is hidden. Click the timer to pause, and click again to go on.
+- **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open, the list is scrolled down or Obsidian is hidden. Click the timer to pause, and click again to go on.
 - **The arrow at the top** switches between newest first (↓) and oldest first (↑).
 - **To see them all,** click `+N`. They open in a window.
 

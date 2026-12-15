@@ -74,6 +74,7 @@ export function mergeState(a = {}, b = {}) {
     graphReset,
     checkedAt: Math.max(a.checkedAt || 0, b.checkedAt || 0),
     skips: mergeCounts(a.skips, b.skips),
+    order: [a.order, b.order].filter((x) => x?.at > cleared).sort((x, y) => y.at - x.at || (JSON.stringify(x) < JSON.stringify(y) ? 1 : -1))[0] || null, // the one made last
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),

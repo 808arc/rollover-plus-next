@@ -338,8 +338,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (n, day = TODAY, ts = at - n) => ({ id: `w${n}`, day, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts });
     const old = obsidian.moment(`${D(-1)} 14:38`);
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins: [w(1), w(2), w(3), w(4), w(5), w(6, D(-1), old.valueOf())] } });
-    const names = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
-    const when = () => [...el.querySelectorAll(".rp-when")].map((x) => x.textContent);
+    const names = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-win .rp-text")].map((x) => x.textContent).join();
+    const when = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-when")].map((x) => x.textContent);
     assert.strictEqual(names(), "k1,k2,k3,k4");
     assert.deepStrictEqual(when(), Array(4).fill("09:04"));
     plugin.autoTurnWins();
@@ -801,8 +801,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const wins = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: i + 1 }));
     for (const [tasks, want] of [[6, 6], [1, 4], [12, 8]]) {
       const { el } = await setup(`## Tasks\n${Array.from({ length: tasks }, (_, i) => `- [ ] q${i}`).join("\n")}\n`, { queueLimit: 8, _state: { wins } });
-      assert.strictEqual(el.querySelectorAll(".rp-win").length, want);
-      assert.strictEqual(el.querySelectorAll(".rp-row").length, Math.min(tasks, 8));
+      assert.strictEqual(el.querySelectorAll(".rp-item:not(.is-more) .rp-win").length, want);
+      assert.strictEqual(el.querySelectorAll(".rp-item:not(.is-more) .rp-row").length, Math.min(tasks, 8));
     }
   });
   await t("subjects: names are cleaned, junk is refused, loops end", () => {
@@ -1087,7 +1087,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   });
   await t("queue: one button puts off all shown tasks and brings up the hidden ones", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n", { queueLimit: 2 });
-    const shown = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join();
+    const shown = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-row .rp-text")].map((x) => x.textContent).join();
     const press = async () => { el.querySelector(".rp-reroll").click(); await tick(); return shown(); };
     plugin.state.skips = { [TODAY]: { c: 3 } };
     plugin.refresh(); await tick();
@@ -1176,6 +1176,91 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(plugin.settings.winSeconds, 0);
     assert.ok(!("rotateWins" in plugin.settings));
     assert.strictEqual((await setup("", { rotateWins: 5 })).plugin.settings.winSeconds, 30);
+  });
+  const inWindow = async (el, n, fn) => {
+    const { open, close } = obsidian.Modal.prototype;
+    let modal;
+    obsidian.Modal.prototype.open = function () { modal = this; document.body.append(this.contentEl); this.onOpen(); };
+    obsidian.Modal.prototype.close = function () { this.onClose(); };
+    try { el.querySelectorAll(".rp-more")[n].click(); await tick(); await fn(modal.contentEl); modal.close(); }
+    finally { Object.assign(obsidian.Modal.prototype, { open, close }); }
+  };
+  const order = (el) => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join("");
+  // Drags row `from` to where row `to` is. Rows are 28px high.
+  const drag = async (el, from, to, type = "mouse", wait = 0) => {
+    const rows = [...el.querySelectorAll(".rp-row")].map((x) => x.parentElement), list = rows[0].parentElement, item = rows[from];
+    for (const r of rows) r.getBoundingClientRect = () => { const top = [...list.children].indexOf(r) * 28; return { top, height: 28, bottom: top + 28 }; };
+    const fire = (name, y) => item.dispatchEvent(Object.assign(new window.Event(name, { bubbles: true, cancelable: true }), { clientX: 100, clientY: y, button: 0, pointerId: 1, pointerType: type }));
+    fire("pointerdown", from * 28 + 14);
+    await tick(wait);
+    fire("pointermove", from * 28 + 14 + Math.sign(to - from) * 7);
+    fire("pointermove", to * 28 + 14 + Math.sign(to - from) * 2);
+    fire("pointerup", to * 28 + 14);
+    item.querySelector(".rp-text").click();
+    await tick();
+  };
+  await t("lists: everything is there to scroll to; the timer waits meanwhile", async () => {
+    const wins = Array.from({ length: 60 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: i + 1 }));
+    const { plugin, el } = await setup("## Tasks\n" + "abcdef".split("").map((x) => `- [ ] ${x}\n`).join(""), { _state: { wins } });
+    assert.strictEqual(order(el), "abcdef");
+    assert.deepStrictEqual([el.querySelectorAll(".rp-win").length, el.querySelectorAll(".rp-more")[1].textContent], [50, "+56"]);
+    const list = el.querySelectorAll(".rp-list")[1];
+    list.scrollTop = 40;
+    plugin.winsTurnedAt = 0; plugin.winsTickedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "k59");
+    plugin.refresh(); await tick();
+    assert.strictEqual(el.querySelectorAll(".rp-list")[1].scrollTop, 40, "a redraw keeps the place");
+    el.querySelectorAll(".rp-list")[1].scrollTop = 0;
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "k58");
+  });
+  await t("window: sorting there leaves the block alone until it is pinned", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c\n- [ ] d\n- [ ] e\n");
+    await inWindow(el, 0, async (w) => {
+      assert.strictEqual(w.querySelector(".rp-pin"), null);
+      w.querySelector(".rp-sort").click(); await tick();
+      assert.deepStrictEqual([order(w), order(el), plugin.settings.queueSort], ["edcba", "bacde", "priority"]);
+      w.querySelector(".rp-pin").click(); await tick();
+      assert.deepStrictEqual([order(w), order(el), (await plugin.loadData()).queueSort, w.querySelector(".rp-pin")], ["edcba", "edcba", "newest", null]);
+    });
+  });
+  await t("queue: dragging makes an order of its own, which stays the next day", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c\n- [ ] d\n");
+    el.parentElement.setAttribute("contenteditable", "true"); // as in Live Preview
+    const text = tasks();
+    assert.strictEqual(order(el), "bacd");
+    await drag(el, 3, 0);
+    assert.deepStrictEqual([order(el), plugin.settings.queueSort, tasks()], ["dbac", "custom", text]);
+    assert.strictEqual(el.querySelector(".rp-text[contenteditable='true']"), null, "the end of a drag is not a click");
+    assert.deepStrictEqual((await plugin.loadData())._state.order.keys, ["d", "b", "a", "c"]);
+    plugin.state.skips = { [TODAY]: { d: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "bacd", "put off = last for today");
+    await drag(el, 2, 0);
+    assert.strictEqual(order(el), "cbad");
+    plugin.state.skips = { [D(-1)]: { d: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "dcba", "back in its place the next day");
+    plugin.state.skips = { [TODAY]: { d: 1 } }; plugin.refresh(); await tick();
+    await drag(el, 3, 1);
+    assert.strictEqual(order(el), "cdba", "a drag brings back what was put off");
+    await plugin.app.vault.modify(plugin.app.vault.getAbstractFileByPath(TF), "## Tasks\n- [ ] new\n" + tasks().split("\n").slice(1).join("\n"));
+    plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "cdbanew", "new ones come last");
+    el.querySelector(".rp-sort").click(); await tick();
+    assert.strictEqual(plugin.settings.queueSort, "priority");
+    for (const want of ["newest", "oldest", "custom"]) { el.querySelector(".rp-sort").click(); await tick(); assert.strictEqual(plugin.settings.queueSort, want); }
+    assert.strictEqual(order(el), "cdbanew", "kept while other orders were used");
+    el.parentElement.removeAttribute("contenteditable");
+  });
+  await t("queue: on a touch screen a task moves only after it was held; the newest order wins a sync", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    await drag(el, 0, 2, "touch");
+    assert.deepStrictEqual([order(el), plugin.state.order], ["abc", undefined]);
+    plugin.refresh(); await tick();
+    await drag(el, 0, 2, "touch", 450);
+    assert.strictEqual(order(el), "bca");
+    const { mergeState } = Plugin.helpers;
+    const x = { order: { keys: ["a"], at: 1 } }, y = { order: { keys: ["b"], at: 2 } };
+    assert.deepStrictEqual([mergeState(x, y).order.keys, mergeState(y, x).order.keys, mergeState(x, { cleared: 5 }).order], [["b"], ["b"], null]);
   });
   await t("queue: a subtask inside a subtask is indented further", async () => {
     const { el } = await setup("## Tasks\n- [ ] move\n    - [ ] pack\n        - [ ] glasses\n            - [ ] wrap\n        - [ ] boxes\n\t- [ ] keys\n");

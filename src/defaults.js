@@ -31,7 +31,7 @@ export const DEFAULTS = {
   splitSubtasks: true,
   eventLog: true,
   queueLimit: 4,
-  queueSort: "priority", // or newest, oldest: the button at the top of the queue
+  queueSort: "priority", // or newest, oldest, custom: the button at the top of the queue
   winSort: "newest", // or oldest
   taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
