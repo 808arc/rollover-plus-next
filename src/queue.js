@@ -1,6 +1,6 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, moment, setIcon } from "obsidian";
-import { isoOf } from "./defaults";
+import { isoOf, stamp } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
@@ -28,7 +28,6 @@ export const withQueue = (Base) => class extends Base {
     el.empty(); // after the await, so overlapping renders cannot stack
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const skips = (s.queueRotation && this.state.skips[today]) || {};
-    const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers)
       .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
       .sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority)
@@ -39,19 +38,45 @@ export const withQueue = (Base) => class extends Base {
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
     }
-    const wins = [...stacks.values()]
-      .sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
+    const wins = [...stacks.values()].sort((a, b) => b.ts - a.ts);
 
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
-    const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
+    const hidden = queue.length - limit;
+    const qList = this.panel(grid, "Queue", hidden, s.queueRotation && (() => this.later(file, queue[0])),
+      s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)));
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.sendToEnd("winReviews", wins[0].id));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.turnWins());
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+    const draw = () => {
+      const from = wins.length > rows ? (this.winTurn * rows) % wins.length : 0;
+      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, today);
+    };
+    draw();
+    this.winLists.set(wList, draw);
+  }
+
+  // Wins that do not fit take turns. Only their list is redrawn, so a task being edited or swiped is left alone.
+  turnWins(turn = this.winTurn + 1) {
+    this.winTurn = turn;
+    this.winsTurnedAt = Date.now();
+    for (const [list, draw] of this.shownWinLists()) { list.empty(); draw(); }
+  }
+
+  shownWinLists() {
+    for (const list of this.winLists.keys()) if (!list.isConnected) this.winLists.delete(list);
+    return this.winLists;
+  }
+
+  // Runs every minute. Waits while a win is open or the window is hidden.
+  autoTurnWins() {
+    const lists = [...this.shownWinLists().keys()];
+    const every = this.settings.rotateWins * 60000;
+    if (!every || !lists.length || document.hidden || Date.now() - this.winsTurnedAt < every) return;
+    if (!lists.some((list) => list.querySelector(".rp-details"))) this.turnWins();
   }
 
   // One line, like a task. A click shows what it was about.
@@ -61,9 +86,11 @@ export const withQueue = (Base) => class extends Base {
     setIcon(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text: w.outcome });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const date = w.day !== today && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
+    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
     const details = [
-      [w.outcome !== w.title && w.title, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      [w.outcome !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
       path.join(" › "),
       w.buff,
     ].filter(Boolean);
@@ -75,11 +102,16 @@ export const withQueue = (Base) => class extends Base {
     };
   }
 
-  panel(grid, label, hidden, onMore) {
+  panel(grid, label, hidden, onMore, onReroll) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const head = panel.createDiv({ cls: "rp-head", text: label });
+    if (onReroll) {
+      const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
+      setIcon(b, "rotate-cw");
+      b.onclick = onReroll;
+    }
     if (hidden > 0) {
-      const more = head.createEl(onMore ? "button" : "span", { cls: "rp-more", text: `+${hidden}` });
+      const more = head.createEl(onMore ? "button" : "span", { cls: onMore ? "clickable-icon rp-more" : "rp-more", text: `+${hidden}` });
       if (onMore) more.onclick = onMore;
     }
     return panel.createDiv({ cls: "rp-list" });
@@ -246,16 +278,28 @@ export const withQueue = (Base) => class extends Base {
     this.notify(`Dropped "${task.title}"`, [change]);
   }
 
-  async later(file, task) {
-    this.log("skipped", task, file);
-    await this.sendToEnd("skips", task.key);
+  // Later for every task shown, so the hidden ones take their place.
+  async laterAll(file, queue, limit) {
+    const counts = this.skipsToday();
+    const last = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1; // behind all others, however often those were put off
+    for (const task of queue.slice(0, limit)) {
+      this.log("skipped", task, file);
+      counts[task.key] = last;
+    }
+    await this.save();
+    this.refresh();
   }
 
-  // Sends a task ("skips") or a win ("winReviews") to the end of today's list, so the hidden ones come up.
-  async sendToEnd(list, key) {
+  // How often each task was put off today; earlier days are dropped.
+  skipsToday() {
     const day = isoOf();
-    const counts = (this.state[list] = { [day]: this.state[list][day] || {} })[day]; // keep today only
-    counts[key] = (counts[key] || 0) + 1;
+    return (this.state.skips = { [day]: this.state.skips[day] || {} })[day];
+  }
+
+  async later(file, task) {
+    this.log("skipped", task, file);
+    const counts = this.skipsToday();
+    counts[task.key] = (counts[task.key] || 0) + 1;
     await this.save();
     this.refresh();
   }

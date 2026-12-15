@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic } from "./categories";
+import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -68,7 +68,10 @@ const knownTopics = (topics = {}) => {
   });
   return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
 };
-const checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
+const checkTask = (t) => {
+  const subjects = checkSubjects(t?.subjects);
+  return { ...checkArea(t), subjects, action: checkAction(t?.action, subjects), short: short(checkShort(t?.short), 3, 24) || "" };
+};
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 // A bridge that never answers must not keep a request, and with it a regeneration, open forever.
@@ -127,6 +130,15 @@ export class LLM {
     }
   }
 
+  // For answers that build the graph: one that breaks the rules goes back once, with a list of what is wrong.
+  async graphJSON(system, user) {
+    const first = await this.callJSON(system, user);
+    const faults = first ? graphFaults(first) : [];
+    if (!faults.length) return first;
+    const second = await this.callJSON(system, `${user}\n\nYour last answer broke the rules:\n- ${faults.join("\n- ")}\nReturn the whole answer again, corrected.`);
+    return second && graphFaults(second).length < faults.length ? second : first; // what is still wrong is dropped by the checks
+  }
+
   async post(url, headers, body) {
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0;) await this.sleep(left + Math.random() * 1000); // not all at once
@@ -153,8 +165,8 @@ export class LLM {
 
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
   async label(title, today, topics) {
-    const j = await this.callJSON(
-      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
+    const j = await this.graphJSON(
+      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
       + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
       + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`,
@@ -169,8 +181,8 @@ export class LLM {
   async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
-    const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
+    const j = await this.graphJSON(
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
       + graphRules(s.graphPrompt) + knownTopics(topics)
       + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. `
       + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
@@ -184,10 +196,24 @@ export class LLM {
     return { wins, topics: checkTopics(j.subjects) };
   }
 
+  // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.
+  async translate(words, language) {
+    const names = words.map(() => null);
+    for (let tries = 0; tries < 2 && names.includes(null); tries++) {
+      const j = await this.callJSON(
+        `Translate these labels of a task graph into ${JSON.stringify(language)}. Return ONLY JSON {"names":[{"n":number,"name":string}]}, one entry per line, same numbers. `
+        + "name = the everyday word, at most 4 words, no articles, no notes in brackets. (verb) = an action: use the form a to-do list uses. Names of people, places and companies: as usually written in that language.",
+        words.map((word, i) => (names[i] ? null : `${i + 1}. ${word}`)).filter(Boolean).join("\n"),
+      );
+      for (const { n, name } of Array.isArray(j?.names) ? j.names.filter(Boolean) : []) if (words[n - 1]) names[n - 1] ||= short(String(name ?? "").replace(/\(.*?\)/g, ""), 4, 32);
+    }
+    return names;
+  }
+
   // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
   async connect(titles, from, size, topics) {
-    const j = await this.callJSON(
-      `Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
+    const j = await this.graphJSON(
+      `Return ONLY JSON {"tasks":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
       + graphRules(this.settings().graphPrompt) + knownTopics(topics)
       + '"related": up to 3 numbers from the whole list.',
       numbered(titles),

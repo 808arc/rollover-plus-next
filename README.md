@@ -8,7 +8,7 @@ Move unfinished tasks between daily notes without copying and pasting. Rollover 
 - **Send selection to tomorrow:** Send the selected task or tasks from any Markdown note to tomorrow's note, from the command palette, a hotkey, or the editor's right-click menu.
 - **Quick capture task:** Type one task from anywhere, without opening a note. See [Quick capture](#quick-capture).
 - **Export event log (JSON):** Save the event log to a file. See [Event log](#event-log).
-- **Open self-study graph** and **Export self-study graph (JSON):** See [Self-study graph](#self-study-graph).
+- **Open Trail** and **Export Trail (JSON):** See [Trail](#trail).
 
 ![Rollover Plus Next moving sample tasks into today's note](assets/rollover-plus.gif)
 
@@ -195,8 +195,8 @@ limit: 4
 
 The `limit: 4` line is optional. It sets how many tasks each list shows, from 1 to 99. Without it, the **Visible tasks** setting is used (default 4). The two lists sit side by side, or one above the other on narrow screens.
 
-- **Queue:** open tasks from the task file (or from today's note, if the task file is blank). Tasks you postponed today come last. Otherwise the order is priority, then scheduled date, then position in the note. Held tasks are not shown. `+N` shows how many are hidden. Clicking `+N` postpones the top task in the Queue, or shows the next win in Wins.
-- **Wins:** tasks you finished today, shown by their outcome text (or task text).
+- **Queue:** open tasks from the task file (or from today's note, if the task file is blank). Tasks you postponed today come last. Otherwise the order is priority, then scheduled date, then position in the note. Held tasks are not shown. `+N` shows how many are hidden. Clicking `+N` postpones the top task in the Queue, or shows the next wins in Wins.
+- **Wins:** finished tasks, newest first, shown by their outcome text (or task text) and when you finished them: the time for today, the date for earlier days. Click a win to see both.
 
 Each Queue task has a checkbox (finish it), a **Later** button (move it down for today), and a **Drop** button (mark it dropped). Swiping a task sideways on a phone or tablet does the same as **Later**. Subtasks have their own checkboxes, and ticking the last open one also finishes the task above it.
 
@@ -252,8 +252,10 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 - **Visible tasks** [4]: how many tasks each list in the block shows by default. A `limit:` line in the block overrides it. Allowed values are 1 to 99.
 - **Show the block** [on]: off leaves the code blocks empty.
 - **Wins panel**, **Edit in the queue**, **Later button**, **Swipe for later**, **Drop button**, **Finish the parent with its last subtask** [all on]: turn off the parts you don't want.
+- With **Later button** on, the Queue header also has a button that puts off all tasks shown and brings up the next ones. It appears when some tasks are hidden.
 - **Keep earlier wins** [on]: wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as `×3`. Off shows only today's wins.
 - Each win takes one line, and the panel has as many rows as the queue, but at least four. Click a win for its task, date, tags and second line. `+N` brings up the others.
+- **Rotate wins** [5]: minutes until the Wins panel shows the next ones, when not all fit. It starts again from the newest when you finish a task, and waits while you have a win open. 0 turns it off.
 - **Win phrases** [on]: wins show the task's `%%fx: ...%%` outcome. Off shows the task text.
 - **Stock phrase for other wins** [off]: wins without an outcome show a fixed phrase, such as `Open loop closed`.
 - **Win tone** [Plain]: the style of stock phrases and of LLM phrases.
@@ -262,7 +264,7 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 
 - **Record events** [on]: keep a log of created, rolled, skipped, completed, dropped and moved tasks. Turning it off stops new events; existing ones stay.
 - **Export folder** [`RolloverPlus`]: where the export commands write their JSON files.
-- **Self-study graph** [on]: the graph tab, its ribbon icon and its commands.
+- **Trail** [on]: the graph tab, its ribbon icon and its commands.
 - **Clear event log**: removes all recorded events and wins. It asks for a second click and cannot be undone.
 
 ### LLM
@@ -285,14 +287,18 @@ When **Record events** is on, Rollover Plus Next keeps a record of what happened
 
 Run **Export event log (JSON)** from the command palette to save them as `rollover-plus-log-YYYY-MM-DD.json` in the export folder. Running it again on the same day replaces that day's file.
 
-## Self-study graph
+## Trail
 
-**Open self-study graph** (also on the ribbon) draws your tasks, their categories, wins, days and notes as a graph. It is built from the event log, so it starts empty and needs **Record events** on.
+**Open Trail** (also on the ribbon) draws your tasks, their tags, your wins and when tasks were added as a graph. It is built from the event log, so it starts empty and needs **Record events** on.
 
-- Click anything to open its page at the side: what it is part of, what it includes, its tasks and its wins. The links there lead to the next page.
+- Click anything to open its page at the side: what it is part of, what it includes, its tasks. A finished task also shows when you finished it, with its win phrase. The links there lead to the next page.
 - Drag a node to move it, and the background to move around. Scroll or pinch to zoom. **Reset layout** goes back to the start.
 - Double-click a task or note to open its note in a new tab, or use **Open note** on its page.
-- The buttons at the top show or hide each kind. Days and notes start hidden.
+- The buttons at the top show or hide each kind. **Task** is open tasks, **Win** is finished ones.
+- Tasks are drawn with a label of up to three words, without articles and `#tags`. Their page has the full text. Labels that would cover each other appear as you zoom in.
+- With the LLM on, a task is linked to its **Action** and its tags: `call mom` and `позвонить маме` both lead to Call and Mom, and share one node. Its page lists both. An answer that breaks these rules is sent back to the LLM once, and whatever is still wrong is not used.
+- The names are in English unless you set **Trail language** and press **Rename everything**. That changes only what is shown: tags, links and your corrections stay, and you can switch back at any time. Tags you typed in a note stay as you wrote them.
+- **Time** shows when a task was added: a task from 2020-10-10 14:38 leads to 38, inside 14, inside 10, inside 10, inside 2020. Parts that lead to only one next step share a node, such as `2020-10`. If only the day is known, it ends there. Open a day to get to its daily note.
 - **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
 - **Regenerate…** asks the LLM to sort your tasks, name their subjects, link related ones (coloured lines) and write the phrases of your wins. It opens a menu that shows how many tasks and wins each choice covers:
   - **Fill in what's missing** leaves everything that already has tags or a phrase as it is.
@@ -308,10 +314,11 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 - **Expenses** is a separate yes or no: does doing this task pay for something? `pay rent` and `buy milk` do. `clean the apartment`, `cook dinner` and `send an invoice` do not.
 - An expense is shown as `Finances › Expenses › Shelter`; anything else only by its area.
 - With the LLM on, a task also gets one or two subjects, such as `#phone` or `#netflix`. A subject can sit inside a broader one, and always leads up to one area: Treats › subscription › netflix. The same subject is reused for later tasks. These tags exist only in the plugin; your notes are not changed.
+- A task whose text names a subject you already have gets it too, also without the LLM: `fix desktop phone` is about `#phone`. `call mom` is about `#mom`, not the phone.
 - To correct a tag, open its page in the graph. **Move to…** puts it under another area or subject, and its tasks follow. **Merge into…** makes it another name for an existing one; **Separate** on that page undoes it. On a task's page you can change its area and tags, and whether it is an expense. Corrections stay when you regenerate.
 - To decide yourself, write a tag in the task, such as `#finances/expenses/shelter` or `#home/garden`. It is used exactly as written, and the first tag counts.
 
-**Export self-study graph (JSON)** saves it as `self-study-graph-YYYY-MM-DD.json` in the export folder.
+**Export Trail (JSON)** saves it as `trail-YYYY-MM-DD.json` in the export folder.
 
 ## LLM (optional)
 
@@ -322,7 +329,8 @@ When it is on:
 - a task you type gets a suggested priority and outcome, unless it already has them;
 - a win gets a short everyday phrase, if it has no outcome of its own, and a second line about what is better now. Both use the **Win tone**. A repeated task keeps the text it already has;
 - new tasks and wins get subject tags, see [Areas and expenses](#areas-and-expenses);
-- **Regenerate…** in the [self-study graph](#self-study-graph) sends the text of the tasks and wins it covers, and of up to 300 tasks in total to find links between them.
+- **Rename everything** sends the names in Trail: tags, actions and task labels. With another language set, new ones are sent as they appear;
+- **Regenerate…** in [Trail](#trail) sends the text of the tasks and wins it covers, and of up to 300 tasks in total to find links between them.
 
 **Graph prompt** holds the rules for sorting tasks into areas, expenses and subjects. Change it as you like, and use the arrow next to it to get the default back. The list of areas and the answer format are always added, so a changed prompt cannot invent new areas.
 

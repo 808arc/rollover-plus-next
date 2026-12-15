@@ -172,6 +172,7 @@ export const withCapture = (Base) => class extends Base {
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
     this.learn(task.key, label, label.topics);
+    void this.renameGraph();
     this.saveSoon();
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
