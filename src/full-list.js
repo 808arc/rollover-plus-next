@@ -34,12 +34,12 @@ export const withFullList = (Base) => class extends Base {
     el.empty();
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
-      const list = this.panel(grid, count(queue.length, "task"), { sortable: queue.length > 1 });
+      const list = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort" });
       for (const task of queue) this.taskRow(list, file, task);
       return;
     }
     const wins = this.latestWins();
-    const list = this.panel(grid, count(wins.length, "win"));
+    const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort" });
     for (const w of wins) this.winRow(list, w);
   }
 };

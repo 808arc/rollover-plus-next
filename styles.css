@@ -15,7 +15,11 @@
 .rp-note, .rp-details { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .rp-details { padding-left: var(--size-4-6); overflow-wrap: anywhere; }
 .rp-check { color: var(--color-green); }
-.rp-sub { padding-left: var(--size-4-6); }
+.rp-sub { padding-left: calc(var(--size-4-6) * (1 + var(--rp-depth, 0))); }
+.rp-dash .rp-fold { flex: none; height: 20px; padding: 0 var(--size-4-2); border-radius: 10px; background: var(--background-modifier-border); box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
+.rp-dash .rp-fold:hover, .rp-dash .rp-fold.is-open { color: var(--interactive-accent); }
+@media (hover: none) { .rp-dash .rp-fold { height: 28px; border-radius: 14px; } }
+.rp-item.is-folded .rp-sub { display: none; }
 .rp-sub.is-done span { text-decoration: line-through; }
 /* Buttons of the block. One width for all, so those of the header stand above those of the rows. */
 .rp-actions { display: flex; }
@@ -25,9 +29,12 @@
 .rp-dash .rp-drop:hover, .rp-dash .rp-drop:focus-visible { color: var(--text-error); }
 @media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; opacity: 1; --icon-size: 18px; } } /* no hover to bring them up */
 .rp-item { touch-action: pan-y; }
-.rp-sort, .rp-reroll { margin-left: auto; }
-.rp-sort + .rp-reroll { margin-left: 0; }
-.rp-dash .rp-sort.is-active { opacity: 1; color: var(--interactive-accent); }
+.rp-head button:first-of-type { margin-left: auto; }
+.rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
+.rp-dash .rp-sort.is-sorted { opacity: 1; color: var(--interactive-accent); }
+.rp-timed { position: relative; }
+.rp-timed::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--interactive-accent); transform: scaleX(var(--rp-gone, 0)); transform-origin: left; transition: transform 1s linear; }
+@media (prefers-reduced-motion: reduce) { .rp-timed::after { transition: none; } }
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
 

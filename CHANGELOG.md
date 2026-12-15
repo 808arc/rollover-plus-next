@@ -5,9 +5,16 @@
 ### Added
 
 - A sort button at the top of the Queue: by priority, newest first or oldest first. The choice is remembered.
+- A sort button at the top of Wins: newest first or oldest first.
+- Wins no longer change while you read them: the time stands still while the pointer is on them, one is open, or Obsidian is hidden. The line under the title fills up until the next ones appear, and a button pauses this.
+
+### Fixed
+
+- Subtasks inside subtasks are indented in the Queue. They looked like subtasks of the main task.
 
 ### Changed
 
+- Subtasks in the Queue are folded, so each task takes one line. A count such as `1/3` shows how many are done. Click it to see them.
 - `+N` at the top of the Queue or Wins opens all tasks or all wins in a window. You can tick, edit, put off and drop tasks there too. Before, it only showed the next ones.
 
 ## 5.5.0

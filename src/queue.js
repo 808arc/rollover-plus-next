@@ -1,14 +1,15 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, moment, setIcon } from "obsidian";
-import { isoOf, stamp } from "./defaults";
+import { count, isoOf, stamp } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 
 const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
-// The orders the sort button goes through: icon, what the header adds to its label.
-const SORTS = { priority: ["arrow-up-down", ""], newest: ["arrow-down", " · newest first"], oldest: ["arrow-up", " · oldest first"] };
+// The orders each sort button goes through, its setting first. The usual order has no mark.
+const SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
+const MARKS = { newest: ["arrow-down", " · newest first"], oldest: ["arrow-up", " · oldest first"] };
 const CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/; // written by the Tasks plugin
 export const EDITING = "[contenteditable='true']";
 
@@ -34,14 +35,16 @@ export const withQueue = (Base) => class extends Base {
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
     const hidden = queue.length - limit;
     const qList = this.panel(grid, "Queue", {
-      hidden, sortable: queue.length > 1, onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)),
+      hidden, sort: queue.length > 1 && "queueSort", onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)),
     });
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    const wList = this.panel(grid, "Wins", { hidden: wins.length - rows });
+    const wList = this.panel(grid, "Wins", {
+      hidden: wins.length - rows, sort: wins.length > 1 && "winSort", timer: s.rotateWins > 0 && wins.length > rows,
+    });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     const draw = () => {
       const from = wins.length > rows ? (this.winTurn * rows) % wins.length : 0;
@@ -49,6 +52,7 @@ export const withQueue = (Base) => class extends Base {
     };
     draw();
     this.winLists.set(wList, draw);
+    this.drawTimers();
   }
 
   // Open tasks that are not held, in the order of the queue.
@@ -68,7 +72,8 @@ export const withQueue = (Base) => class extends Base {
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
     }
-    return [...stacks.values()].sort((a, b) => b.ts - a.ts);
+    const way = this.settings.winSort === "oldest" ? -1 : 1;
+    return [...stacks.values()].sort((a, b) => way * (b.ts - a.ts));
   }
 
   // Tasks put off today come last in every order.
@@ -90,9 +95,10 @@ export const withQueue = (Base) => class extends Base {
     return (a, b) => put(a) - put(b) || way * (since(a) - since(b) || a.line - b.line);
   }
 
-  async nextSort() {
-    const orders = Object.keys(SORTS);
-    this.settings.queueSort = orders[(orders.indexOf(this.settings.queueSort) + 1) % orders.length];
+  async nextSort(setting) {
+    const orders = SORTS[setting];
+    this.settings[setting] = orders[(orders.indexOf(this.settings[setting]) + 1) % orders.length];
+    if (setting === "winSort") this.winTurn = 0; // from the top
     await this.save();
     this.refresh();
   }
@@ -101,7 +107,26 @@ export const withQueue = (Base) => class extends Base {
   turnWins(turn = this.winTurn + 1) {
     this.winTurn = turn;
     this.winsTurnedAt = Date.now();
-    for (const [list, draw] of this.shownWinLists()) { list.empty(); draw(); }
+    for (const [list, draw] of this.shownWinLists()) {
+      list.empty();
+      draw();
+      list.animate?.({ opacity: [0, 1] }, 500);
+    }
+    this.drawTimers();
+  }
+
+  // The line under the title fills up until the next wins are shown.
+  drawTimers() {
+    const { winsPaused, rotateWins } = this.settings;
+    const gone = winsPaused || !rotateWins ? 0 : Math.min(1, (Date.now() - this.winsTurnedAt) / (rotateWins * 60000));
+    for (const list of this.shownWinLists().keys()) list.parentElement.style.setProperty("--rp-gone", gone.toFixed(4));
+  }
+
+  async pauseWins() {
+    this.settings.winsPaused = !this.settings.winsPaused;
+    this.winsTurnedAt = Date.now(); // starts over when it goes on
+    await this.save();
+    this.refresh();
   }
 
   shownWinLists() {
@@ -109,12 +134,18 @@ export const withQueue = (Base) => class extends Base {
     return this.winLists;
   }
 
-  // Runs every minute. Waits while a win is open or the window is hidden.
+  // Runs every second. Nobody should lose a win they are reading: time stands still while the pointer is
+  // on the wins, one is open, or the window is hidden.
   autoTurnWins() {
+    const now = Date.now(), passed = now - (this.winsTickedAt || now);
+    this.winsTickedAt = now;
     const lists = [...this.shownWinLists().keys()];
     const every = this.settings.rotateWins * 60000;
-    if (!every || !lists.length || document.hidden || Date.now() - this.winsTurnedAt < every) return;
-    if (!lists.some((list) => list.querySelector(".rp-details"))) this.turnWins();
+    if (!every || !lists.length || this.settings.winsPaused) return;
+    if (document.hidden || lists.some((list) => list.querySelector(".rp-details") || list.parentElement.matches(":hover"))) {
+      this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
+    } else if (now - this.winsTurnedAt >= every) this.turnWins();
+    else this.drawTimers();
   }
 
   // One line, like a task. A click shows what it was about.
@@ -140,14 +171,24 @@ export const withQueue = (Base) => class extends Base {
     };
   }
 
-  panel(grid, label, { hidden = 0, onReroll, sortable } = {}) {
+  panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
-    const [icon, order] = (sortable && SORTS[this.settings.queueSort]) || SORTS.priority;
-    const head = panel.createDiv({ cls: "rp-head", text: label + order });
-    if (sortable) {
-      const b = head.createEl("button", { cls: order ? "clickable-icon rp-sort is-active" : "clickable-icon rp-sort", attr: { "aria-label": "Sort by priority, newest or oldest" } });
+    const order = sort && this.settings[sort];
+    const [icon, mark] = (order !== SORTS[sort]?.[0] && MARKS[order]) || ["arrow-up-down", ""];
+    const head = panel.createDiv({ cls: timer ? "rp-head rp-timed" : "rp-head", text: label + mark });
+    if (timer) {
+      const { winsPaused, rotateWins } = this.settings;
+      const b = head.createEl("button", {
+        cls: "clickable-icon rp-timer",
+        attr: { "aria-label": winsPaused ? "Show other wins again" : `Other wins every ${count(rotateWins, "minute")}. Click to pause` },
+      });
+      setIcon(b, winsPaused ? "play" : "pause");
+      b.onclick = () => this.pauseWins();
+    }
+    if (sort) {
+      const b = head.createEl("button", { cls: mark ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sort by ${SORTS[sort].join(", ")}` } });
       setIcon(b, icon);
-      b.onclick = () => this.nextSort();
+      b.onclick = () => this.nextSort(sort);
     }
     if (onReroll) {
       const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
@@ -168,6 +209,19 @@ export const withQueue = (Base) => class extends Base {
     row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
     const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title });
     if (s.inlineEditing) this.attachEdit(text, file, task);
+    const open = this.unfolded.has(task.key);
+    item.toggleClass("is-folded", !open);
+    if (task.children.length) { // one line per task: the subtasks are behind their count
+      const done = task.children.filter((c) => c.status !== "todo").length;
+      const fold = row.createEl("button", {
+        cls: open ? "rp-fold is-open" : "rp-fold", text: `${done}/${task.children.length}`,
+        attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(open) },
+      });
+      fold.onclick = () => {
+        if (!this.unfolded.delete(task.key)) this.unfolded.add(task.key);
+        this.refresh();
+      };
+    }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
@@ -178,8 +232,13 @@ export const withQueue = (Base) => class extends Base {
       setIcon(b, icon);
       b.onclick = (e) => { e.stopPropagation(); fn(); };
     }
+    const above = []; // indents of the subtasks this one is inside
     for (const sub of task.children) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
+      const indent = sub.indent.replace(/\t/g, "    ").length;
+      while (above.length && above.at(-1) >= indent) above.pop();
+      subRow.style.setProperty("--rp-depth", String(above.length));
+      above.push(indent);
       const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
@@ -220,6 +279,7 @@ export const withQueue = (Base) => class extends Base {
     const key = p.title.toLowerCase();
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
+    if (this.unfolded.delete(task.key)) this.unfolded.add(key);
     this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);

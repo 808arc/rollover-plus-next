@@ -1075,6 +1075,54 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.state.skips = {};
     assert.strictEqual(await press(), "bacde");
   });
+  await t("wins: sort button, and a pause button for the turns", async () => {
+    const at = Date.now() - 1000;
+    const wins = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `w${n}`, day: TODAY, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts: at - n }));
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins } });
+    const shown = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    const click = async (q) => { el.querySelector(q).click(); await tick(); };
+    const gone = () => Number(el.querySelectorAll(".rp-panel")[1].style.getPropertyValue("--rp-gone"));
+    await click(".rp-sort");
+    assert.ok(shown().startsWith("k6,k5"), shown());
+    assert.strictEqual((await plugin.loadData()).winSort, "oldest");
+    await click(".rp-sort");
+    assert.ok(shown().startsWith("k1,k2"), shown());
+    plugin.winsTurnedAt -= 4 * 60000; plugin.autoTurnWins();
+    assert.ok(Math.abs(gone() - 0.8) < 0.01, String(gone()));
+    await click(".rp-timer");
+    assert.ok(plugin.settings.winsPaused && gone() === 0);
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.ok(shown().startsWith("k1"), "paused");
+    await click(".rp-timer");
+    assert.ok(gone() < 0.01, "starts over");
+    el.querySelector(".rp-win").click();
+    const was = (plugin.winsTurnedAt -= 60000);
+    plugin.winsTickedAt = Date.now() - 1000; plugin.autoTurnWins();
+    assert.ok(plugin.winsTurnedAt - was >= 1000, "time stands still while a win is open");
+    el.querySelector(".rp-win").click();
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.ok(shown().startsWith("k5,k6"), shown());
+    plugin.settings.rotateWins = 0; plugin.refresh(); await tick();
+    assert.strictEqual(el.querySelector(".rp-timer"), null);
+  });
+  await t("queue: subtasks are folded behind their count until it is clicked", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] move\n    - [x] sign\n    - [ ] pack\n- [ ] plain\n");
+    const folded = () => el.querySelector(".rp-item").classList.contains("is-folded");
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-fold")].map((x) => x.textContent), ["1/2"]);
+    assert.ok(folded());
+    el.querySelector(".rp-fold").click(); await tick();
+    assert.ok(!folded());
+    await tickBox(el.querySelectorAll(".rp-sub input")[0], false); await tick();
+    assert.strictEqual(el.querySelector(".rp-fold").textContent, "0/2");
+    assert.ok(!folded(), "stays open when the list is redrawn");
+    el.querySelector(".rp-fold").click(); await tick();
+    assert.ok(folded() && plugin.unfolded.size === 0);
+  });
+  await t("queue: a subtask inside a subtask is indented further", async () => {
+    const { el } = await setup("## Tasks\n- [ ] move\n    - [ ] pack\n        - [ ] glasses\n            - [ ] wrap\n        - [ ] boxes\n\t- [ ] keys\n");
+    const depth = [...el.querySelectorAll(".rp-sub")].map((x) => x.textContent + x.style.getPropertyValue("--rp-depth"));
+    assert.deepStrictEqual(depth, ["pack0", "glasses1", "wrap2", "boxes1", "keys0"]);
+  });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
     const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");
     let undo;

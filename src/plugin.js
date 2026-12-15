@@ -47,8 +47,9 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;
+    this.unfolded = new Set(); // tasks whose subtasks are shown
     this.winsTurnedAt = Date.now();
-    this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 60000));
+    this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 1000));
     this.lineCounts = new WeakMap();
     this.doneSeen = new Map();
     this.busy = false;
