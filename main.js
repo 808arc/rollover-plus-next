@@ -1813,6 +1813,11 @@ var withQueue = (Base) => class extends Base {
       const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
       said.style.animationDelay = `${-ago}ms`;
     }
+    if (sort) {
+      const b = head.createEl("button", { cls: sorted2 ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      (0, import_obsidian9.setIcon)(b, sorted2 || "arrow-up-down");
+      b.onclick = () => this.nextSort(sort);
+    }
     if (timer) {
       const { winsPaused, winSeconds } = this.settings;
       const b = head.createEl("button", {
@@ -1822,11 +1827,6 @@ var withQueue = (Base) => class extends Base {
       if (winsPaused) (0, import_obsidian9.setIcon)(b, "play");
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
-    }
-    if (sort) {
-      const b = head.createEl("button", { cls: sorted2 ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
-      (0, import_obsidian9.setIcon)(b, sorted2 || "arrow-up-down");
-      b.onclick = () => this.nextSort(sort);
     }
     if (onReroll) {
       const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
