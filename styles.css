@@ -9,11 +9,10 @@
 .rp-text[contenteditable="true"] { outline: none; background: var(--background-modifier-hover); border-radius: var(--radius-s); }
 .rp-high { font-weight: var(--font-semibold); }
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
-.rp-buff, .rp-when, .rp-origin { color: var(--text-faint); font-size: var(--font-ui-smaller); }
-.rp-tag { margin-right: var(--size-4-1); padding: 0 var(--size-4-1); border-radius: var(--radius-s); background: var(--background-modifier-hover); color: var(--text-muted); }
-.rp-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rp-origin { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.rp-when { white-space: nowrap; }
+.rp-win { cursor: pointer; }
+.rp-win .rp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-note, .rp-details { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.rp-details { padding-left: var(--size-4-6); overflow-wrap: anywhere; }
 .rp-check { color: var(--color-green); }
 .rp-sub { padding-left: var(--size-4-6); }
 .rp-sub.is-done span { text-decoration: line-through; }

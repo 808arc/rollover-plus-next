@@ -20,7 +20,7 @@ import { withCapture } from "./capture";
 import { withGraph } from "./graph";
 import { withRegenerate } from "./regenerate";
 import { buildGraph } from "./graph-data";
-import { categorize, classify } from "./categories";
+import { categorize, classify, subjectId, topicPath } from "./categories";
 import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
@@ -31,7 +31,7 @@ class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQu
     this.settings = { ...DEFAULTS, ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, ..._state };
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
@@ -117,6 +117,6 @@ class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQu
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, categorize, PROVIDERS, mergeState, short, blockGuard,
+  detectCommand, matchTask, buildGraph, classify, categorize, subjectId, topicPath, PROVIDERS, mergeState, short, blockGuard,
 };
 export default RolloverPlusNextPlugin;

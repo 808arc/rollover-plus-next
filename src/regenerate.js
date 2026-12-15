@@ -1,4 +1,4 @@
-// LLM work over the whole log: buffs for wins, categories and links for tasks. Requests run side by side.
+// LLM work over the whole log: phrases for wins; areas, subjects and links for tasks. Requests run side by side.
 import { Notice } from "obsidian";
 import { categorize, linkOf, ownTag } from "./categories";
 import { buildGraph } from "./graph-data";
@@ -28,18 +28,28 @@ export async function runParallel(jobs, limit, onDone = () => {}) {
 }
 
 export const withRegenerate = (Base) => class extends Base {
-  // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
+  // Keeps what the LLM found about a task. A subject keeps its place unless this is a new regeneration (`since`).
+  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+    const at = Date.now();
+    for (const [id, t] of Object.entries(topics)) {
+      if (!Object.hasOwn(this.state.topics, id) || this.state.topics[id].at < since) this.state.topics[id] = { ...t, at };
+    }
+    this.state.links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(this.state.topics, id)), related, at };
+  }
+
+  // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
   async describeWins(wins, cleared = this.state.cleared) {
-    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(this.state.links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, this.state.links).path : [] })));
+    const { links, topics } = this.state;
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff, area, spends } = answers[i] || {};
+      const { outcome, buff } = answers.wins[i];
       if (!outcome && !buff) return;
-      if (!known[i] && !linkOf(this.state.links, key)) this.state.links[key] = { area, spends, related: [], at: Date.now() };
+      if (!known[i] && !linkOf(this.state.links, key)) this.learn(key, answers.wins[i], answers.topics);
       for (const w of this.state.wins) { // looked up again: a merge may have replaced the objects
-        if (w.key !== key || w.buff) continue;
-        if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
+        if (w.key !== key) continue;
+        if (outcome && (w.phrased || [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome))) Object.assign(w, { outcome, phrased: true });
         if (buff) w.buff = buff;
         w.describedAt = Date.now();
       }
@@ -49,14 +59,13 @@ export const withRegenerate = (Base) => class extends Base {
     return true;
   }
 
-  async connectTasks(tasks, from, size, cleared) {
-    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size);
+  async connectTasks(tasks, from, size, cleared, since) {
+    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
     if (!answers || this.state.cleared !== cleared) return false;
-    answers.forEach((a, i) => {
+    answers.tasks.forEach((a, i) => {
       if (!a) return;
       const { key } = tasks[from + i];
-      const related = a.related.map((n) => tasks[n].key).filter((k) => k !== key);
-      this.state.links[key] = { area: a.area, spends: a.spends, related, at: Date.now() };
+      this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
     });
     this.saveSoon();
     this.refresh();
@@ -68,12 +77,13 @@ export const withRegenerate = (Base) => class extends Base {
     if (this.regenerating) return;
     this.regenerating = true;
     try {
-      const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
+      const unique = new Map(this.state.wins.map((w) => [w.key, w]));
+      const since = Date.now();
       const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task")
         .map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
       const { cleared } = this.state; // nothing is written if the log is cleared meanwhile
-      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared));
-      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
+      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared, since));
+      const describe = this.settings.winPhrases ? chunks([...unique.values()].slice(-MAX_TASKS), WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
       const all = connect.length + describe.length;
       if (!all) return new Notice("Nothing to regenerate yet.");
       onProgress?.(0, all);

@@ -58,7 +58,7 @@ export const withHistory = (Base) => class extends Base {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, describedAt: Date.now() } : {}) };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -68,7 +68,7 @@ export const withHistory = (Base) => class extends Base {
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }

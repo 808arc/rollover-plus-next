@@ -812,14 +812,38 @@ var checkArea = (answer) => ({
   area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
   spends: answer?.spends === true
 });
+var SUBJECT_PROMPT = 'subjects of a task = the 1-2 things, people or places it is about, as short English lower-case singular nouns or proper names ("pay phone bill" -> phone; "cancel netflix" -> netflix; "позвонить маме" -> mom). Not actions, not areas, nothing that is not in the task. Reuse a known subject when it fits. In the top-level "subjects" list describe each one once: parent = the broader subject it is a kind or part of (netflix -> subscription), or null; area = where it belongs, from the same list. ';
+var RESERVED = new Set([...AREAS, "Expenses", "General", "None", "Task", "Thing", "Other"].map((a) => a.toLowerCase()));
+function subjectId(name) {
+  const id = String(name ?? "").normalize("NFC").toLowerCase().replace(/^\s*(?:#|the |an? )/u, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+  return /\p{L}/u.test(id) && id.length <= 24 && id.split("-").length <= 3 && !RESERVED.has(id) ? id : null;
+}
+var checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map(subjectId).filter(Boolean))].slice(0, 2);
+function checkTopics(list) {
+  const topics = {};
+  for (const t of Array.isArray(list) ? list : []) {
+    const id = subjectId(t?.name), parent = subjectId(t?.parent), { area } = checkArea(t);
+    if (!id || !area) continue;
+    topics[id] ||= { parent: parent === id ? null : parent, area };
+    if (parent && parent !== id) topics[parent] ||= { parent: null, area };
+  }
+  return topics;
+}
+function topicPath(id, topics = {}) {
+  const chain = [];
+  for (let at = id; at && Object.hasOwn(topics, at) && !chain.includes(at) && chain.length < 5; at = topics[at].parent) chain.unshift(at);
+  return chain.length ? { area: topics[chain[0]].area, chain } : null;
+}
 var ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
 var linkOf = (links, key) => links && Object.hasOwn(links, key) && links[key].area !== void 0 ? links[key] : null;
-function categorize(title, key, links) {
+function categorize(title, key, links, topics) {
   const own = ownTag(title);
   if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
-  const { area, spends } = linkOf(links, key) || classify(title);
+  const { area, spends, subjects = [] } = linkOf(links, key) || classify(title);
+  const about = subjects.map((id) => topicPath(id, topics)).filter(Boolean);
+  const subject = about.find((t) => t.area === area)?.chain || about[0]?.chain.slice(-1) || [];
   const money = spends ? ["Finances", "Expenses"] : [];
-  return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : []], area, spends, own: false };
+  return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : [], ...subject], area, spends, own: false };
 }
 
 // src/llm.js
@@ -834,14 +858,14 @@ var PROVIDERS = {
   "google-antigravity": { label: "Google Antigravity (local bridge or CLI)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", cli: "antigravity" },
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" }
 };
-var WIN_TONES = { clinical: "Clinical / minimal", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
+var WIN_TONES = { clinical: "Plain", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
 var TONE_STYLE = {
-  clinical: "Clinical/Minimal (e.g. 'Shelter secured', 'Loop closed')",
-  rpg: "RPG/Gamified (e.g. '+15 Stamina · Provisioned', '+20 XP · Quest Cleared')",
-  warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')"
+  clinical: "plain and calm",
+  rpg: "RPG, gamified; game words are fine here (e.g. '+20 XP · Rent quest cleared')",
+  warm: "kind and encouraging (e.g. 'Rent's paid, you can relax now')"
 };
 var PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-var MAX_TOKENS = 4096;
+var MAX_TOKENS = 8192;
 function tonePhrase(title, tone) {
   const ru = /[а-яё]/iu.test(title);
   if (tone === "rpg") return ru ? "+20 XP · Квест закрыт" : "+20 XP · Quest Cleared";
@@ -872,7 +896,13 @@ function short(value, maxWords, maxChars) {
   cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, "");
   return cut || text.slice(0, maxChars).trim();
 }
-var phrase = (value) => short(value, 4, 32);
+var phrase = (value) => short(value, 7, 44);
+var VOICE = `Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. ("pay rent" -> "Rent's paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). `;
+var knownTopics = (topics = {}) => {
+  const list = Object.entries(topics).slice(-200).map(([id, t]) => t.parent ? `${id} (${t.parent})` : id);
+  return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
+};
+var checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 var LLM = class {
   constructor(settings) {
@@ -946,42 +976,45 @@ ${user}` }] }],
       ));
     });
   }
-  // {priority, effect} for a new task, or null
-  async label(title, today) {
+  // {priority, effect, area, spends, subjects, topics} for a new task, or null
+  async label(title, today, topics) {
     const j = await this.callJSON(
-      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null}. effect = 2-4 word concrete outcome of finishing the task, in the SAME language as the task (e.g. "eat lunch" -> "hunger eliminated"; "оплатить аренду" -> "жильё оплачено"). Today: ${today}.`,
+      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + AREA_PROMPT + SUBJECT_PROMPT.replace('"subjects" list', '"topics" list') + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
     const effect = phrase(j?.effect);
-    return priority || effect ? { priority, effect } : null;
+    return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
-  // tasks: [{title, path}] → [{outcome, buff, area, spends}] in the same order, or null. path = known tags, general to specific
-  async describeWins(tasks) {
+  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific
+  async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"outcome":string,"buff":string}]}, one entry per task. ' + AREA_PROMPT + `outcome = concrete positive outcome, 2-4 words, at most 30 characters, about the area rather than the chore itself. Tags in brackets run from general to specific: the outcome must fit the last one, and may play it against the broader ones with dry humour (e.g. "pay rent [Finances > Expenses > Shelter]" -> "Shelter secured, wallet survived"; "cook dinner [Food]" -> "Hunger defeated"; "оплатить аренду" -> "Жильё спасено"). buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + AREA_PROMPT + SUBJECT_PROMPT + knownTopics(topics) + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(tasks.map((t) => t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return tasks.map((_, i) => ({ ...checkArea(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return { wins, topics: checkTopics(j.subjects) };
   }
-  // Area, spending and related tasks for titles[from … from + size - 1]: [{area, spends, related: [index]} | null], or null
-  async connect(titles, from, size) {
+  // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
+  async connect(titles, from, size, topics) {
     const j = await this.callJSON(
-      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"related":[number]}]} for tasks ${from + 1} to ${from + size} only. ` + AREA_PROMPT + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
+      `You organise a person's tasks like a wiki. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. ` + AREA_PROMPT + SUBJECT_PROMPT + knownTopics(topics) + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
       numbered(titles)
     );
     if (!Array.isArray(j?.tasks)) return null;
     const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
-    return Array.from({ length: size }, (_, i) => {
+    const tasks = Array.from({ length: size }, (_, i) => {
       const t = byNumber.get(from + i + 1);
       if (!t) return null;
       const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
-      return { ...checkArea(t), related };
+      return { ...checkTask(t), related };
     });
+    return { tasks, topics: checkTopics(j.subjects) };
   }
 };
 
@@ -999,6 +1032,14 @@ function mergeCounts(a = {}, b = {}) {
   if (!day) return {};
   const x = a[day] || {}, y = b[day] || {};
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+function mergeNewest(a = {}, b = {}, cleared) {
+  const kept = /* @__PURE__ */ new Map();
+  for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
+    const old = kept.get(k);
+    if (v.at > cleared && (!old || v.at > old.at || v.at === old.at && JSON.stringify(v) > JSON.stringify(old))) kept.set(k, v);
+  }
+  return sorted([...kept].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP));
 }
 function described(first, w) {
   const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""];
@@ -1026,13 +1067,9 @@ function mergeState(a = {}, b = {}) {
   }
   const events = /* @__PURE__ */ new Map();
   for (const e of [...a.events || [], ...b.events || []]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
-  const links = /* @__PURE__ */ new Map();
-  for (const [k, l] of [...Object.entries(a.links || {}), ...Object.entries(b.links || {})]) {
-    const old = links.get(k);
-    if (l.at > cleared && (!old || l.at > old.at || l.at === old.at && JSON.stringify(l) > JSON.stringify(old))) links.set(k, l);
-  }
   return {
-    links: sorted([...links].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP)),
+    links: mergeNewest(a.links, b.links, cleared),
+    topics: mergeNewest(a.topics, b.topics, cleared),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),
@@ -1150,7 +1187,7 @@ var withHistory = (Base) => class extends Base {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -1159,7 +1196,7 @@ var withHistory = (Base) => class extends Base {
     if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]);
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }
@@ -1272,6 +1309,7 @@ function finishWithTasks(app, file, task, markers) {
 }
 
 // src/queue.js
+var MIN_WINS = 4;
 var EDITING = "[contenteditable='true']";
 var withQueue = (Base) => class extends Base {
   refresh() {
@@ -1305,25 +1343,34 @@ var withQueue = (Base) => class extends Base {
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
     if (!s.winsPanel) return;
-    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
+    const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, limit)) {
-      const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
-      (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
-      const text = row.createDiv({ cls: "rp-text" });
-      text.createDiv({ cls: "rp-phrase", text: w.outcome });
-      const tag = categorize(w.title, w.key, this.state.links).path.join(" › ");
-      const phrased = w.outcome !== w.title;
-      if (tag || phrased) {
-        const origin = text.createDiv({ cls: "rp-origin" });
-        if (tag) origin.createSpan({ cls: "rp-tag", text: tag });
-        if (phrased) origin.createSpan({ text: `${w.title} completed` });
+    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+  }
+  // One line, like a task. A click shows what it was about.
+  winRow(list, w, today) {
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text: w.outcome });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
+    const details = [
+      [w.outcome !== w.title && w.title, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      path.join(" › "),
+      w.buff
+    ].filter(Boolean);
+    let open = null;
+    row.onclick = () => {
+      if (open) {
+        open.remove();
+        open = null;
+        return;
       }
-      if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
-      const note = [w.count > 1 && `×${w.count}`, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · ");
-      if (note) row.createSpan({ cls: "rp-when", text: note });
-      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
-    }
+      open = item.createDiv({ cls: "rp-details" });
+      for (const text of details) open.createDiv({ text });
+    };
   }
   panel(grid, label, hidden, onMore) {
     const panel = grid.createDiv({ cls: "rp-panel" });
@@ -1708,8 +1755,11 @@ var withCapture = (Base) => class extends Base {
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf());
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
+    this.learn(task.key, label, label.topics);
+    this.saveSoon();
+    if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
     if (info.file?.path === file.path) {
@@ -1882,7 +1932,7 @@ function taskRecords(events) {
   }
   return { tasks, steps };
 }
-function buildGraph({ events = [], wins = [], links = {} } = {}) {
+function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = /* @__PURE__ */ new Map();
   const edges = /* @__PURE__ */ new Map();
@@ -1904,7 +1954,8 @@ function buildGraph({ events = [], wins = [], links = {} } = {}) {
     if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
   }
   for (const r of tasks.values()) {
-    const { path: categories, area, spends, own } = categorize(r.title, r.key, links);
+    const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
+    const about = (linkOf(links, r.key)?.subjects || []).map((s) => topicPath(s, topics)).filter(Boolean);
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status,
@@ -1919,16 +1970,25 @@ function buildGraph({ events = [], wins = [], links = {} } = {}) {
       categories
     });
     if (own) {
-      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Tag" : "Parent Hub" }));
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", `#${name}`, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
       addEdge(id, ids.at(-1), "BELONGS_TO");
     } else {
-      if (area || !spends) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
       if (spends) {
-        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Parent Hub" });
+        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Area" });
         addEdge(id, expenses, "BELONGS_TO");
         addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
       }
+    }
+    for (const { area: root, chain } of about) {
+      let broader = addNode(`cat:${root}`, "Category", root, { group: "Area" });
+      for (const subject of chain) {
+        const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
+        addEdge(node, broader, "SUBCATEGORY_OF");
+        broader = node;
+      }
+      addEdge(id, broader, "ABOUT");
     }
     if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
     if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
@@ -1972,11 +2032,28 @@ function insights(tasks) {
 
 // src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
+var typeName = (type) => type === "Category" ? "Tag" : type;
+var LINK_TITLES = {
+  SUBCATEGORY_OF: ["Part of", "Includes"],
+  ABOUT: ["About", "Tasks"],
+  BELONGS_TO: ["About", "Tasks"],
+  RELATED_TO: ["Related", "Related"],
+  YIELDED: ["Wins", "Task"],
+  SUBTASK_OF: ["Part of", "Subtasks"],
+  IN_NOTE: ["Note", "Tasks"],
+  CREATED_IN: ["Written in", "Tasks"],
+  CREATED_ON: ["Added", "Added"],
+  DONE_ON: ["Done", "Done"],
+  DROPPED_ON: ["Dropped", "Dropped"],
+  CANCELLED_ON: ["Cancelled", "Cancelled"],
+  ROLLED_ON: ["Moved on", "Moved on"],
+  SKIPPED_ON: ["Put off", "Put off"]
+};
 var SelfStudyGraphView = class extends import_obsidian10.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.filters = { Task: true, Category: true, Win: true, Day: false, Note: false };
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = /* @__PURE__ */ new Map();
     this.selectedId = null;
@@ -2007,9 +2084,9 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     root.addClass("rp-graph");
     const bar = root.createDiv({ cls: "rp-toolbar" });
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
-      chip.createSpan({ text: type });
+      chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
@@ -2077,18 +2154,40 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     this.kick();
   }
+  // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: "Node inspector" });
+    el.createEl("h4", { text: node ? node.label : "Details" });
     if (!node) {
-      el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." });
+      el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." });
       return;
     }
-    el.createDiv({ text: `${node.type}: ${node.label}` });
-    for (const [k, v] of Object.entries(node.meta || {})) {
-      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
-      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    const m = node.meta || {};
+    const facts = [m.status, m.day, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`, m.buff].filter(Boolean);
+    el.createDiv({ cls: "rp-muted", text: [typeName(node.type), ...facts].join(" · ") });
+    const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
+    const groups = /* @__PURE__ */ new Map();
+    for (const e of this.graph.edges) {
+      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
+      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
+      if (!title) continue;
+      if (!groups.has(title)) groups.set(title, /* @__PURE__ */ new Set());
+      groups.get(title).add(side ? e.source : e.target);
+    }
+    for (const [title, ids] of groups) {
+      const line = el.createDiv({ cls: "rp-links" });
+      line.createSpan({ cls: "rp-muted", text: `${title}: ` });
+      [...ids].forEach((id, i) => {
+        if (i) line.createSpan({ text: ", " });
+        const link = line.createEl("a", { text: byId.get(id).label, href: "#" });
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          this.selectedId = id;
+          this.renderInspector(byId.get(id));
+          this.kick();
+        });
+      });
     }
   }
   renderInsights() {
@@ -2178,7 +2277,7 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     }
     for (const n of vis) {
       const p = P(n.id);
-      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -2266,18 +2365,27 @@ async function runParallel(jobs, limit, onDone = () => {
   return results;
 }
 var withRegenerate = (Base) => class extends Base {
-  // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
+  // Keeps what the LLM found about a task. A subject keeps its place unless this is a new regeneration (`since`).
+  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+    const at = Date.now();
+    for (const [id, t] of Object.entries(topics)) {
+      if (!Object.hasOwn(this.state.topics, id) || this.state.topics[id].at < since) this.state.topics[id] = { ...t, at };
+    }
+    this.state.links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(this.state.topics, id)), related, at };
+  }
+  // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
   async describeWins(wins, cleared = this.state.cleared) {
-    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(this.state.links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, this.state.links).path : [] })));
+    const { links, topics } = this.state;
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff, area, spends } = answers[i] || {};
+      const { outcome, buff } = answers.wins[i];
       if (!outcome && !buff) return;
-      if (!known[i] && !linkOf(this.state.links, key)) this.state.links[key] = { area, spends, related: [], at: Date.now() };
+      if (!known[i] && !linkOf(this.state.links, key)) this.learn(key, answers.wins[i], answers.topics);
       for (const w of this.state.wins) {
-        if (w.key !== key || w.buff) continue;
-        if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
+        if (w.key !== key) continue;
+        if (outcome && (w.phrased || [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome))) Object.assign(w, { outcome, phrased: true });
         if (buff) w.buff = buff;
         w.describedAt = Date.now();
       }
@@ -2286,14 +2394,13 @@ var withRegenerate = (Base) => class extends Base {
     this.refresh();
     return true;
   }
-  async connectTasks(tasks, from, size, cleared) {
-    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size);
+  async connectTasks(tasks, from, size, cleared, since) {
+    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
     if (!answers || this.state.cleared !== cleared) return false;
-    answers.forEach((a, i) => {
+    answers.tasks.forEach((a, i) => {
       if (!a) return;
       const { key } = tasks[from + i];
-      const related = a.related.map((n) => tasks[n].key).filter((k) => k !== key);
-      this.state.links[key] = { area: a.area, spends: a.spends, related, at: Date.now() };
+      this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
     });
     this.saveSoon();
     this.refresh();
@@ -2304,11 +2411,12 @@ var withRegenerate = (Base) => class extends Base {
     if (this.regenerating) return;
     this.regenerating = true;
     try {
-      const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
+      const unique = new Map(this.state.wins.map((w) => [w.key, w]));
+      const since = Date.now();
       const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
       const { cleared } = this.state;
-      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared));
-      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
+      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared, since));
+      const describe = this.settings.winPhrases ? chunks([...unique.values()].slice(-MAX_TASKS), WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
       const all = connect.length + describe.length;
       if (!all) return new import_obsidian11.Notice("Nothing to regenerate yet.");
       onProgress?.(0, all);
@@ -2531,7 +2639,7 @@ var RolloverPlusNextPlugin = class extends withRegenerate(withGraph(withCapture(
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, ..._state };
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
@@ -2625,6 +2733,8 @@ RolloverPlusNextPlugin.helpers = {
   buildGraph,
   classify,
   categorize,
+  subjectId,
+  topicPath,
   PROVIDERS,
   mergeState,
   short,

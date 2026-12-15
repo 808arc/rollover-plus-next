@@ -1,6 +1,6 @@
 // Self-study graph data, built from the event log and wins. Pure: no Obsidian, no plugin.
 
-import { categorize } from "./categories";
+import { categorize, linkOf, topicPath } from "./categories";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY_EDGE = {
@@ -39,9 +39,9 @@ function taskRecords(events) {
   return { tasks, steps };
 }
 
-// `links` = what the LLM found per task key; tasks without an entry are sorted by their words.
+// `links` = what the LLM found per task key, `topics` = the subjects it named; tasks without an entry are sorted by their words.
 // {exportedAt, nodes, edges, insights}
-export function buildGraph({ events = [], wins = [], links = {} } = {}) {
+export function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   const byTime = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = new Map();
   const edges = new Map();
@@ -62,23 +62,33 @@ export function buildGraph({ events = [], wins = [], links = {} } = {}) {
   }
 
   for (const r of tasks.values()) {
-    const { path: categories, area, spends, own } = categorize(r.title, r.key, links);
+    const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
+    const about = (linkOf(links, r.key)?.subjects || []).map((s) => topicPath(s, topics)).filter(Boolean);
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
       path: r.path, source: r.source, heading: r.heading, categories,
     });
     if (own) { // the user's own tree; ids are whole paths, so it cannot mix with the areas or loop
-      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Tag" : "Parent Hub" }));
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", `#${name}`, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
       addEdge(id, ids.at(-1), "BELONGS_TO");
     } else {
-      if (area || !spends) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
       if (spends) {
-        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Parent Hub" });
+        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Area" });
         addEdge(id, expenses, "BELONGS_TO");
         addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
       }
+    }
+    for (const { area: root, chain } of about) {
+      let broader = addNode(`cat:${root}`, "Category", root, { group: "Area" });
+      for (const subject of chain) {
+        const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
+        addEdge(node, broader, "SUBCATEGORY_OF");
+        broader = node;
+      }
+      addEdge(id, broader, "ABOUT");
     }
     if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
     if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });

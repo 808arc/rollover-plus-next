@@ -19,6 +19,16 @@ function mergeCounts(a = {}, b = {}) {
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
 }
 
+// {key: {at, ...}} maps: the entry written last stays.
+function mergeNewest(a = {}, b = {}, cleared) {
+  const kept = new Map();
+  for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
+    const old = kept.get(k);
+    if (v.at > cleared && (!old || v.at > old.at || (v.at === old.at && JSON.stringify(v) > JSON.stringify(old)))) kept.set(k, v);
+  }
+  return sorted([...kept].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP));
+}
+
 // Of two versions of one win, the description written last.
 function described(first, w) {
   const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""]; // phrased: 5.3
@@ -52,14 +62,9 @@ export function mergeState(a = {}, b = {}) {
   const events = new Map();
   for (const e of [...(a.events || []), ...(b.events || [])]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
 
-  const links = new Map();
-  for (const [k, l] of [...Object.entries(a.links || {}), ...Object.entries(b.links || {})]) {
-    const old = links.get(k);
-    if (l.at > cleared && (!old || l.at > old.at || (l.at === old.at && JSON.stringify(l) > JSON.stringify(old)))) links.set(k, l);
-  }
-
   return {
-    links: sorted([...links].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP)),
+    links: mergeNewest(a.links, b.links, cleared),
+    topics: mergeNewest(a.topics, b.topics, cleared),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),

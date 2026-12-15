@@ -4,11 +4,20 @@ import { buildGraph } from "./graph-data";
 
 export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
 
+const typeName = (type) => (type === "Category" ? "Tag" : type);
+// How an edge reads from each end, as on a wiki page: [at its source, at its target].
+const LINK_TITLES = {
+  SUBCATEGORY_OF: ["Part of", "Includes"], ABOUT: ["About", "Tasks"], BELONGS_TO: ["About", "Tasks"], RELATED_TO: ["Related", "Related"],
+  YIELDED: ["Wins", "Task"], SUBTASK_OF: ["Part of", "Subtasks"], IN_NOTE: ["Note", "Tasks"], CREATED_IN: ["Written in", "Tasks"],
+  CREATED_ON: ["Added", "Added"], DONE_ON: ["Done", "Done"], DROPPED_ON: ["Dropped", "Dropped"], CANCELLED_ON: ["Cancelled", "Cancelled"],
+  ROLLED_ON: ["Moved on", "Moved on"], SKIPPED_ON: ["Put off", "Put off"],
+};
+
 export class SelfStudyGraphView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Win: true, Day: true, Note: true };
+    this.filters = { Task: true, Category: true, Win: true, Day: false, Note: false };
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = new Map();
     this.selectedId = null;
@@ -30,9 +39,9 @@ export class SelfStudyGraphView extends ItemView {
 
     const bar = root.createDiv({ cls: "rp-toolbar" });
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: "rp-chip is-active" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
-      chip.createSpan({ text: type });
+      chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
@@ -88,15 +97,37 @@ export class SelfStudyGraphView extends ItemView {
     this.kick();
   }
 
+  // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: "Node inspector" });
-    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click or drag a node to inspect it." }); return; }
-    el.createDiv({ text: `${node.type}: ${node.label}` });
-    for (const [k, v] of Object.entries(node.meta || {})) {
-      const shown = Array.isArray(v) ? v.join(", ") || "—" : v ?? "—";
-      el.createDiv({ cls: "rp-muted", text: `${k}: ${shown}` });
+    el.createEl("h4", { text: node ? node.label : "Details" });
+    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." }); return; }
+    const m = node.meta || {};
+    const facts = [m.status, m.day, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`, m.buff].filter(Boolean);
+    el.createDiv({ cls: "rp-muted", text: [typeName(node.type), ...facts].join(" · ") });
+    const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
+    const groups = new Map();
+    for (const e of this.graph.edges) {
+      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
+      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
+      if (!title) continue;
+      if (!groups.has(title)) groups.set(title, new Set());
+      groups.get(title).add(side ? e.source : e.target);
+    }
+    for (const [title, ids] of groups) {
+      const line = el.createDiv({ cls: "rp-links" });
+      line.createSpan({ cls: "rp-muted", text: `${title}: ` });
+      [...ids].forEach((id, i) => {
+        if (i) line.createSpan({ text: ", " });
+        const link = line.createEl("a", { text: byId.get(id).label, href: "#" });
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          this.selectedId = id;
+          this.renderInspector(byId.get(id));
+          this.kick();
+        });
+      });
     }
   }
 
@@ -183,7 +214,7 @@ export class SelfStudyGraphView extends ItemView {
     }
     for (const n of vis) {
       const p = P(n.id);
-      const r = n.meta?.group === "Parent Hub" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fillStyle = dead ? deadColor : typeColor[n.type] || labelColor;

@@ -6,6 +6,7 @@ import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 
+const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
 const EDITING = "[contenteditable='true']";
 
 export const withQueue = (Base) => class extends Base {
@@ -47,25 +48,31 @@ export const withQueue = (Base) => class extends Base {
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
 
     if (!s.winsPanel) return;
-    const wList = this.panel(grid, "Wins", wins.length - limit, () => this.reviewWin(wins[0]));
+    const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, limit)) {
-      const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
-      setIcon(row.createSpan({ cls: "rp-check" }), "check");
-      const text = row.createDiv({ cls: "rp-text" });
-      text.createDiv({ cls: "rp-phrase", text: w.outcome }); // one line; the full task is in the tooltip
-      const tag = categorize(w.title, w.key, this.state.links).path.join(" › ");
-      const phrased = w.outcome !== w.title;
-      if (tag || phrased) {
-        const origin = text.createDiv({ cls: "rp-origin" });
-        if (tag) origin.createSpan({ cls: "rp-tag", text: tag });
-        if (phrased) origin.createSpan({ text: `${w.title} completed` });
-      }
-      if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
-      const note = [w.count > 1 && `×${w.count}`, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · ");
-      if (note) row.createSpan({ cls: "rp-when", text: note });
-      if (wins.length > limit) row.onclick = () => this.reviewWin(w);
-    }
+    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+  }
+
+  // One line, like a task. A click shows what it was about.
+  winRow(list, w, today) {
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    setIcon(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text: w.outcome });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
+    const details = [
+      [w.outcome !== w.title && w.title, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      path.join(" › "),
+      w.buff,
+    ].filter(Boolean);
+    let open = null;
+    row.onclick = () => {
+      if (open) { open.remove(); open = null; return; }
+      open = item.createDiv({ cls: "rp-details" });
+      for (const text of details) open.createDiv({ text });
+    };
   }
 
   panel(grid, label, hidden, onMore) {

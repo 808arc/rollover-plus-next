@@ -694,19 +694,22 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
     const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
-    assert.deepStrictEqual(rows(), ["runHealth×2", `rentShelterSafe home${obsidian.moment().add(-1, "day").format("D MMM")}`]);
+    assert.deepStrictEqual(rows(), ["run×2", "rent"]);
     plugin.settings.keepWins = false;
     plugin.refresh(); await tick();
-    assert.deepStrictEqual(rows(), ["runHealth"]);
+    assert.deepStrictEqual(rows(), ["run"]);
   });
-  await t("wins: the tag and the finished task stand under the phrase; the LLM gets the tag", async () => {
+  await t("wins: one line each, a click shows the task, tags and buff; the LLM gets the tags", async () => {
     const w = (title, ts, extra) => ({ id: `w${ts}`, day: TODAY, key: title.toLowerCase(), title, outcome: title, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { llm: true, llmProvider: "anthropic", _state: {
       wins: [w("Pay rent", 4, { outcome: "Shelter secured", buff: "b" }), w("zzz #Garden", 3), w("yyy", 2), w("xxx", 1)],
       links: { yyy: { area: "Home", spends: true, related: [], at: 1 } },
     } });
-    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => [...r.querySelectorAll(".rp-text > div")].map((d) => d.textContent)),
-      [["Shelter secured", "Finances › Expenses › ShelterPay rent completed", "b"], ["zzz #Garden", "Garden"], ["yyy", "Finances › Expenses › Home"], ["xxx"]]);
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => r.textContent), ["Shelter secured", "zzz #Garden", "yyy", "xxx"]);
+    const click = (i) => { el.querySelectorAll(".rp-win")[i].click(); return [...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent); };
+    assert.deepStrictEqual(click(0), ["Pay rent", "Finances › Expenses › Shelter", "b"]);
+    assert.deepStrictEqual(click(0), [], "a second click closes it");
+    assert.deepStrictEqual([click(1), click(1), click(2)], [["Garden"], [], ["Finances › Expenses › Home"]]);
     const seen = [];
     obsidian.requestUrl = async (req) => { seen.push(JSON.parse(req.body).messages[0].content); return { status: 200, json: claude({ wins: [{ n: 1, area: "Work", spends: false, outcome: "All clear", buff: "Free evening" }] }) }; };
     plugin.addWin({ path: TF }, { key: "yyy", title: "yyy" });
@@ -715,6 +718,43 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await tick();
     assert.deepStrictEqual(seen, ["1. w #a/b [a > b]", "1. qqq"]);
     assert.deepStrictEqual([plugin.state.links.qqq.area, "w" in plugin.state.links, plugin.state.wins.at(-1).outcome], ["Work", false, "All clear"]);
+  });
+  await t("wins: as many rows as the queue, never fewer than four", async () => {
+    const wins = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: i + 1 }));
+    for (const [tasks, want] of [[6, 6], [1, 4], [12, 8]]) {
+      const { el } = await setup(`## Tasks\n${Array.from({ length: tasks }, (_, i) => `- [ ] q${i}`).join("\n")}\n`, { queueLimit: 8, _state: { wins } });
+      assert.strictEqual(el.querySelectorAll(".rp-win").length, want);
+      assert.strictEqual(el.querySelectorAll(".rp-row").length, Math.min(tasks, 8));
+    }
+  });
+  await t("subjects: names are cleaned, junk is refused, loops end", () => {
+    const { subjectId, topicPath } = Plugin.helpers;
+    assert.deepStrictEqual(["Netflix", "#Phone Bill", "the gym", "Мама", "Expenses", "food", "12", "one two three four", "x".repeat(30), null].map(subjectId),
+      ["netflix", "phone-bill", "gym", "мама", null, null, null, null, null, null]);
+    const topics = { netflix: { parent: "subscription", area: "Work" }, subscription: { parent: null, area: "Treats" }, a: { parent: "b", area: "Home" }, b: { parent: "a", area: "Home" } };
+    assert.deepStrictEqual(topicPath("netflix", topics), { area: "Treats", chain: ["subscription", "netflix"] });
+    assert.deepStrictEqual(topicPath("a", topics).chain, ["b", "a"]);
+    assert.strictEqual(topicPath("constructor", topics), null);
+  });
+  await t("subjects: a new task gets its tags, and the graph reads like a wiki", async () => {
+    const { plugin, type } = await setup(undefined, { llm: true, llmProvider: "anthropic" });
+    const asked = [];
+    obsidian.requestUrl = async (req) => { asked.push(JSON.parse(req.body).system); return { status: 200, json: claude({ priority: null, effect: "Netflix is cancelled", area: "Treats", spends: false, subjects: ["Netflix", "Expenses", "ghost"], topics: [{ name: "Netflix", parent: "Subscription", area: "Treats" }] }) }; };
+    await type(NOTE, ["- [ ] cancel netflix"]);
+    await type(NOTE, ["- [ ] rate netflix show"]);
+    assert.ok(!asked[0].includes("Known subjects") && asked[1].includes("Known subjects: netflix (subscription), subscription"), "later requests reuse subjects");
+    assert.deepStrictEqual(plugin.state.links["cancel netflix"].subjects, ["netflix"]);
+    const g = buildGraph(plugin.state);
+    const edges = g.edges.filter((e) => /SUBCATEGORY|ABOUT|BELONGS/.test(e.type)).map((e) => `${e.source} > ${e.target}`);
+    assert.deepStrictEqual(edges, ["topic:subscription > cat:Treats", "topic:netflix > topic:subscription", "task:cancel netflix > topic:netflix", "task:rate netflix show > topic:netflix"]);
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    view.renderInspector(view.graph.nodes.find((n) => n.id === "topic:netflix"));
+    const lines = () => [...view.inspectorEl.querySelectorAll(".rp-links")].map((l) => l.textContent);
+    assert.deepStrictEqual(lines(), ["Part of: #subscription", "Tasks: cancel netflix, rate netflix show"]);
+    view.inspectorEl.querySelector("a").click();
+    assert.deepStrictEqual(lines(), ["Part of: Treats", "Includes: #netflix"]);
+    await view.onClose();
   });
   // Answers both regeneration prompts from the numbered list, after a delay.
   const llmServer = (opts = {}) => {

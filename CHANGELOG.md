@@ -7,15 +7,18 @@
 - The Wins panel also shows wins from earlier days, with their date. Turn off **Keep earlier wins** to see only today's.
 - Graph categories are stricter. A task has one area from a fixed list, and counts as an expense only if doing it pays for something: `pay rent` does, `clean the apartment` does not. Expenses sits under Finances, areas no longer sit under Expenses, and the Valuable category is gone.
 - A task's own `#tag/subtag` replaces its guessed category.
+- Days and notes are hidden in the graph until you turn them on.
+- The win tone **Clinical / minimal** is now **Plain**.
 - With the LLM on, every finished task is sent to your provider for a description, including tasks that already have an outcome. Turn off **Win phrases** to stop this.
 
 ### Added
 
-- Buffs: with the LLM on, each win gets a short line about what finishing it keeps giving you.
+- Subject tags: with the LLM on, every task gets tags for what it is about, such as `#netflix` inside `#subscription` inside Treats. In the graph each tag opens like a wiki page, with what it is part of, what it includes and the tasks about it.
+- With the LLM on, each win gets a plain, everyday phrase, such as `Rent's paid, home is sorted`, and a second line about what is better now.
 - A task finished several times shows once in Wins, as `×3`.
-- Each win shows its tags and the task behind it, such as `Finances › Expenses › Shelter` and `pay rent completed` under `Shelter secured`. The LLM bases the phrase on the tags.
-- Win phrases stay short: at most 4 words from the LLM (8 for a buff), and always one line in the panel.
-- **Regenerate connections** in the self-study graph: the LLM sorts your tasks into categories, links related ones, and describes past wins that have no buff yet. Up to five requests run at the same time.
+- Wins take one line each, and the panel has as many rows as the queue (at least four). Click a win for its task, tags, date and second line.
+- Win phrases stay short: at most 7 words from the LLM, and always one line in the panel.
+- **Regenerate connections** in the self-study graph: the LLM sorts and links your tasks, names their subjects, and writes the win phrases again. Up to five requests run at the same time.
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { AREA_PROMPT, checkArea } from "./categories";
+import { AREA_PROMPT, SUBJECT_PROMPT, checkArea, checkSubjects, checkTopics } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -14,14 +14,14 @@ export const PROVIDERS = {
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" },
 };
 
-export const WIN_TONES = { clinical: "Clinical / minimal", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
+export const WIN_TONES = { clinical: "Plain", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
 const TONE_STYLE = {
-  clinical: "Clinical/Minimal (e.g. 'Shelter secured', 'Loop closed')",
-  rpg: "RPG/Gamified (e.g. '+15 Stamina · Provisioned', '+20 XP · Quest Cleared')",
-  warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')",
+  clinical: "plain and calm",
+  rpg: "RPG, gamified; game words are fine here (e.g. '+20 XP · Rent quest cleared')",
+  warm: "kind and encouraging (e.g. 'Rent's paid, you can relax now')",
 };
 const PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-const MAX_TOKENS = 4096; // thinking models spend part of this before the short JSON answer
+const MAX_TOKENS = 8192; // thinking models spend part of this before the short JSON answer
 
 // A fixed phrase per tone, for wins without an effect when no LLM is used.
 export function tonePhrase(title, tone) {
@@ -53,7 +53,16 @@ export function short(value, maxWords, maxChars) {
   cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, ""); // no dangling "of the"
   return cut || text.slice(0, maxChars).trim();
 }
-const phrase = (value) => short(value, 4, 32);
+const phrase = (value) => short(value, 7, 44);
+const VOICE = "Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. "
+  + "No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. "
+  + '("pay rent" -> "Rent\'s paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). ';
+// What the model is told about subjects it may reuse.
+const knownTopics = (topics = {}) => {
+  const list = Object.entries(topics).slice(-200).map(([id, t]) => (t.parent ? `${id} (${t.parent})` : id));
+  return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
+};
+const checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 export class LLM {
@@ -120,54 +129,56 @@ export class LLM {
     });
   }
 
-  // {priority, effect} for a new task, or null
-  async label(title, today) {
+  // {priority, effect, area, spends, subjects, topics} for a new task, or null
+  async label(title, today, topics) {
     const j = await this.callJSON(
-      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null}. '
-      + "effect = 2-4 word concrete outcome of finishing the task, in the SAME language as the task "
-      + `(e.g. "eat lunch" -> "hunger eliminated"; "оплатить аренду" -> "жильё оплачено"). Today: ${today}.`,
+      'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
+      + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
+      + AREA_PROMPT + SUBJECT_PROMPT.replace('"subjects" list', '"topics" list') + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`,
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
     const effect = phrase(j?.effect);
-    return priority || effect ? { priority, effect } : null;
+    return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
 
-  // tasks: [{title, path}] → [{outcome, buff, area, spends}] in the same order, or null. path = known tags, general to specific
-  async describeWins(tasks) {
+  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific
+  async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"outcome":string,"buff":string}]}, one entry per task. '
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
       + AREA_PROMPT
-      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters, about the area rather than the chore itself. Tags in brackets run from general to specific: "
-      + "the outcome must fit the last one, and may play it against the broader ones with dry humour "
-      + '(e.g. "pay rent [Finances > Expenses > Shelter]" -> "Shelter secured, wallet survived"; "cook dinner [Food]" -> "Hunger defeated"; "оплатить аренду" -> "Жильё спасено"). '
-      + "buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters "
-      + '(e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
-      + `Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      + SUBJECT_PROMPT + knownTopics(topics)
+      + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. `
+      + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
+      + '("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. '
+      + `Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(tasks.map((t) => (t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))),
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return tasks.map((_, i) => ({ ...checkArea(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return { wins, topics: checkTopics(j.subjects) };
   }
 
-  // Area, spending and related tasks for titles[from … from + size - 1]: [{area, spends, related: [index]} | null], or null
-  async connect(titles, from, size) {
+  // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
+  async connect(titles, from, size, topics) {
     const j = await this.callJSON(
-      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"related":[number]}]} for tasks ${from + 1} to ${from + size} only. `
-      + AREA_PROMPT
+      `You organise a person's tasks like a wiki. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. `
+      + AREA_PROMPT + SUBJECT_PROMPT + knownTopics(topics)
       + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
       numbered(titles),
     );
     if (!Array.isArray(j?.tasks)) return null;
     const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
-    return Array.from({ length: size }, (_, i) => {
+    const tasks = Array.from({ length: size }, (_, i) => {
       const t = byNumber.get(from + i + 1);
       if (!t) return null;
       const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
-      return { ...checkArea(t), related };
+      return { ...checkTask(t), related };
     });
+    return { tasks, topics: checkTopics(j.subjects) };
   }
 }
