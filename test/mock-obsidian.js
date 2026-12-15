@@ -1,0 +1,142 @@
+// Minimal in-memory Obsidian mock for smoke tests (jsdom DOM + vault + workspace).
+const { JSDOM } = require("jsdom");
+const moment = require("moment");
+
+const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { pretendToBeVisual: true });
+global.window = dom.window;
+global.document = dom.window.document;
+global.HTMLElement = dom.window.HTMLElement;
+global.getComputedStyle = dom.window.getComputedStyle;
+global.requestAnimationFrame = (f) => setTimeout(f, 16);
+global.cancelAnimationFrame = (id) => clearTimeout(id);
+
+// Obsidian DOM helpers
+function create(parent, tag, o = {}) {
+  if (typeof o === "string") o = { cls: o };
+  const el = document.createElement(tag);
+  if (o.cls) (Array.isArray(o.cls) ? o.cls : String(o.cls).split(" ")).filter(Boolean).forEach((c) => el.classList.add(c));
+  if (o.text !== undefined) el.textContent = o.text;
+  if (o.type) el.setAttribute("type", o.type);
+  if (o.href) el.setAttribute("href", o.href);
+  if (o.attr) for (const [k, v] of Object.entries(o.attr)) el.setAttribute(k, v);
+  parent.appendChild(el);
+  return el;
+}
+for (const P of [dom.window.Node.prototype]) {
+  P.createEl = function (tag, o) { return create(this, tag, o); };
+  P.createDiv = function (o) { return create(this, "div", o); };
+  P.createSpan = function (o) { return create(this, "span", o); };
+  P.empty = function () { while (this.firstChild) this.removeChild(this.firstChild); };
+}
+const EP = dom.window.Element.prototype;
+EP.toggleClass = function (c, v) { this.classList.toggle(c, !!v); };
+EP.addClass = function (...c) { this.classList.add(...c); };
+EP.removeClass = function (...c) { this.classList.remove(...c); };
+EP.setText = function (t) { this.textContent = t; };
+dom.window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
+
+const notices = [];
+class Notice { constructor(msg) { notices.push(typeof msg === "string" ? msg : msg.textContent); } hide() {} }
+class TAbstractFile {}
+class TFile extends TAbstractFile {
+  constructor(path) { super(); this.path = path; this.name = path.split("/").pop(); this.extension = this.name.split(".").pop(); this.basename = this.name.replace(/\.md$/, ""); }
+}
+class TFolder extends TAbstractFile { constructor(path) { super(); this.path = path; this.children = []; } }
+
+function makeVault() {
+  const files = new Map();
+  const folders = new Map([["", new TFolder("")]]);
+  const handlers = {};
+  const vault = {
+    files,
+    on(ev, cb) { (handlers[ev] ||= []).push(cb); return { ev, cb }; },
+    emit(ev, ...a) { (handlers[ev] || []).forEach((h) => h(...a)); },
+    getAbstractFileByPath(p) { return files.get(p)?.file || folders.get(p) || null; },
+    getMarkdownFiles() { return [...files.values()].map((e) => e.file).filter((f) => f.extension === "md"); },
+    getRoot() { return folders.get(""); },
+    async read(f) { return files.get(f.path).content; },
+    async cachedRead(f) { return files.get(f.path).content; },
+    async modify(f, c) { files.get(f.path).content = c; vault.emit("modify", f); },
+    async process(f, fn) { const e = files.get(f.path); e.content = fn(e.content); vault.emit("modify", f); return e.content; },
+    async create(p, c) {
+      const f = new TFile(p); files.set(p, { file: f, content: c });
+      const dir = p.split("/").slice(0, -1).join("/");
+      (folders.get(dir) || folders.get("")).children.push(f);
+      return f;
+    },
+    async createFolder(p) { const f = new TFolder(p); folders.set(p, f); folders.get("").children.push(f); return f; },
+    set(p, c) { if (files.has(p)) files.get(p).content = c; else vault.create(p, c); },
+    get(p) { return files.get(p)?.content; },
+  };
+  return vault;
+}
+class Vault { static recurseChildren(root, cb) { cb(root); (root.children || []).forEach((c) => Vault.recurseChildren(c, cb)); } }
+
+function makeApp(dailyFolder = "Journal") {
+  const vault = makeVault();
+  const wsHandlers = {};
+  const app = {
+    vault,
+    metadataCache: { getFirstLinkpathDest: () => null },
+    workspace: {
+      on(ev, cb) { (wsHandlers[ev] ||= []).push(cb); return { ev, cb }; },
+      emit(ev, ...a) { (wsHandlers[ev] || []).forEach((h) => h(...a)); },
+      onLayoutReady(cb) { setTimeout(cb, 0); },
+      getActiveFile: () => null,
+      getLeavesOfType: () => [],
+      getLeaf: () => ({ setViewState: async () => {} }),
+      revealLeaf() {},
+    },
+    internalPlugins: { getPluginById: (id) => (id === "daily-notes" ? { enabled: true, instance: { options: { folder: dailyFolder, format: "YYYY-MM-DD" } } } : null) },
+    plugins: { getPlugin: () => null, enabledPlugins: new Set() },
+  };
+  return app;
+}
+
+class Component { registerEvent() {} registerDomEvent(el, ev, cb) { el.addEventListener(ev, cb); } register() {} addChild() {} }
+class Plugin extends Component {
+  constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; this._data = null; this.processors = {}; this.commands = []; this.views = {}; }
+  async loadData() { return this._data; }
+  async saveData(d) { this._data = JSON.parse(JSON.stringify(d)); }
+  registerMarkdownCodeBlockProcessor(name, fn) { this.processors[name] = fn; }
+  registerView(t, f) { this.views[t] = f; }
+  addRibbonIcon() { return document.createElement("div"); }
+  addCommand(c) { this.commands.push(c); return c; }
+  addSettingTab(t) { this.settingTab = t; }
+}
+class ItemView extends Component {
+  constructor(leaf) { super(); this.leaf = leaf; this.containerEl = document.createElement("div"); this.containerEl.createDiv(); this.containerEl.createDiv(); }
+}
+class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement("div"); } }
+class Modal { constructor(app) { this.app = app; this.contentEl = document.createElement("div"); } open() {} close() {} }
+
+// Chainable Setting mock that executes component callbacks with chainable stubs.
+function chain(extra = {}) {
+  const obj = new Proxy(extra, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === "inputEl") return (t.inputEl = document.createElement("input"));
+      if (k === "buttonEl") return (t.buttonEl = document.createElement("button"));
+      return () => obj;
+    },
+  });
+  return obj;
+}
+class Setting {
+  constructor(el) { this.settingEl = el.createDiv({ cls: "setting-item" }); }
+  setName(n) { this.settingEl.dataset.name = typeof n === "string" ? n : ""; return this; }
+  setDesc() { return this; } setHeading() { return this; } setClass() { return this; }
+  addToggle(f) { f(chain()); return this; } addText(f) { f(chain()); return this; }
+  addTextArea(f) { f(chain()); return this; } addDropdown(f) { f(chain()); return this; }
+  addButton(f) { f(chain()); return this; } addExtraButton(f) { f(chain()); return this; }
+}
+
+const obsidian = {
+  Plugin, PluginSettingTab, Setting, Notice, Modal, ItemView, TFile, TFolder, TAbstractFile, Vault, Component,
+  MarkdownView: class {}, moment, Platform: { isDesktop: true, isMobile: false },
+  normalizePath: (p) => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, ""),
+  setIcon: (el, name) => { el.dataset.icon = name; },
+  requestUrl: async () => ({ status: 500, json: null }),
+};
+
+module.exports = { obsidian, makeApp, notices };
