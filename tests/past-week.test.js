@@ -126,6 +126,20 @@ const today = "daily/2026-09-22.md";
 const dates = ["2026-09-21", "2026-09-19", "2026-09-15", "2026-09-12", "2026-09-07", "2026-08-30", "2026-08-01", "2026-07-28"];
 const sourceNotes = () => Object.fromEntries(dates.map((date) => [`daily/${date}.md`, `## Tasks\n- [ ] ${date}`]));
 
+// Adds the Obsidian editor methods the plugin writes through.
+function editorApi(editor, set) {
+  editor.offsetToPos = (offset) => {
+    const before = editor.getValue().slice(0, offset).split("\n");
+    return { line: before.length - 1, ch: before[before.length - 1].length };
+  };
+  editor.replaceRange = (text, from, to) => {
+    const value = editor.getValue();
+    const offset = (p) => value.split("\n").slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.ch;
+    set(value.slice(0, offset(from)) + text + value.slice(offset(to)));
+  };
+  return editor;
+}
+
 test("collects exactly seven existing earlier notes across gaps, saves destination once and undoes the whole batch", async () => {
   const initial = {
     ...sourceNotes(), [today]: "## Tasks\n- [ ] today stays",
@@ -400,14 +414,9 @@ test("automatic rollover can use the past week source, once, with one undo", asy
   assert.equal(f.plugin.undoHistory.length, 1);
 });
 
-test("automatic rollover ignores missing yesterday, other notes, and disabled daily notes", async () => {
+test("automatic rollover ignores missing yesterday, and other notes", async () => {
   const f = await fixture({ [today]: "## Tasks", "daily/2026-09-19.md": "- [ ] older" }, { rolloverOnFileCreate: true });
   for (const file of [null, ...f.files.values()]) await f.events.get("file-open")(file);
-  assert.equal(f.reads.length, 0);
-  await f.vault.create("daily/2026-09-21.md", "- [ ] yesterday");
-  f.writes.length = 0;
-  f.dailyPlugin.enabled = false;
-  await f.events.get("file-open")(f.files.get(today));
   assert.equal(f.reads.length, 0);
   assert.equal(f.writes.length, 0);
 });
@@ -521,17 +530,15 @@ test("send selection command and editor menu share the move behavior, including 
     const initial = "## Tasks\n- [ ] Tomorrow: parent\n  - [ ] first child\n  - [ ] second child\n- [x] done\n- [ ] leave";
     const f = await fixture({ [source]: initial, "daily/2026-09-23.md": "## Tasks" }, { deleteOnComplete: false });
     let content = initial;
-    const editor = {
+    const editor = editorApi({
       getValue: () => content,
       getCursor: (which) => which === "from" ? { line: 1, ch: 8 } : { line: 4, ch: 0 },
-      setValue: (value) => { content = value; },
-    };
+    }, (value) => { content = value; });
     const view = { file: f.files.get(source) };
     if (entry === "command") {
       const command = f.commands.find((command) => command.id === "send-selection-to-tomorrow");
       assert.equal(command.name, "Send selection to tomorrow");
-      f.plugin.getActiveEditorTarget = () => ({ editor, view });
-      await command.checkCallback(false);
+      await command.editorCheckCallback(false, editor, view);
     } else {
       const item = {
         setTitle(title) { this.title = title; return this; },
@@ -564,11 +571,10 @@ test("selection menu appears for multiple selected task lines", async () => {
   const initial = "- [ ] first\n- [ ] second\n- [ ] leave";
   const f = await fixture({ [source]: initial, "daily/2026-09-23.md": "## Tasks" }, { deleteOnComplete: false });
   let content = initial;
-  const editor = {
+  const editor = editorApi({
     getValue: () => content,
     getCursor: (which) => which === "from" ? { line: 0, ch: 3 } : { line: 1, ch: 4 },
-    setValue: (value) => { content = value; },
-  };
+  }, (value) => { content = value; });
   const item = {
     setTitle(title) { this.title = title; return this; },
     setIcon() { return this; },
@@ -586,70 +592,12 @@ test("selection command rolls every task line touched by a multi-line selection"
   const initial = "intro\n- [ ] first\nmiddle\n- [ ] second\n- [x] done\n- [ ] leave";
   const f = await fixture({ [source]: initial, "daily/2026-09-23.md": "## Tasks" }, { deleteOnComplete: false });
   let content = initial;
-  const editor = {
+  const editor = editorApi({
     getValue: () => content,
     getCursor: (which) => which === "from" ? { line: 0, ch: 4 } : { line: 3, ch: 5 },
-    setValue: (value) => { content = value; },
-  };
+  }, (value) => { content = value; });
   const command = f.commands.find((command) => command.id === "send-selection-to-tomorrow");
-  f.plugin.getActiveEditorTarget = () => ({ editor, view: { file: f.files.get(source) } });
-  await command.checkCallback(false);
+  await command.editorCheckCallback(false, editor, { file: f.files.get(source) });
   assert.equal(f.contents.get("daily/2026-09-23.md"), "## Tasks\n- [ ] first\n- [ ] second");
   assert.equal(content, "intro\nmiddle\n- [x] done\n- [ ] leave");
-});
-
-test("journal editor body keeps frontmatter and hidden title in undo", async () => {
-  const source = "daily/2026-09-22.md";
-  const fullContent = "---\ntags: [daily]\n---\n# Tuesday\n\n## Tasks\n- [ ] move me\n- [ ] keep me";
-  const body = "## Tasks\n- [ ] move me\n- [ ] keep me";
-  const f = await fixture({ [source]: fullContent, "daily/2026-09-23.md": "## Tasks" }, { deleteOnComplete: false });
-  let editorContent = body;
-  const editor = {
-    getValue: () => editorContent,
-    getCursor: (which) => which === "from" ? { line: 1, ch: 4 } : { line: 1, ch: 12 },
-    setValue: (value) => { editorContent = value; },
-  };
-  let flushes = 0;
-  const leaf = { view: { getViewType: () => "journal-view-wren", flushAll: async () => { flushes++; } } };
-  f.plugin.app.workspace.activeEditor = null;
-  f.plugin.app.workspace.activeLeaf = leaf;
-  f.plugin.app.workspace.getActiveViewOfType = () => null;
-  f.plugin.app.plugins.getPlugin = (id) => id === "journal-view-wren"
-    ? { workspaceEditors: { lastActive: { editor, file: f.files.get(source), leaf } } }
-    : null;
-  const command = f.commands.find((command) => command.id === "send-selection-to-tomorrow");
-  await command.checkCallback(false);
-
-  assert.equal(flushes, 1, "unsaved journal edits are flushed before undo content is read");
-  assert.equal(f.contents.get("daily/2026-09-23.md"), "## Tasks\n- [ ] move me");
-  assert.equal(editorContent, "## Tasks\n- [ ] keep me");
-  const sourceChange = f.plugin.undoHistory[0].changes.find((change) => change.file.path === source);
-  assert.equal(sourceChange.oldContent, fullContent);
-
-  await f.plugin.restoreUndoChanges(f.plugin.undoHistory[0]);
-  assert.equal(f.contents.get(source), fullContent);
-  assert.equal(f.contents.get("daily/2026-09-23.md"), "## Tasks");
-});
-
-test("journal save failure stops the move before anything is written", async () => {
-  const source = "daily/2026-09-22.md";
-  const initial = "## Tasks\n- [ ] move me";
-  const f = await fixture({ [source]: initial, "daily/2026-09-23.md": "## Tasks" });
-  let editorContent = initial;
-  const editor = {
-    getValue: () => editorContent,
-    getCursor: () => ({ line: 1, ch: 4 }),
-    setValue: (value) => { editorContent = value; },
-  };
-  const leaf = { view: { getViewType: () => "journal-view-wren", flushAll: async () => { throw new Error("save failed"); } } };
-  f.plugin.app.workspace.activeEditor = null;
-  f.plugin.app.workspace.activeLeaf = leaf;
-  f.plugin.app.plugins.getPlugin = (id) => id === "journal-view-wren"
-    ? { workspaceEditors: { lastActive: { editor, file: f.files.get(source), leaf } } }
-    : null;
-  const command = f.commands.find((command) => command.id === "send-selection-to-tomorrow");
-  await command.checkCallback(false);
-  assert.equal(f.contents.get("daily/2026-09-23.md"), "## Tasks");
-  assert.equal(editorContent, initial);
-  assert.equal(f.plugin.undoHistory.length, 0);
 });

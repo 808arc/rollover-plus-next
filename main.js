@@ -580,21 +580,6 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     await this.saveData(this.settings);
   }
 
-  isDailyNotesEnabled() {
-    const internalPlugins = this.app.internalPlugins;
-    const dailyNotesPlugin =
-      internalPlugins?.getPluginById?.("daily-notes") ||
-      internalPlugins?.plugins?.["daily-notes"];
-    const dailyNotesEnabled = Boolean(dailyNotesPlugin?.enabled);
-
-    const periodicNotesPlugin = this.app.plugins?.getPlugin?.("periodic-notes");
-    const periodicNotesEnabled = Boolean(
-      periodicNotesPlugin?.settings?.daily?.enabled
-    );
-
-    return dailyNotesEnabled || periodicNotesEnabled;
-  }
-
   getTodoBlocksFromContent(content, withChildren = this.settings.rolloverChildren) {
     const { lines } = this.splitNoteContent(content);
     return getTodoBlocks({
@@ -1109,22 +1094,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
       return newContent;
     };
 
-    if (typeof vault.process === "function") {
-      await vault.process(destinationNote, buildContent);
-    } else {
-      let currentContent = await vault.read(destinationNote);
-      buildContent(currentContent);
-
-      const latestContent = await vault.read(destinationNote);
-      if (latestContent !== currentContent) {
-        currentContent = latestContent;
-        buildContent(currentContent);
-      }
-
-      if (changed) {
-        await vault.modify(destinationNote, newContent);
-      }
-    }
+    await vault.process(destinationNote, buildContent);
 
     return { oldContent, newContent, headingFound, changed };
   }
@@ -1132,24 +1102,15 @@ class RolloverPlusPlugin extends obsidian.Plugin {
   async writeSourceSafely(sourceNote, expectedContent, updatedContent) {
     const { vault } = this.app;
 
-    if (typeof vault.process === "function") {
-      let written = false;
-      await vault.process(sourceNote, (currentContent) => {
-        if (currentContent !== expectedContent) {
-          return currentContent;
-        }
-        written = true;
-        return updatedContent;
-      });
-      return written;
-    }
-
-    const currentContent = await vault.read(sourceNote);
-    if (currentContent !== expectedContent) {
-      return false;
-    }
-    await vault.modify(sourceNote, updatedContent);
-    return true;
+    let written = false;
+    await vault.process(sourceNote, (currentContent) => {
+      if (currentContent !== expectedContent) {
+        return currentContent;
+      }
+      written = true;
+      return updatedContent;
+    });
+    return written;
   }
 
   applyRollover({ destinationNote, ...source }) {
@@ -1196,12 +1157,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
           result.sourceWriteSkipped = true;
           result.sourceDeleted = false;
         } else {
-          // Editors that hide frontmatter (Journal View) supply only the body;
-          // undo restores the whole file read before the move.
-          changes.push({
-            file: sourceNote,
-            oldContent: source.undoContent ?? sourceContent,
-          });
+          changes.push({ file: sourceNote, oldContent: sourceContent });
         }
       }
       result.changed = changes.length > 0;
@@ -1262,22 +1218,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     }
   }
 
-  checkDailyNotesEnabled() {
-    if (this.isDailyNotesEnabled()) {
-      return true;
-    }
-    new obsidian.Notice(
-      "Rollover Plus needs Daily Notes, or Periodic Notes with daily notes enabled.",
-      10000
-    );
-    return false;
-  }
-
   async rolloverToTomorrow() {
-    if (!this.checkDailyNotesEnabled()) {
-      return;
-    }
-
     const now = obsidian.moment();
     const currentDailyNote = this.getDailyNoteAtDate(now);
     if (!currentDailyNote) {
@@ -1320,10 +1261,6 @@ class RolloverPlusPlugin extends obsidian.Plugin {
   }
 
   async rolloverToToday(noteLimit = this.settings.rolloverToTodaySource === "past-week" ? 7 : 1) {
-    if (!this.checkDailyNotesEnabled()) {
-      return;
-    }
-
     const today = obsidian.moment();
     const todayNote = this.getDailyNoteAtDate(today);
     if (!todayNote) {
@@ -1374,7 +1311,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
 
   async rolloverOnDailyNoteOpen(file) {
     if (!this.settings.rolloverOnFileCreate || this.rolloverInProgress ||
-        !(file instanceof obsidian.TFile) || !this.isDailyNotesEnabled()) return;
+        !(file instanceof obsidian.TFile)) return;
 
     const today = obsidian.moment();
     const todayNote = this.getDailyNoteAtDate(today);
@@ -1484,101 +1421,15 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     );
   }
 
-  getMinimalEditorLineEdit(before, after) {
-    let startOffset = 0;
-    while (
-      startOffset < before.length &&
-      startOffset < after.length &&
-      before[startOffset] === after[startOffset]
-    ) {
-      startOffset++;
-    }
-
-    let beforeEndOffset = before.length;
-    let afterEndOffset = after.length;
-    while (
-      beforeEndOffset > startOffset &&
-      afterEndOffset > startOffset &&
-      before[beforeEndOffset - 1] === after[afterEndOffset - 1]
-    ) {
-      beforeEndOffset--;
-      afterEndOffset--;
-    }
-
-    return {
-      replacement: after.slice(startOffset, afterEndOffset),
-      from: this.getEditorPositionAtOffset(before, startOffset),
-      to: this.getEditorPositionAtOffset(before, beforeEndOffset),
-    };
-  }
-
-  getEditorPositionAtOffset(content, targetOffset) {
-    let line = 0;
-    let lineStart = 0;
-    let offset = 0;
-
-    while (offset < targetOffset) {
-      if (content[offset] === "\r" && content[offset + 1] === "\n") {
-        if (offset + 2 > targetOffset) {
-          break;
-        }
-        offset += 2;
-        line++;
-        lineStart = offset;
-      } else if (content[offset] === "\n" || content[offset] === "\r") {
-        offset++;
-        line++;
-        lineStart = offset;
-      } else {
-        offset++;
-      }
-    }
-
-    return { line, ch: targetOffset - lineStart };
-  }
-
-  applyEditorContentChange(editor, before, after) {
-    if (typeof editor.replaceRange === "function") {
-      const edit = this.getMinimalEditorLineEdit(before, after);
-      editor.replaceRange(edit.replacement, edit.from, edit.to);
-      return;
-    }
-    editor.setValue(after);
-  }
-
-  getActiveEditorTarget() {
-    const workspace = this.app.workspace;
-    const active = workspace.activeEditor;
-    if (active?.editor?.getCursor) {
-      return { editor: active.editor, view: active };
-    }
-    // Older Obsidian versions have no workspace.activeEditor.
-    const markdownView = obsidian.MarkdownView
-      ? workspace.getActiveViewOfType?.(obsidian.MarkdownView)
-      : null;
-    if (markdownView?.editor) {
-      return { editor: markdownView.editor, view: markdownView };
-    }
-    // Journal View clears activeEditor when a modal such as the command palette
-    // takes focus, but its bridge keeps the day's editor.
-    // shortcut: reads Journal View internals; revisit if that plugin changes.
-    const journalOwner =
-      this.app.plugins?.getPlugin?.("journal-view-wren")?.workspaceEditors?.lastActive;
-    if (
-      journalOwner?.editor?.getCursor &&
-      journalOwner.leaf &&
-      journalOwner.leaf === workspace.activeLeaf
-    ) {
-      return { editor: journalOwner.editor, view: journalOwner };
-    }
-    return null;
+  editorReplace(editor, before, after) {
+    let a = 0;
+    while (a < before.length && a < after.length && before[a] === after[a]) a++;
+    let b = before.length, c = after.length;
+    while (b > a && c > a && before[b - 1] === after[c - 1]) { b--; c--; }
+    editor.replaceRange(after.slice(a, c), editor.offsetToPos(a), editor.offsetToPos(b));
   }
 
   async rolloverCurrentSelection(editor, view) {
-    if (!this.checkDailyNotesEnabled()) {
-      return;
-    }
-
     const sourceNote = view?.file || this.app.workspace.getActiveFile();
     if (!(sourceNote instanceof obsidian.TFile)) {
       new obsidian.Notice("Rollover Plus: Open a Markdown note and select a task first.", 5000);
@@ -1598,23 +1449,6 @@ class RolloverPlusPlugin extends obsidian.Plugin {
         5000
       );
       return;
-    }
-
-    // Journal View shows only the note body, so undo must restore the whole
-    // file. Flush unsaved edits first so the file matches the editor.
-    let undoContent;
-    if (view?.leaf?.view?.getViewType?.() === "journal-view-wren") {
-      try {
-        if (typeof view.leaf.view.flushAll === "function") await view.leaf.view.flushAll();
-        undoContent = await this.app.vault.read(sourceNote);
-      } catch (error) {
-        console.warn("Rollover Plus: could not capture the source note for undo.", error);
-        new obsidian.Notice(
-          "Rollover Plus couldn't save this note before moving tasks. Nothing was moved.",
-          6000
-        );
-        return;
-      }
     }
 
     const prepared = this.prepareTodoBlocks(selectedBlocks, true);
@@ -1645,7 +1479,6 @@ class RolloverPlusPlugin extends obsidian.Plugin {
       sourceNote,
       destinationNote: tomorrowNote,
       sourceContent,
-      undoContent,
       sourceBlocks: selectedBlocks,
       prepared,
       forceDeleteSource: true,
@@ -1656,7 +1489,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
         ) {
           return false;
         }
-        this.applyEditorContentChange(editor, sourceContent, updatedSource);
+        this.editorReplace(editor, sourceContent, updatedSource);
         return true;
       },
     });
@@ -1678,7 +1511,7 @@ class RolloverPlusPlugin extends obsidian.Plugin {
       void this.rolloverOnDailyNoteOpen(this.app.workspace.getActiveFile());
     });
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, view) => {
-      if (!this.isDailyNotesEnabled() || !(view?.file instanceof obsidian.TFile) ||
+      if (!(view?.file instanceof obsidian.TFile) ||
           this.getTodoBlocksInSelection(editor.getValue(), this.getEditorSelectionRange(editor)).length === 0) return;
       menu.addItem((item) => item
         .setTitle("Send selection to tomorrow")
@@ -1724,12 +1557,11 @@ class RolloverPlusPlugin extends obsidian.Plugin {
     this.addCommand({
       id: "send-selection-to-tomorrow",
       name: "Send selection to tomorrow",
-      checkCallback: (checking) => {
-        const target = this.getActiveEditorTarget();
-        if (!target) return false;
+      editorCheckCallback: (checking, editor, ctx) => {
+        if (!ctx.file) return false;
         if (!checking) {
           return this.runRolloverOperation("Selection rollover", () =>
-            this.rolloverCurrentSelection(target.editor, target.view)
+            this.rolloverCurrentSelection(editor, ctx)
           );
         }
         return true;
