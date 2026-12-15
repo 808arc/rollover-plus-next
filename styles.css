@@ -10,6 +10,7 @@
 .rp-high { font-weight: var(--font-semibold); }
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
 .rp-buff, .rp-when { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.rp-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-when { white-space: nowrap; }
 .rp-check { color: var(--color-green); }
 .rp-sub { padding-left: var(--size-4-6); }

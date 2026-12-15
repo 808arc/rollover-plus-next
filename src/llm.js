@@ -36,6 +36,24 @@ export function parseJSON(text) {
 }
 // Text that is safe inside a task line: no field, comment or line break characters.
 const clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+const words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
+// Models ignore length limits now and then: keep the first clause if it fits, otherwise the first words.
+export function short(value, maxWords, maxChars) {
+  const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
+  const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
+  if (!text || fits(text)) return text || null;
+  const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
+  if (words(clause).length > 1 && fits(clause)) return clause;
+  let cut = "";
+  for (const part of text.split(" ")) {
+    const next = cut ? `${cut} ${part}` : part;
+    if (!fits(next)) break;
+    cut = next;
+  }
+  cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, ""); // no dangling "of the"
+  return cut || text.slice(0, maxChars).trim();
+}
+const phrase = (value) => short(value, 4, 32);
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 export class LLM {
@@ -111,7 +129,7 @@ export class LLM {
       `Task: ${title}`,
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = clean(j?.effect);
+    const effect = phrase(j?.effect);
     return priority || effect ? { priority, effect } : null;
   }
 
@@ -121,15 +139,15 @@ export class LLM {
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
       'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. '
-      + "outcome = 2-4 word concrete positive outcome. "
-      + "buff = what finishing it keeps giving the person, written like a buff description in a game, 4-10 words "
-      + '(e.g. "pay rent" -> "A safe home, no housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
+      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters. "
+      + "buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters "
+      + '(e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
       + `Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(titles),
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return titles.map((_, i) => ({ outcome: clean(byNumber.get(i + 1)?.outcome), buff: clean(byNumber.get(i + 1)?.buff, 90) }));
+    return titles.map((_, i) => ({ outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
 
   // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null

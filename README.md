@@ -293,7 +293,7 @@ This is off by default, and while it is off the plugin sends nothing over the ne
 When it is on:
 
 - a task you type gets a suggested priority and outcome, unless it already has them;
-- a win gets a buff, one line about what finishing it keeps giving you, and a short phrase if it has no outcome. Both use the **Win tone**. A repeated task keeps the buff it already has;
+- a win gets a buff, one line about what finishing it keeps giving you, and a short phrase if it has no outcome. Both use the **Win tone** and are kept short: at most 4 words for the phrase and 8 for the buff. A repeated task keeps the buff it already has;
 - **Regenerate connections** in the [self-study graph](#self-study-graph) sends the text of your 300 newest tasks and of wins without a buff.
 
 Tasks are saved first and the suggestion is added when it arrives, so a slow or failed request changes nothing.

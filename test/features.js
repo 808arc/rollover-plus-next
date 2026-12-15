@@ -661,6 +661,22 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(plugin.state.wins[0].outcome, "Well fed");
     assert.ok(el.querySelector(".rp-win").textContent.includes("Well fed") && !reply.calls[0].url.includes("secret"));
   });
+  await t("win phrases are always short", () => {
+    const { short } = Plugin.helpers;
+    for (const [input, want] of [
+      ["Shelter secured.", "Shelter secured"],
+      ["+20 XP · Quest Cleared", "+20 XP · Quest Cleared"],
+      ["Жильё оплачено", "Жильё оплачено"],
+      ["Rent paid, so the flat is safe for another month", "Rent paid"],
+      ["You have a much cleaner and calmer home", "You have a much"],
+      ["Peace of mind for the whole month", "Peace of mind"],
+      ["Ясная голова и больше сил с утра", "Ясная голова и больше"],
+      ["Ten steps closer to the finish", "Ten steps closer"],
+      ["", null], [null, null],
+    ]) assert.strictEqual(short(input, 4, 32), want, String(input));
+    assert.strictEqual(short("x".repeat(90), 4, 32).length, 32);
+    assert.ok(short("Bundesausbildungsförderungsgesetz Antrag abgeschickt", 4, 32).length <= 32);
+  });
   await t("wins: earlier days stay, repeats stack, buffs show; off shows today only", async () => {
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });

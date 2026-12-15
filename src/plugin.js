@@ -21,7 +21,7 @@ import { withGraph } from "./graph";
 import { withRegenerate } from "./regenerate";
 import { buildGraph, classify } from "./graph-data";
 import { detectCommand, matchTask } from "./commands";
-import { LLM, PROVIDERS } from "./llm";
+import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
 class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))) {
@@ -116,6 +116,6 @@ class RolloverPlusNextPlugin extends withRegenerate(withGraph(withCapture(withQu
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, PROVIDERS, mergeState, blockGuard,
+  detectCommand, matchTask, buildGraph, classify, PROVIDERS, mergeState, short, blockGuard,
 };
 export default RolloverPlusNextPlugin;

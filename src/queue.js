@@ -52,7 +52,7 @@ export const withQueue = (Base) => class extends Base {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
       setIcon(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
-      text.createDiv({ text: w.outcome });
+      text.createDiv({ cls: "rp-phrase", text: w.outcome }); // one line; the full task is in the tooltip
       if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
       const note = [w.count > 1 && `×${w.count}`, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · ");
       if (note) row.createSpan({ cls: "rp-when", text: note });

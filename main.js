@@ -171,17 +171,17 @@ var EXTRA = {
 };
 var DATE_LANGUAGES = "en, ru, uk, pl, he, es, de, fr";
 var normWord = (s) => String(s).toLowerCase().replace(/[ʼ’]/g, "'").replace(/\s+/g, " ").trim();
-var split = (words) => words ? words.split("|") : [];
-var alt = (words) => [...new Set(words)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
+var split = (words2) => words2 ? words2.split("|") : [];
+var alt = (words2) => [...new Set(words2)].filter(Boolean).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
 var find = (pattern) => new RegExp(`${START}${pattern}${END}`, "iu");
-var spaced = (words) => words.length ? `(?:${alt(words)})\\s+` : "";
+var spaced = (words2) => words2.length ? `(?:${alt(words2)})\\s+` : "";
 var cache = /* @__PURE__ */ new Map();
 function dateWords(languages = DATE_LANGUAGES) {
   if (!cache.has(languages)) cache.set(languages, build(languages));
   return cache.get(languages);
 }
 function build(languages) {
-  const words = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
+  const words2 = { weekdays: /* @__PURE__ */ new Map(), months: /* @__PURE__ */ new Map(), offsets: /* @__PURE__ */ new Map(), repeats: /* @__PURE__ */ new Map(), ahead: [], everyN: [], monthDay: [] };
   const all = { on: [], next: [], every: [], and: [] };
   const habits = [];
   const add = (map, list, value) => list.forEach((w) => {
@@ -200,42 +200,42 @@ function build(languages) {
     const extra = EXTRA[lang] || {};
     for (const key of Object.keys(all)) all[key].push(...split(extra[key]));
     for (let d = 0; d < 7; d++) {
-      add(words.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
+      add(words2.weekdays, [weekday.format(Date.UTC(2023, 0, 1 + d)).replace(/^יום /u, ""), ...split(extra.days?.[d])], d);
     }
     for (let m = 0; m < 12; m++) {
-      add(words.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
+      add(words2.months, [month.formatToParts(Date.UTC(2023, m, 15)).find((p) => p.type === "month")?.value, ...split(extra.months?.[m])], m);
     }
     for (const [n, unit] of [[0, "day"], [1, "day"], [2, "day"], [1, "week"], [1, "month"], [1, "year"]]) {
       const word = relative.format(n, unit);
-      if (!/\d/.test(word)) add(words.offsets, [word], { n, unit });
+      if (!/\d/.test(word)) add(words2.offsets, [word], { n, unit });
     }
-    for (const [key, list] of Object.entries(extra.offsets || {})) add(words.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
-    for (const [rule, list] of Object.entries(extra.phrases || {})) add(words.repeats, split(list), rule);
+    for (const [key, list] of Object.entries(extra.offsets || {})) add(words2.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
+    for (const [rule, list] of Object.entries(extra.phrases || {})) add(words2.repeats, split(list), rule);
     (extra.habit || []).forEach((word, d) => {
       habits.push(normWord(word));
-      add(words.repeats, [word], `every ${DAY_NAMES[d]}`);
+      add(words2.repeats, [word], `every ${DAY_NAMES[d]}`);
     });
     const every = split(extra.every);
     for (const unit of UNITS) {
       const forms = [1, 2, 3, 5, 21].map((n) => normWord(new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "long" }).format(n)).match(/^(\d+) ([^\d()]+)$/u));
-      if (forms[0]) add(words.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
-      if (every.length) words.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
+      if (forms[0]) add(words2.repeats, every.map((e) => `${e} ${forms[0][2]}`), `every ${unit}`);
+      if (every.length) words2.everyN.push({ unit, re: find(`(?:${alt(every)})\\s+(\\d{1,3})\\s+(?:${alt(forms.map((f) => f?.[2]))})`) });
       const around = [1, 2, 3, 5, 21].map((n) => normWord(count.format(n, unit)).match(/^([^\d()]*?) ?\d+ ([^\d()]+)$/u)).filter(Boolean);
       if (around.length) {
-        words.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
+        words2.ahead.push({ unit, re: find(`${spaced([...around.map((m) => m[1]).filter(Boolean), ...split(extra.ahead)])}(\\d{1,3})\\s+(?:${alt(around.map((m) => m[2]))})`) });
       }
     }
-    if (extra.monthDay) words.monthDay.push(find(`(?:${extra.monthDay})`));
+    if (extra.monthDay) words2.monthDay.push(find(`(?:${extra.monthDay})`));
   }
-  const days = `(?:${alt(words.weekdays.keys())})`;
-  const months = `(${alt(words.months.keys())})`;
+  const days = `(?:${alt(words2.weekdays.keys())})`;
+  const months = `(${alt(words2.months.keys())})`;
   const join = `\\s+(?:${alt(all.and)})\\s+`;
   return {
-    ...words,
-    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words.weekdays.keys())})(?=$|[\\s,])`, "giu"),
-    offsetRe: find(`(${alt(words.offsets.keys())})`),
+    ...words2,
+    dayRe: new RegExp(`(?:^|[\\s,])(${alt(words2.weekdays.keys())})(?=$|[\\s,])`, "giu"),
+    offsetRe: find(`(${alt(words2.offsets.keys())})`),
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
-    repeatRe: find(`(${alt([...words.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
+    repeatRe: find(`(${alt([...words2.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"
@@ -348,7 +348,7 @@ function nextOccurrence(baseIso, repeat) {
 }
 var ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 function parseTokens(raw, today, { implicit = true, languages } = {}) {
-  const words = dateWords(languages);
+  const words2 = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
   let priority = null, scheduled = null, repeat = null;
   const take = (re, fn) => {
@@ -360,39 +360,39 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => {
-    const o = words.offsets.get(normWord(word));
+    const o = words2.offsets.get(normWord(word));
     return o && addTo(today, o.n, o.unit);
   };
-  const day = (word) => words.weekdays.get(normWord(word));
+  const day = (word) => words2.weekdays.get(normWord(word));
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
     const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
-    const date = offset(w) || (words.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
+    const date = offset(w) || (words2.weekdays.has(w) ? nextWeekday(today, day(w)) : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) {
       scheduled ||= date;
       return " ";
     }
-    if (words.repeats.has(w)) {
-      repeat ||= words.repeats.get(w);
+    if (words2.repeats.has(w)) {
+      repeat ||= words2.repeats.get(w);
       return " ";
     }
     return whole;
   });
   if (implicit) {
-    for (const re of words.monthDay) {
+    for (const re of words2.monthDay) {
       repeat ||= take(re, (m) => {
         const n = Number(m[1] || m[2]);
         return n >= 1 && n <= 31 && `every month on the ${ordinal(n)}`;
       });
     }
-    for (const { unit, re } of words.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
-    repeat ||= take(words.everyRe, (m) => {
-      const days = [...new Set([...m[1].matchAll(words.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
+    for (const { unit, re } of words2.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
+    repeat ||= take(words2.everyRe, (m) => {
+      const days = [...new Set([...m[1].matchAll(words2.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
       return `every ${days.join(", ").replace(/, ([^,]*)$/, " and $1")}`;
-    }) || take(words.repeatRe, (m) => words.repeats.get(normWord(m[1])));
-    scheduled ||= take(words.offsetRe, (m) => offset(m[1]));
-    for (const { unit, re } of words.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
-    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words.dayMonthRe, (m) => calendarDate(today, m[1], words.months.get(normWord(m[2])), m[3])) || take(words.monthDayRe, (m) => calendarDate(today, m[2], words.months.get(normWord(m[1])), m[3])) || take(words.onRe, (m) => nextWeekday(today, day(m[1])));
+    }) || take(words2.repeatRe, (m) => words2.repeats.get(normWord(m[1])));
+    scheduled ||= take(words2.offsetRe, (m) => offset(m[1]));
+    for (const { unit, re } of words2.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
+    scheduled ||= take(words2.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words2.dayMonthRe, (m) => calendarDate(today, m[1], words2.months.get(normWord(m[2])), m[3])) || take(words2.monthDayRe, (m) => calendarDate(today, m[2], words2.months.get(normWord(m[1])), m[3])) || take(words2.onRe, (m) => nextWeekday(today, day(m[1])));
   }
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
@@ -991,6 +991,23 @@ function parseJSON(text) {
   }
 }
 var clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+var words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
+function short(value, maxWords, maxChars) {
+  const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
+  const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
+  if (!text || fits(text)) return text || null;
+  const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
+  if (words(clause).length > 1 && fits(clause)) return clause;
+  let cut = "";
+  for (const part of text.split(" ")) {
+    const next = cut ? `${cut} ${part}` : part;
+    if (!fits(next)) break;
+    cut = next;
+  }
+  cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, "");
+  return cut || text.slice(0, maxChars).trim();
+}
+var phrase = (value) => short(value, 4, 32);
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 var LLM = class {
   constructor(settings) {
@@ -1071,7 +1088,7 @@ ${user}` }] }],
       `Task: ${title}`
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = clean(j?.effect);
+    const effect = phrase(j?.effect);
     return priority || effect ? { priority, effect } : null;
   }
   // [{outcome, buff}] in the order of `titles`, or null
@@ -1079,12 +1096,12 @@ ${user}` }] }],
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. outcome = 2-4 word concrete positive outcome. buff = what finishing it keeps giving the person, written like a buff description in a game, 4-10 words (e.g. "pay rent" -> "A safe home, no housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. outcome = concrete positive outcome, 2-4 words, at most 30 characters. buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(titles)
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return titles.map((_, i) => ({ outcome: clean(byNumber.get(i + 1)?.outcome), buff: clean(byNumber.get(i + 1)?.buff, 90) }));
+    return titles.map((_, i) => ({ outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
   // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
   async connect(titles, from, size) {
@@ -1430,7 +1447,7 @@ var withQueue = (Base) => class extends Base {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
       (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
-      text.createDiv({ text: w.outcome });
+      text.createDiv({ cls: "rp-phrase", text: w.outcome });
       if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
       const note = [w.count > 1 && `×${w.count}`, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · ");
       if (note) row.createSpan({ cls: "rp-when", text: note });
@@ -1647,13 +1664,13 @@ function detectCommand(raw, today, languages) {
   return null;
 }
 function matchTask(query, items) {
-  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+  const words2 = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
   const same2 = (a, b) => a === b || a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4);
-  const q = words(query);
+  const q = words2(query);
   let best = null;
   let bestScore = 0.5;
   for (const item of items) {
-    const title = words(item.title);
+    const title = words2(item.title);
     const score = q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
     if (score > bestScore) {
       best = item;
@@ -2590,6 +2607,7 @@ RolloverPlusNextPlugin.helpers = {
   classify,
   PROVIDERS,
   mergeState,
+  short,
   blockGuard
 };
 var plugin_default = RolloverPlusNextPlugin;
