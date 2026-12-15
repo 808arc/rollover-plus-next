@@ -440,6 +440,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const file = { path: TF };
     A.plugin.addWin(file, { key: "one", title: "one" });
     await A.plugin.save();
+    await tick(5); // wins in the same millisecond have no fixed order
     B.plugin.addWin(file, { key: "two", title: "two" }); // B has not seen A's win yet
     B.plugin._data = copy(A.plugin._data);
     await B.plugin.save();
