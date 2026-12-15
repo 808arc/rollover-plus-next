@@ -173,11 +173,10 @@ export const withRollover = (Base) => class extends Base {
     const src = this.dailyNote(moment());
     if (!src) return new Notice("Rollover Plus Next: no daily note for today.");
     const tomorrow = moment().add(1, "day");
-    const content = await this.app.vault.read(src);
-    const blocks = this.collect(content, isoOf(tomorrow));
-    if (!blocks.length) return new Notice("Rollover Plus Next: no unfinished tasks in today's note.");
+    const sources = await this.sourcesFrom([src], isoOf(tomorrow));
+    if (!sources.length) return new Notice("Rollover Plus Next: no unfinished tasks in today's note.");
     const dest = await this.ensureDailyNote(tomorrow);
-    this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
+    this.report(await this.moveBlocks(sources, dest, { stripTomorrow: true }), "tomorrow");
   }
 
   selectedBlocks(editor) {

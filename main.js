@@ -760,11 +760,10 @@ var withRollover = (Base) => class extends Base {
     const src = this.dailyNote((0, import_obsidian4.moment)());
     if (!src) return new import_obsidian4.Notice("Rollover Plus Next: no daily note for today.");
     const tomorrow = (0, import_obsidian4.moment)().add(1, "day");
-    const content = await this.app.vault.read(src);
-    const blocks = this.collect(content, isoOf(tomorrow));
-    if (!blocks.length) return new import_obsidian4.Notice("Rollover Plus Next: no unfinished tasks in today's note.");
+    const sources = await this.sourcesFrom([src], isoOf(tomorrow));
+    if (!sources.length) return new import_obsidian4.Notice("Rollover Plus Next: no unfinished tasks in today's note.");
     const dest = await this.ensureDailyNote(tomorrow);
-    this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
+    this.report(await this.moveBlocks(sources, dest, { stripTomorrow: true }), "tomorrow");
   }
   selectedBlocks(editor) {
     const from = editor.getCursor("from");
