@@ -3,6 +3,9 @@ import { DATE_LANGUAGES } from "./date-words";
 
 export const ISO = "YYYY-MM-DD";
 export const isoOf = (m = moment()) => m.format(ISO);
+export const minuteOf = (ts) => moment(ts).format(`${ISO} HH:mm`);
+// When it happened, to the minute; only the day if the clock does not agree with it (another time zone, old data).
+export const stamp = ({ ts, day }) => (minuteOf(ts).startsWith(day) ? minuteOf(ts) : day);
 export const LOG_CAP = 5000;
 export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -44,6 +47,8 @@ export const DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  graphLanguage: "English", // any language, by name
+  rotateWins: 5, // minutes; 0 = never
   keepWins: true, // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,

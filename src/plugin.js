@@ -2,7 +2,7 @@
  * Rollover Plus Next
  * Rolls unfinished tasks between daily notes (held while scheduled later, most important first),
  * renders a ```rollover-plus``` Queue/Wins block, turns typed @dates and ! into Dataview fields,
- * moves typed checkboxes to the queue, repeats [repeat::] tasks, logs events, draws a self-study graph
+ * moves typed checkboxes to the queue, repeats [repeat::] tasks, logs events, draws a map of them (Trail)
  * and can ask an LLM for priorities and win phrases (off by default).
  * Task line: - [ ] text %%fx: effect%% [scheduled:: 2026-12-20] [priority:: high] [repeat:: every monday]
  */
@@ -19,8 +19,10 @@ import { withQueue } from "./queue";
 import { withCapture } from "./capture";
 import { withQuickCapture } from "./quick-capture";
 import { withGraph } from "./graph";
+import { withGraphNames } from "./graph-names";
 import { withRegenerate } from "./regenerate";
-import { buildGraph } from "./graph-data";
+import { labelOf } from "./graph-view";
+import { buildGraph, tidyGraph } from "./graph-data";
 import { GRAPH_PROMPT, categorize, classify, subjectId, topicPath } from "./categories";
 import { withTagEdits } from "./tag-edits";
 import { takeBack } from "./diff";
@@ -28,18 +30,22 @@ import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withQuickCapture(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))) {
+class RolloverPlusNextPlugin extends withQuickCapture(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
+    this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
     this.llm = new LLM(() => this.settings);
     this.renderers = new Set();
+    this.winLists = new Map(); // list element → how to draw it
+    this.winTurn = 0;
+    this.winsTurnedAt = Date.now();
+    this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 60000));
     this.lineCounts = new WeakMap();
     this.doneSeen = new Map();
     this.busy = false;
@@ -118,6 +124,6 @@ class RolloverPlusNextPlugin extends withQuickCapture(withRegenerate(withTagEdit
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack,
+  detectCommand, matchTask, buildGraph, tidyGraph, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack, labelOf,
 };
 export default RolloverPlusNextPlugin;

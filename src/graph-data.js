@@ -1,26 +1,26 @@
-// Self-study graph data, built from the event log and wins. Pure: no Obsidian, no plugin.
+// Trail data, built from the event log and wins. Pure: needs no vault and no plugin.
 
-import { categorize, linkOf, topicPath } from "./categories";
+import { categorize, linkOf, subjectsOf, topicPath } from "./categories";
+import { stamp } from "./defaults";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DAY_EDGE = {
-  created: "CREATED_ON", completed: "DONE_ON", dropped: "DROPPED_ON", cancelled: "CANCELLED_ON", rolled: "ROLLED_ON", skipped: "SKIPPED_ON",
-};
+const JOINTS = ["", "-", "-", " ", ":"]; // 2020-10-10 14:38
 
 // One record per task, oldest event first. An edit renames the record, so a task keeps one history.
 function taskRecords(events) {
   const tasks = new Map();
-  const steps = [];
+  const names = new Map(); // old key → new key
   for (const ev of events) {
     if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
       const renamed = tasks.get(ev.was);
       tasks.delete(ev.was);
       renamed.key = ev.key;
+      names.set(ev.was, ev.key);
       tasks.set(ev.key, renamed);
     }
     if (!tasks.has(ev.key)) {
       tasks.set(ev.key, {
-        key: ev.key, title: ev.title, status: "open", firstSeen: ev.day, created: null, completed: null,
+        key: ev.key, title: ev.title, status: "open", firstSeen: ev.day, created: null, since: null, completed: null,
         rolled: 0, skipped: 0, path: null, source: ev.from || ev.path || null, heading: null, parent: null,
       });
     }
@@ -29,14 +29,13 @@ function taskRecords(events) {
     if (ev.path) r.path = ev.path;
     if (ev.heading) r.heading ||= ev.heading;
     if (ev.parent) r.parent = ev.parent;
-    if (ev.type === "created") { r.created ||= ev.day; r.status = "open"; }
+    if (ev.type === "created") { r.created ||= ev.day; r.since ||= stamp(ev); r.status = "open"; }
     else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
     else if (ev.type === "completed") { r.status = "completed"; r.completed = ev.day; }
     else if (ev.type === "reopened") { r.status = "open"; r.completed = null; }
     else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
-    steps.push({ ev, record: r });
   }
-  return { tasks, steps };
+  return { tasks, names };
 }
 
 // `links` = what the LLM found per task key, `topics` = the subjects it named; tasks without an entry are sorted by their words.
@@ -51,27 +50,36 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
     if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
     return edges.get(id);
   };
-  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  // 2020 ← 10 ← 10 ← 14 ← 38: every part of a time is a node inside the one before it.
+  const timeId = (time) => {
+    let full = "", id = null;
+    time.split(/[- :]/).forEach((part, i) => {
+      full += JOINTS[i] + part;
+      const node = addNode(`time:${full}`, "Time", part, { full, ...(i > 1 && { date: full.slice(0, 10) }) });
+      if (id) addEdge(node, id, "WITHIN");
+      id = node;
+    });
+    return id;
+  };
   const areaId = (name) => addNode(`cat:${name}`, "Category", name, { group: "Area" });
 
-  const { tasks, steps } = taskRecords(byTime(events.filter((e) => e?.key && e.day)));
-  for (const { ev, record } of steps) {
-    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
-    if (!DAY_EDGE[ev.type]) continue;
-    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
-    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
+  const { tasks, names } = taskRecords(byTime(events.filter((e) => e?.key && e.day)));
+  const keyOf = (w) => { let key = w.key; while (!tasks.has(key) && names.has(key)) key = names.get(key); return key; };
+  for (const w of byTime(wins)) { // a win from before the log, or from another device, still has a task
+    if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
 
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
-    const about = (linkOf(links, r.key)?.subjects || []).map((s) => topicPath(s, topics)).filter(Boolean);
+    const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
+    const since = r.since || r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || r.firstSeen; // else the daily note it came from
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
-      path: r.path, source: r.source, heading: r.heading, categories,
+      path: r.path, source: r.source, heading: r.heading, categories, since, short: linkOf(links, r.key)?.short || null,
     });
     if (own) { // the user's own tree; ids are whole paths, so it cannot mix with the areas or loop
-      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", `#${name}`, { group: i || categories.length === 1 ? "Subject" : "Area" }));
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
       addEdge(id, ids.at(-1), "BELONGS_TO");
     } else {
@@ -84,14 +92,15 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
     for (const { area: root, chain } of about) {
       let broader = areaId(root);
       for (const subject of chain) {
-        const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
+        const node = addNode(`topic:${subject}`, "Category", subject, { group: "Subject" });
         addEdge(node, broader, "SUBCATEGORY_OF");
         broader = node;
       }
       addEdge(id, broader, "ABOUT");
     }
-    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
-    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
+    const action = linkOf(links, r.key)?.action;
+    if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
+    addEdge(id, timeId(since), "CREATED_AT");
   }
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
 
@@ -102,13 +111,67 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
 
   const lastWin = new Map();
   byTime(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, outcome: w.outcome, ...(w.buff ? { buff: w.buff } : {}) });
-    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, done: stamp(w), short: linkOf(links, keyOf(w))?.short || null, outcome: w.outcome, ...(w.buff ? { buff: w.buff } : {}) });
+    addEdge(`task:${keyOf(w)}`, id, "YIELDED");
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
   });
 
   return { exportedAt: new Date().toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+}
+
+// The graph as it is drawn, with nothing shown twice (an export keeps every node):
+// a win is part of its task's node, tasks that say the same ("call mom", "позвонить маме") share one node,
+// and so do a year, month, day or hour and the only next step it leads to.
+export function tidyGraph({ nodes, edges, insights }) {
+  const byId = new Map(nodes.map((n) => [n.id, { ...n, meta: { ...n.meta } }]));
+  const taskOf = new Map(edges.filter((e) => e.type === "YIELDED").map((e) => [e.target, byId.get(e.source)]));
+  for (const [id, { meta }] of taskOf) {
+    (meta.wins ||= []).push(byId.get(id).meta);
+    byId.delete(id);
+  }
+  const tags = new Set(nodes.filter((n) => n.type === "Category").map((n) => n.label.toLowerCase()));
+  for (const { type, label, meta } of byId.values()) {
+    const name = meta.short?.toLowerCase();
+    if (type === "Task" && tags.has(name) && label.toLowerCase() !== name) meta.short = null; // "cook dinner", as "dinner" is its tag
+  }
+
+  const isAbout = new Set(["ABOUT", "BELONGS_TO", "DOES"]);
+  const about = new Map();
+  for (const e of edges) if (isAbout.has(e.type)) about.set(e.source, [...(about.get(e.source) || []), e.target]);
+  const first = new Map(), sameAs = new Map();
+  for (const node of [...byId.values()].filter((n) => n.type === "Task")) {
+    const { meta } = node;
+    meta.tasks = [{ key: node.id.slice("task:".length), title: node.label }];
+    if (!meta.short) continue;
+    const says = [meta.short.toLowerCase(), meta.status, ...(about.get(node.id) || []).sort()].join("|");
+    const one = first.get(says);
+    if (!one) { first.set(says, node); continue; }
+    one.meta.tasks.push(...meta.tasks);
+    if (meta.wins) one.meta.wins = [...(one.meta.wins || []), ...meta.wins].sort((a, b) => a.done.localeCompare(b.done));
+    sameAs.set(node.id, one.id);
+    byId.delete(node.id);
+  }
+
+  const steps = new Map(), upOf = new Map(), used = new Set();
+  for (const { source, target, type } of edges) {
+    if (type === "WITHIN") { steps.set(target, [...(steps.get(target) || []), source]); upOf.set(source, target); }
+    if (type === "CREATED_AT") used.add(target);
+  }
+  for (const node of [...byId.values()].filter((n) => n.type === "Time").sort((a, b) => a.id.length - b.id.length)) {
+    const next = steps.get(node.id) || [];
+    if (next.length !== 1 || used.has(node.id)) continue;
+    const child = byId.get(next[0]);
+    child.label = `${node.label}${child.meta.full[node.meta.full.length]}${child.label}`;
+    upOf.set(child.id, upOf.get(node.id));
+    byId.delete(node.id);
+  }
+  const drawn = new Map();
+  for (const e of edges) {
+    const source = sameAs.get(e.source) || e.source, target = e.type === "WITHIN" ? upOf.get(e.source) : sameAs.get(e.target) || e.target;
+    if (source !== target && byId.has(source) && byId.has(target)) drawn.set(`${source}|${target}|${e.type}`, { ...e, source, target });
+  }
+  return { nodes: [...byId.values()], edges: [...drawn.values()], insights };
 }
 
 function insights(tasks) {

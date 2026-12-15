@@ -2,7 +2,7 @@
 .rp-dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-4-4); }
 .rp-dash.rp-single { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 600px) { .rp-dash, .rp-dash.rp-single { grid-template-columns: minmax(0, 1fr); } }
-.rp-head { display: flex; justify-content: space-between; padding-bottom: var(--size-4-1); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
+.rp-head { display: flex; justify-content: space-between; align-items: center; min-height: 24px; padding-bottom: var(--size-4-1); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
 .rp-list { display: flex; flex-direction: column; gap: var(--size-4-1); }
 .rp-row, .rp-win, .rp-sub { display: flex; align-items: center; gap: var(--size-4-2); }
 .rp-text { flex: 1; min-width: 0; }
@@ -11,16 +11,22 @@
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
 .rp-win { cursor: pointer; }
 .rp-win .rp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-when { margin-left: auto; white-space: nowrap; }
 .rp-note, .rp-details { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .rp-details { padding-left: var(--size-4-6); overflow-wrap: anywhere; }
 .rp-check { color: var(--color-green); }
 .rp-sub { padding-left: var(--size-4-6); }
 .rp-sub.is-done span { text-decoration: line-through; }
-.rp-actions { display: flex; opacity: 0; }
-.rp-item:hover .rp-actions, .rp-item:focus-within .rp-actions { opacity: 1; }
-@media (hover: none) { .rp-actions { opacity: .6; } }
+/* Buttons of the block. One width for all, so those of the header stand above those of the rows. */
+.rp-actions { display: flex; }
+.rp-dash .clickable-icon { box-sizing: border-box; flex: none; width: 28px; height: 24px; padding: 0; justify-content: center; color: var(--text-muted); opacity: .7; transition: opacity .12s, color .12s; --icon-size: 16px; } /* .7 keeps a contrast of 3:1 */
+.rp-dash .rp-more, .rp-row:hover .clickable-icon, .rp-row:focus-within .clickable-icon { opacity: 1; }
+.rp-dash .clickable-icon:hover, .rp-dash .clickable-icon:focus-visible { opacity: 1; color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.rp-dash .rp-drop:hover, .rp-dash .rp-drop:focus-visible { color: var(--text-error); }
+@media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; opacity: 1; --icon-size: 18px; } } /* no hover to bring them up */
 .rp-item { touch-action: pan-y; }
-.rp-more { background: none; box-shadow: none; padding: 0; height: auto; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.rp-reroll { margin-left: auto; }
+.rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
 
 .rp-graph {
@@ -42,9 +48,9 @@
 .rp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .rp-dot-task { background: var(--interactive-accent); }
 .rp-dot-category { background: var(--color-orange); }
+.rp-dot-action { background: var(--color-yellow); }
 .rp-dot-win { background: var(--color-green); }
-.rp-dot-day { background: var(--color-blue); }
-.rp-dot-note { background: var(--color-pink); }
+.rp-dot-time { background: var(--color-blue); }
 .rp-graph-body {
   flex: 1;
   display: grid;

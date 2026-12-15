@@ -23,7 +23,7 @@ __export(plugin_exports, {
   default: () => plugin_default
 });
 module.exports = __toCommonJS(plugin_exports);
-var import_obsidian16 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/defaults.js
 var import_obsidian = require("obsidian");
@@ -251,6 +251,8 @@ var DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday
 // src/defaults.js
 var ISO = "YYYY-MM-DD";
 var isoOf = (m = (0, import_obsidian.moment)()) => m.format(ISO);
+var minuteOf = (ts) => (0, import_obsidian.moment)(ts).format(`${ISO} HH:mm`);
+var stamp = ({ ts, day }) => minuteOf(ts).startsWith(day) ? minuteOf(ts) : day;
 var LOG_CAP = 5e3;
 var count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 var DEFAULTS = {
@@ -294,6 +296,10 @@ var DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  graphLanguage: "English",
+  // any language, by name
+  rotateWins: 5,
+  // minutes; 0 = never
   keepWins: true,
   // the block also shows wins from earlier days
   tonePhrases: false,
@@ -520,8 +526,8 @@ function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = get
   body = setField(body, "repeat", repeat || getField(oldBody, "repeat"));
   return [body, ...extras, ...hidden, id].filter(Boolean).join(" ");
 }
-function completedLines(t, today, recur, stamp = true) {
-  const dated = !t.completion && (stamp || recur && t.repeat);
+function completedLines(t, today, recur, stamp2 = true) {
+  const dated = !t.completion && (stamp2 || recur && t.repeat);
   const done = formatLine(t, "x", dated ? setField(t.body, "completion", today) : t.body);
   const planned = (0, import_obsidian3.moment)(t.scheduled || "", ISO);
   const from = planned.isValid() && isoOf(planned) > today && !/when done\s*$/iu.test(t.repeat) ? isoOf(planned) : today;
@@ -875,13 +881,39 @@ function classify(text) {
 var GRAPH_PROMPT = `Task graph. Wiki-style.
 area: 1, from list. Unsure = none.
 spends: true only if doing task = paying or buying. pay rent, buy milk, renew domain = true. clean apartment, cook dinner, plan budget, send invoice = false.
-subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. позвонить маме = mom. Reuse known.
-parent: broader subject. netflix < subscription. None = null.
+subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. Tool or way of doing = no subject: call mom = mom, not phone. Reuse known.
+parent: broader subject. Always look for one. mom < family, netflix < subscription, laptop < device. Truly none = null.
+action: the verb. call, buy, pay, book, send, clean, cook, fix, plan, read, write. Other only if none fits. buy and purchase = buy. No verb (gym, dentist) = null.
+short: graph label. 1-3 words, no articles, not just the subject. cook the dinner before friday = cook dinner.
 related: real link only. Same project, person, goal, or one leads to other. None = [].`;
 var graphRules = (prompt, list = "subjects") => `${prompt?.trim() || GRAPH_PROMPT}
 Areas, no others: ${AREAS.join(", ")}, none.
 Top-level "${list}": each subject once, with parent and area.
+"short": max 3 words. "action": one verb, base form, or null.
+short, action, subjects and parents are ALWAYS English, whatever language the task is in. позвонить маме = same answer as call mom: action call, subject mom, short call mom. Names in Latin letters: Львів = lviv.
 `;
+var ENGLISH = /^(?:[^\p{L}]|\p{Script=Latin})*$/u;
+var english = (value) => typeof value === "string" && ENGLISH.test(value) ? value : null;
+var checkShort = english;
+function checkAction(value, subjects = []) {
+  const verb = english(value)?.trim().toLowerCase();
+  return verb && /^\p{L}{2,16}$/u.test(verb) && verb !== "none" && verb !== "null" && !subjects.includes(verb) ? verb : null;
+}
+function graphFaults(answer) {
+  const items = answer?.tasks || answer?.wins || [answer];
+  const topics = [answer?.topics, answer?.subjects].flatMap((list) => Array.isArray(list) ? list.filter((t) => t && typeof t === "object") : []);
+  const faults = /* @__PURE__ */ new Set();
+  const foreign = (where, values) => values.forEach((v) => {
+    if (typeof v === "string" && english(v) === null) faults.add(`${where}"${v}" is not English`);
+  });
+  for (const item of Array.isArray(items) ? items : []) {
+    const where = item?.n ? `n ${item.n}: ` : "";
+    foreign(where, [item?.short, item?.action, ...Array.isArray(item?.subjects) ? item.subjects : []]);
+    if (typeof item?.action === "string" && /\S\s+\S/.test(item.action)) faults.add(`${where}action "${item.action}" is not one verb`);
+  }
+  for (const { name, parent } of topics) foreign("", [name, parent]);
+  return [...faults].slice(0, 30);
+}
 var checkArea = (answer) => ({
   area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
   spends: answer?.spends === true
@@ -891,11 +923,11 @@ function subjectId(name) {
   const id = String(name ?? "").normalize("NFC").toLowerCase().replace(/^\s*(?:#|the |an? )/u, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
   return /\p{L}/u.test(id) && id.length <= 24 && id.split("-").length <= 3 && !RESERVED.has(id) ? id : null;
 }
-var checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map(subjectId).filter(Boolean))].slice(0, 2);
+var checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map((name) => subjectId(english(name))).filter(Boolean))].slice(0, 2);
 function checkTopics(list) {
   const topics = {};
   for (const t of Array.isArray(list) ? list : []) {
-    const id = subjectId(t?.name), parent = subjectId(t?.parent), { area } = checkArea(t);
+    const id = subjectId(english(t?.name)), parent = subjectId(english(t?.parent)), { area } = checkArea(t);
     if (!id || !area) continue;
     topics[id] ||= { parent: parent === id ? null : parent, area };
     if (parent && parent !== id) topics[parent] ||= { parent: null, area };
@@ -923,12 +955,32 @@ var linkOf = (links, key) => {
   const l = entryOf(links, key);
   return l?.area !== void 0 ? l : null;
 };
+function namedSubjects(title, topics) {
+  const words2 = String(title).toLowerCase().replace(/(?:^|\s)#\S+/gu, " ").match(/[\p{L}\p{N}]+/gu) || [];
+  const found = [];
+  for (let i = 0; i < words2.length; i++) {
+    for (let n = 3; n > 0; n--) {
+      const id = words2.slice(i, i + n).join("-");
+      const name = [id, id.replace(/s$/, "")].find((x) => Object.hasOwn(topics, x));
+      if (!name) continue;
+      found.push(name);
+      i += n - 1;
+      break;
+    }
+  }
+  return found;
+}
+function subjectsOf(title, key, links, topics = {}) {
+  const link = linkOf(links, key);
+  const all = [...link?.subjects || [], ...link?.fixed?.subjects ? [] : namedSubjects(title, topics)];
+  return [...new Set(all.map((id) => resolveTopic(id, topics)))].filter((id) => Object.hasOwn(topics, id));
+}
 function categorize(title, key, links, topics) {
   const own = ownTag(title);
   if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
-  const { area: guess, spends, subjects = [], fixed } = linkOf(links, key) || classify(title);
-  const about = subjects.map((id) => topicPath(id, topics)).filter(Boolean);
-  const area = fixed?.area !== void 0 ? guess : about.find((t) => t.fixed)?.area || guess;
+  const { area: guess, spends, fixed } = linkOf(links, key) || classify(title);
+  const about = subjectsOf(title, key, links, topics).map((id) => topicPath(id, topics)).filter(Boolean);
+  const area = fixed?.area !== void 0 ? guess : about.find((t) => t.fixed)?.area || guess || about[0]?.area || null;
   const subject = about.find((t) => t.area === area)?.chain || about[0]?.chain.slice(-1) || [];
   const money = spends ? ["Finances", "Expenses"] : [];
   return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : [], ...subject], area, spends, own: false };
@@ -996,7 +1048,10 @@ var knownTopics = (topics = {}) => {
   });
   return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
 };
-var checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
+var checkTask = (t) => {
+  const subjects = checkSubjects(t?.subjects);
+  return { ...checkArea(t), subjects, action: checkAction(t?.action, subjects), short: short(checkShort(t?.short), 3, 24) || "" };
+};
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 function within(ms, promise) {
   let timer;
@@ -1060,6 +1115,18 @@ ${user}` }] }],
       return null;
     }
   }
+  // For answers that build the graph: one that breaks the rules goes back once, with a list of what is wrong.
+  async graphJSON(system, user) {
+    const first = await this.callJSON(system, user);
+    const faults = first ? graphFaults(first) : [];
+    if (!faults.length) return first;
+    const second = await this.callJSON(system, `${user}
+
+Your last answer broke the rules:
+- ${faults.join("\n- ")}
+Return the whole answer again, corrected.`);
+    return second && graphFaults(second).length < faults.length ? second : first;
+  }
   async post(url, headers, body) {
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0; ) await this.sleep(left + Math.random() * 1e3);
@@ -1089,8 +1156,8 @@ ${user}` }] }],
   }
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
   async label(title, today, topics) {
-    const j = await this.callJSON(
-      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
+    const j = await this.graphJSON(
+      `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
@@ -1102,8 +1169,8 @@ ${user}` }] }],
   async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
-    const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + graphRules(s.graphPrompt) + knownTopics(topics) + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+    const j = await this.graphJSON(
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + graphRules(s.graphPrompt) + knownTopics(topics) + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
       numbered(tasks.map((t) => t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))
     );
     if (!Array.isArray(j?.wins)) return null;
@@ -1111,10 +1178,22 @@ ${user}` }] }],
     const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
     return { wins, topics: checkTopics(j.subjects) };
   }
+  // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.
+  async translate(words2, language) {
+    const names = words2.map(() => null);
+    for (let tries = 0; tries < 2 && names.includes(null); tries++) {
+      const j = await this.callJSON(
+        `Translate these labels of a task graph into ${JSON.stringify(language)}. Return ONLY JSON {"names":[{"n":number,"name":string}]}, one entry per line, same numbers. name = the everyday word, at most 4 words, no articles, no notes in brackets. (verb) = an action: use the form a to-do list uses. Names of people, places and companies: as usually written in that language.`,
+        words2.map((word, i) => names[i] ? null : `${i + 1}. ${word}`).filter(Boolean).join("\n")
+      );
+      for (const { n, name } of Array.isArray(j?.names) ? j.names.filter(Boolean) : []) if (words2[n - 1]) names[n - 1] ||= short(String(name ?? "").replace(/\(.*?\)/g, ""), 4, 32);
+    }
+    return names;
+  }
   // For titles[from … from + size - 1]: {tasks: [{area, spends, subjects, related: [index]} | null], topics}, or null
   async connect(titles, from, size, topics) {
-    const j = await this.callJSON(
-      `Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. ` + graphRules(this.settings().graphPrompt) + knownTopics(topics) + '"related": up to 3 numbers from the whole list.',
+    const j = await this.graphJSON(
+      `Return ONLY JSON {"tasks":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"related":[number]}],"subjects":[{"name":string,"parent":string|null,"area":string}]} for tasks ${from + 1} to ${from + size} only. ` + graphRules(this.settings().graphPrompt) + knownTopics(topics) + '"related": up to 3 numbers from the whole list.',
       numbered(titles)
     );
     if (!Array.isArray(j?.tasks)) return null;
@@ -1183,8 +1262,8 @@ function mergeState(a = {}, b = {}) {
   return {
     links: mergeNewest(a.links, b.links, cleared),
     topics: mergeNewest(a.topics, b.topics, cleared),
+    names: mergeNewest(a.names, b.names, cleared),
     skips: mergeCounts(a.skips, b.skips),
-    winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
@@ -1257,6 +1336,7 @@ var withSync = (Base) => class extends Base {
 };
 
 // src/history.js
+var readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
 var winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 var withHistory = (Base) => class extends Base {
   notify(message, changes = []) {
@@ -1310,6 +1390,8 @@ var withHistory = (Base) => class extends Base {
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
     const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
+    this.winTurn = 0;
+    this.winsTurnedAt = Date.now();
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.stateChanged();
@@ -1324,12 +1406,12 @@ var withHistory = (Base) => class extends Base {
     this.saveSoon();
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }
   exportLog() {
-    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), events: this.state.events, wins: this.state.wins });
+    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), events: this.state.events.map(readable), wins: this.state.wins.map(readable) });
   }
   async writeExport(name, data) {
     const dir = (0, import_obsidian7.normalizePath)(this.settings.exportFolder || "RolloverPlus");
@@ -1457,7 +1539,6 @@ var withQueue = (Base) => class extends Base {
     el.empty();
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const skips = s.queueRotation && this.state.skips[today] || {};
-    const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
     const stacks = /* @__PURE__ */ new Map();
     for (const w of this.state.wins) {
@@ -1465,16 +1546,48 @@ var withQueue = (Base) => class extends Base {
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
     }
-    const wins = [...stacks.values()].sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
+    const wins = [...stacks.values()].sort((a, b) => b.ts - a.ts);
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
-    const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
+    const hidden = queue.length - limit;
+    const qList = this.panel(
+      grid,
+      "Queue",
+      hidden,
+      s.queueRotation && (() => this.later(file, queue[0])),
+      s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit))
+    );
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
     for (const task of queue.slice(0, limit)) this.taskRow(qList, file, task);
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
-    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.sendToEnd("winReviews", wins[0].id));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.turnWins());
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
+    const draw = () => {
+      const from = wins.length > rows ? this.winTurn * rows % wins.length : 0;
+      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, today);
+    };
+    draw();
+    this.winLists.set(wList, draw);
+  }
+  // Wins that do not fit take turns. Only their list is redrawn, so a task being edited or swiped is left alone.
+  turnWins(turn = this.winTurn + 1) {
+    this.winTurn = turn;
+    this.winsTurnedAt = Date.now();
+    for (const [list, draw] of this.shownWinLists()) {
+      list.empty();
+      draw();
+    }
+  }
+  shownWinLists() {
+    for (const list of this.winLists.keys()) if (!list.isConnected) this.winLists.delete(list);
+    return this.winLists;
+  }
+  // Runs every minute. Waits while a win is open or the window is hidden.
+  autoTurnWins() {
+    const lists = [...this.shownWinLists().keys()];
+    const every = this.settings.rotateWins * 6e4;
+    if (!every || !lists.length || document.hidden || Date.now() - this.winsTurnedAt < every) return;
+    if (!lists.some((list) => list.querySelector(".rp-details"))) this.turnWins();
   }
   // One line, like a task. A click shows what it was about.
   winRow(list, w, today) {
@@ -1483,9 +1596,11 @@ var withQueue = (Base) => class extends Base {
     (0, import_obsidian9.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text: w.outcome });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    const date = w.day !== today && (0, import_obsidian9.moment)(w.day).format("D MMM"), time = stamp(w).slice(11);
+    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
     const details = [
-      [w.outcome !== w.title && w.title, w.day !== today && (0, import_obsidian9.moment)(w.day).format("D MMM")].filter(Boolean).join(" · "),
+      [w.outcome !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
       path.join(" › "),
       w.buff
     ].filter(Boolean);
@@ -1500,11 +1615,16 @@ var withQueue = (Base) => class extends Base {
       for (const text of details) open.createDiv({ text });
     };
   }
-  panel(grid, label, hidden, onMore) {
+  panel(grid, label, hidden, onMore, onReroll) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const head = panel.createDiv({ cls: "rp-head", text: label });
+    if (onReroll) {
+      const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
+      (0, import_obsidian9.setIcon)(b, "rotate-cw");
+      b.onclick = onReroll;
+    }
     if (hidden > 0) {
-      const more = head.createEl(onMore ? "button" : "span", { cls: "rp-more", text: `+${hidden}` });
+      const more = head.createEl(onMore ? "button" : "span", { cls: onMore ? "clickable-icon rp-more" : "rp-more", text: `+${hidden}` });
       if (onMore) more.onclick = onMore;
     }
     return panel.createDiv({ cls: "rp-list" });
@@ -1523,7 +1643,7 @@ var withQueue = (Base) => class extends Base {
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
     ].filter(Boolean);
     for (const [icon, label, fn] of buttons) {
-      const b = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+      const b = actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } });
       (0, import_obsidian9.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
@@ -1671,15 +1791,26 @@ var withQueue = (Base) => class extends Base {
     this.log("dropped", task, file);
     this.notify(`Dropped "${task.title}"`, [change]);
   }
+  // Later for every task shown, so the hidden ones take their place.
+  async laterAll(file, queue, limit) {
+    const counts = this.skipsToday();
+    const last = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
+    for (const task of queue.slice(0, limit)) {
+      this.log("skipped", task, file);
+      counts[task.key] = last;
+    }
+    await this.save();
+    this.refresh();
+  }
+  // How often each task was put off today; earlier days are dropped.
+  skipsToday() {
+    const day = isoOf();
+    return (this.state.skips = { [day]: this.state.skips[day] || {} })[day];
+  }
   async later(file, task) {
     this.log("skipped", task, file);
-    await this.sendToEnd("skips", task.key);
-  }
-  // Sends a task ("skips") or a win ("winReviews") to the end of today's list, so the hidden ones come up.
-  async sendToEnd(list, key) {
-    const day = isoOf();
-    const counts = (this.state[list] = { [day]: this.state[list][day] || {} })[day];
-    counts[key] = (counts[key] || 0) + 1;
+    const counts = this.skipsToday();
+    counts[task.key] = (counts[task.key] || 0) + 1;
     await this.save();
     this.refresh();
   }
@@ -1891,6 +2022,7 @@ ${t.key}` : t.key;
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
     this.learn(task.key, label, label.topics);
+    void this.renameGraph();
     this.saveSoon();
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
@@ -2073,22 +2205,16 @@ var import_obsidian13 = require("obsidian");
 
 // src/graph-data.js
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-var DAY_EDGE = {
-  created: "CREATED_ON",
-  completed: "DONE_ON",
-  dropped: "DROPPED_ON",
-  cancelled: "CANCELLED_ON",
-  rolled: "ROLLED_ON",
-  skipped: "SKIPPED_ON"
-};
+var JOINTS = ["", "-", "-", " ", ":"];
 function taskRecords(events) {
   const tasks = /* @__PURE__ */ new Map();
-  const steps = [];
+  const names = /* @__PURE__ */ new Map();
   for (const ev of events) {
     if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
       const renamed = tasks.get(ev.was);
       tasks.delete(ev.was);
       renamed.key = ev.key;
+      names.set(ev.was, ev.key);
       tasks.set(ev.key, renamed);
     }
     if (!tasks.has(ev.key)) {
@@ -2098,6 +2224,7 @@ function taskRecords(events) {
         status: "open",
         firstSeen: ev.day,
         created: null,
+        since: null,
         completed: null,
         rolled: 0,
         skipped: 0,
@@ -2114,6 +2241,7 @@ function taskRecords(events) {
     if (ev.parent) r.parent = ev.parent;
     if (ev.type === "created") {
       r.created ||= ev.day;
+      r.since ||= stamp(ev);
       r.status = "open";
     } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
     else if (ev.type === "completed") {
@@ -2123,9 +2251,8 @@ function taskRecords(events) {
       r.status = "open";
       r.completed = null;
     } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
-    steps.push({ ev, record: r });
   }
-  return { tasks, steps };
+  return { tasks, names };
 }
 function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
@@ -2140,18 +2267,30 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
     if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
     return edges.get(id);
   };
-  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  const timeId = (time) => {
+    let full = "", id = null;
+    time.split(/[- :]/).forEach((part, i) => {
+      full += JOINTS[i] + part;
+      const node = addNode(`time:${full}`, "Time", part, { full, ...i > 1 && { date: full.slice(0, 10) } });
+      if (id) addEdge(node, id, "WITHIN");
+      id = node;
+    });
+    return id;
+  };
   const areaId = (name) => addNode(`cat:${name}`, "Category", name, { group: "Area" });
-  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
-  for (const { ev, record } of steps) {
-    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
-    if (!DAY_EDGE[ev.type]) continue;
-    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
-    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
+  const { tasks, names } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
+  const keyOf = (w) => {
+    let key = w.key;
+    while (!tasks.has(key) && names.has(key)) key = names.get(key);
+    return key;
+  };
+  for (const w of byTime2(wins)) {
+    if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
-    const about = (linkOf(links, r.key)?.subjects || []).map((s) => topicPath(s, topics)).filter(Boolean);
+    const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
+    const since = r.since || r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || r.firstSeen;
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status,
@@ -2163,10 +2302,12 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
       path: r.path,
       source: r.source,
       heading: r.heading,
-      categories
+      categories,
+      since,
+      short: linkOf(links, r.key)?.short || null
     });
     if (own) {
-      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", `#${name}`, { group: i || categories.length === 1 ? "Subject" : "Area" }));
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
       addEdge(id, ids.at(-1), "BELONGS_TO");
     } else {
@@ -2179,14 +2320,15 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
     for (const { area: root, chain } of about) {
       let broader = areaId(root);
       for (const subject of chain) {
-        const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
+        const node = addNode(`topic:${subject}`, "Category", subject, { group: "Subject" });
         addEdge(node, broader, "SUBCATEGORY_OF");
         broader = node;
       }
       addEdge(id, broader, "ABOUT");
     }
-    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
-    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
+    const action = linkOf(links, r.key)?.action;
+    if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
+    addEdge(id, timeId(since), "CREATED_AT");
   }
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
   for (const [key, { related }] of Object.entries(links)) {
@@ -2195,12 +2337,66 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   }
   const lastWin = /* @__PURE__ */ new Map();
   byTime2(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
-    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, key: w.key, day: w.day, done: stamp(w), short: linkOf(links, keyOf(w))?.short || null, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
+    addEdge(`task:${keyOf(w)}`, id, "YIELDED");
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
   });
   return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+}
+function tidyGraph({ nodes, edges, insights: insights2 }) {
+  const byId = new Map(nodes.map((n) => [n.id, { ...n, meta: { ...n.meta } }]));
+  const taskOf = new Map(edges.filter((e) => e.type === "YIELDED").map((e) => [e.target, byId.get(e.source)]));
+  for (const [id, { meta }] of taskOf) {
+    (meta.wins ||= []).push(byId.get(id).meta);
+    byId.delete(id);
+  }
+  const tags = new Set(nodes.filter((n) => n.type === "Category").map((n) => n.label.toLowerCase()));
+  for (const { type, label, meta } of byId.values()) {
+    const name = meta.short?.toLowerCase();
+    if (type === "Task" && tags.has(name) && label.toLowerCase() !== name) meta.short = null;
+  }
+  const isAbout = /* @__PURE__ */ new Set(["ABOUT", "BELONGS_TO", "DOES"]);
+  const about = /* @__PURE__ */ new Map();
+  for (const e of edges) if (isAbout.has(e.type)) about.set(e.source, [...about.get(e.source) || [], e.target]);
+  const first = /* @__PURE__ */ new Map(), sameAs = /* @__PURE__ */ new Map();
+  for (const node of [...byId.values()].filter((n) => n.type === "Task")) {
+    const { meta } = node;
+    meta.tasks = [{ key: node.id.slice("task:".length), title: node.label }];
+    if (!meta.short) continue;
+    const says = [meta.short.toLowerCase(), meta.status, ...(about.get(node.id) || []).sort()].join("|");
+    const one = first.get(says);
+    if (!one) {
+      first.set(says, node);
+      continue;
+    }
+    one.meta.tasks.push(...meta.tasks);
+    if (meta.wins) one.meta.wins = [...one.meta.wins || [], ...meta.wins].sort((a, b) => a.done.localeCompare(b.done));
+    sameAs.set(node.id, one.id);
+    byId.delete(node.id);
+  }
+  const steps = /* @__PURE__ */ new Map(), upOf = /* @__PURE__ */ new Map(), used = /* @__PURE__ */ new Set();
+  for (const { source, target, type } of edges) {
+    if (type === "WITHIN") {
+      steps.set(target, [...steps.get(target) || [], source]);
+      upOf.set(source, target);
+    }
+    if (type === "CREATED_AT") used.add(target);
+  }
+  for (const node of [...byId.values()].filter((n) => n.type === "Time").sort((a, b) => a.id.length - b.id.length)) {
+    const next = steps.get(node.id) || [];
+    if (next.length !== 1 || used.has(node.id)) continue;
+    const child = byId.get(next[0]);
+    child.label = `${node.label}${child.meta.full[node.meta.full.length]}${child.label}`;
+    upOf.set(child.id, upOf.get(node.id));
+    byId.delete(node.id);
+  }
+  const drawn = /* @__PURE__ */ new Map();
+  for (const e of edges) {
+    const source = sameAs.get(e.source) || e.source, target = e.type === "WITHIN" ? upOf.get(e.source) : sameAs.get(e.target) || e.target;
+    if (source !== target && byId.has(source) && byId.has(target)) drawn.set(`${source}|${target}|${e.type}`, { ...e, source, target });
+  }
+  return { nodes: [...byId.values()], edges: [...drawn.values()], insights: insights2 };
 }
 function insights(tasks) {
   const count2 = (status) => tasks.filter((t) => t.status === status).length;
@@ -2255,27 +2451,32 @@ function pick(app, items, placeholder, create = () => null) {
 // src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
 var typeName = (type) => type === "Category" ? "Tag" : type;
+var kindOf = (n) => n.type === "Task" && n.meta?.status === "completed" ? "Win" : n.type;
 var LINK_TITLES = {
   SUBCATEGORY_OF: ["Part of", "Includes"],
   ABOUT: ["About", "Tasks"],
   BELONGS_TO: ["About", "Tasks"],
   RELATED_TO: ["Related", "Related"],
-  YIELDED: ["Wins", "Task"],
+  DOES: ["Action", "Tasks"],
   SUBTASK_OF: ["Part of", "Subtasks"],
-  IN_NOTE: ["Note", "Tasks"],
-  CREATED_IN: ["Written in", "Tasks"],
-  CREATED_ON: ["Added", "Added"],
-  DONE_ON: ["Done", "Done"],
-  DROPPED_ON: ["Dropped", "Dropped"],
-  CANCELLED_ON: ["Cancelled", "Cancelled"],
-  ROLLED_ON: ["Moved on", "Moved on"],
-  SKIPPED_ON: ["Put off", "Put off"]
+  CREATED_AT: ["Added", "Tasks"],
+  WITHIN: ["Part of", "Includes"]
 };
+var TREE = /* @__PURE__ */ new Set(["SUBCATEGORY_OF", "WITHIN"]);
+function labelOf({ type, label, name, meta = {} }) {
+  if (name) return capital(name);
+  if (type !== "Task") return capital(label);
+  const text = bare(meta.short || label), few = short(text, 3, 24);
+  return capital(few === text ? few : `${few}…`);
+}
+var bare = (text) => text.replace(/(^|\s)#[^\s#]*\p{L}[^\s#]*/gu, "$1").replace(/(^|\s)(?:the|an?)(?=\s+\S)/giu, "$1").replace(/\s+/g, " ").trim() || text;
+var capital = (text) => text.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase());
+var fullName = (node) => node.meta?.full || (node.type === "Task" ? node.label : capital(node.name || node.label));
 var SelfStudyGraphView = class extends import_obsidian13.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.filters = { Task: true, Category: true, Win: true, Day: false, Note: false };
+    this.filters = { Task: true, Category: true, Action: true, Win: true, Time: true };
     this.graph = { nodes: [], edges: [], insights: null };
     this.pos = /* @__PURE__ */ new Map();
     this.selectedId = null;
@@ -2283,13 +2484,14 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     this.raf = null;
     this.heat = 0;
     this.view = { x: 0, y: 0, k: 1 };
+    this.moved = false;
     this.pointers = /* @__PURE__ */ new Map();
   }
   getViewType() {
     return VIEW_TYPE_GRAPH;
   }
   getDisplayText() {
-    return "Self-study graph";
+    return "Trail";
   }
   getIcon() {
     return "git-fork";
@@ -2320,7 +2522,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => {
       this.pos.clear();
       this.shape = null;
-      this.view = { x: 0, y: 0, k: 1 };
+      this.moved = false;
       this.refresh();
     });
     this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
@@ -2345,6 +2547,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
       const hit = this.pointers.size === 1 && nodeAt(toCanvas(e));
       if (!hit) return;
       this.dragNode = hit;
+      this.moved = true;
       this.selectedId = hit.id;
       this.renderInspector(hit);
       this.kick(0);
@@ -2355,6 +2558,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
       const to = toCanvas(e);
       this.pointers.set(e.pointerId, to);
       const { view } = this;
+      this.moved = true;
       if (this.dragNode) {
         const p = this.pos.get(this.dragNode.id);
         if (p) Object.assign(p, { x: (to.x - view.x) / view.k, y: (to.y - view.y) / view.k });
@@ -2374,6 +2578,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     });
     this.canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
+      this.moved = true;
       this.zoom(toCanvas(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 2e-3)));
       this.kick(0);
     }, { passive: false });
@@ -2382,7 +2587,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
   // Zooms around a point of the canvas. Nodes and labels keep their size, so zooming in spreads them out.
   zoom({ x, y }, factor) {
     const { view } = this;
-    const k = Math.max(0.3, Math.min(8, view.k * factor));
+    const k = Math.max(0.05, Math.min(8, view.k * factor));
     view.x = x - (x - view.x) * k / view.k;
     view.y = y - (y - view.y) * k / view.k;
     view.k = k;
@@ -2391,8 +2596,22 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     const p = this.pos.get(id), { x, y, k } = this.view;
     return p && { x: p.x * k + x, y: p.y * k + y };
   }
+  // Zooms so that all nodes are on the canvas, with room for the labels on their right.
+  fit(nodes, width, height) {
+    if (!nodes.length) return;
+    const xs = nodes.map((n) => this.pos.get(n.id).x), ys = nodes.map((n) => this.pos.get(n.id).y);
+    const left = Math.min(...xs), top = Math.min(...ys), w = Math.max(...xs) - left, h = Math.max(...ys) - top;
+    const room = Math.min(110, width * 0.3), edge = 20;
+    const k = Math.min(1.5, (width - edge - room) / (w || 1), (height - edge * 2) / (h || 1));
+    this.view = { k, x: edge + (width - edge - room - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k };
+  }
+  // The note of a task, or the daily note of a day.
+  notePath({ meta = {} } = {}) {
+    return meta.path || meta.date && this.plugin.dailyNote((0, import_obsidian13.moment)(meta.date))?.path || null;
+  }
   openNote(node) {
-    if (node?.meta?.path) return this.plugin.app.workspace.openLinkText(node.meta.path, "", "tab");
+    const path = this.notePath(node);
+    if (path) return this.plugin.app.workspace.openLinkText(path, "", "tab");
   }
   regenMenu() {
     if (!this.plugin.llm.enabled) return new import_obsidian13.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
@@ -2421,14 +2640,16 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     }
   }
   visibleNodes() {
-    return (this.graph.nodes || []).filter((n) => this.filters[n.type]);
+    return (this.graph.nodes || []).filter((n) => this.filters[kindOf(n)]);
   }
   refresh() {
-    this.graph = buildGraph(this.plugin.state);
+    this.graph = tidyGraph(buildGraph(this.plugin.state));
+    for (const n of this.graph.nodes) n.name = this.plugin.nameOf(n);
     const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 420;
+    const spread = 25 * Math.sqrt(this.graph.nodes.length);
     for (const n of this.graph.nodes) {
       if (this.pos.has(n.id)) continue;
-      const a = Math.random() * Math.PI * 2, r = 55 + Math.random() * 140;
+      const a = Math.random() * Math.PI * 2, r = 40 + Math.random() * spread;
       this.pos.set(n.id, { x: w / 2 + Math.cos(a) * r, y: h / 2 + Math.sin(a) * r, vx: 0, vy: 0 });
     }
     this.renderInsights();
@@ -2442,14 +2663,16 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: node ? node.label : "Details" });
+    el.createEl("h4", { text: node ? fullName(node) : "Details" });
     if (!node) {
       el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." });
       return;
     }
     const m = node.meta || {};
-    const facts = [m.status, m.day, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`, m.buff].filter(Boolean);
-    el.createDiv({ cls: "rp-muted", text: [typeName(node.type), ...facts].join(" · ") });
+    const facts = [m.status, m.since && `added ${m.since}`, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`].filter(Boolean);
+    el.createDiv({ cls: "rp-muted", text: [typeName(kindOf(node)), ...facts].join(" · ") });
+    if (m.tasks?.length > 1) el.createDiv({ text: `Also: ${m.tasks.slice(1).map((t) => t.title).join(", ")}` });
+    for (const w of [...m.wins || []].reverse()) el.createDiv({ text: [`✓ ${w.done}`, w.outcome !== node.label && w.outcome, w.buff].filter(Boolean).join(" · ") });
     const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
     const groups = /* @__PURE__ */ new Map();
     for (const e of this.graph.edges) {
@@ -2464,7 +2687,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
       line.createSpan({ cls: "rp-muted", text: `${title}: ` });
       [...ids].forEach((id, i) => {
         if (i) line.createSpan({ text: ", " });
-        const link = line.createEl("a", { text: byId.get(id).label, href: "#" });
+        const link = line.createEl("a", { text: fullName(byId.get(id)), href: "#" });
         link.addEventListener("click", (e) => {
           e.preventDefault();
           this.selectedId = id;
@@ -2473,68 +2696,70 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
         });
       });
     }
-    const buttons = [...m.path ? [["Open note", () => this.openNote(node)]] : [], ...this.actions(node)];
+    const buttons = [...this.notePath(node) ? [["Open note", () => this.openNote(node)]] : [], ...this.actions(node)];
     if (!buttons.length) return;
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
   }
-  // What can be changed on the page of a subject, task or win: [button text, action].
+  // What can be changed on the page of a tag or task: [button text, action].
   actions(node) {
     const { plugin, app } = this;
     const { links, topics } = plugin.state;
     const key = node.id.slice(node.id.indexOf(":") + 1);
     const redo = (text, options) => plugin.llm.enabled ? [[text, () => this.regenerate({ ...options, all: true })]] : [];
-    const areas = AREAS.map((area) => ({ text: area, area }));
+    const tagName = (id) => capital(plugin.nameOf({ id: `topic:${id}`, type: "Category", label: id }) || id);
+    const areas = AREAS.map((area) => ({ text: tagName(area), area }));
     const others = (skip) => Object.keys(topics).filter((id) => id !== skip && resolveTopic(id, topics) === id && topicPath(id, topics)).sort();
     if (node.id.startsWith("topic:")) {
-      const tasks = Object.keys(links).filter((k) => linkOf(links, k)?.subjects?.some((s) => topicPath(s, topics)?.chain.includes(key)));
+      const tasks = this.graph.nodes.filter((n) => n.type === "Task").flatMap((n) => n.meta.tasks).filter((t) => subjectsOf(t.title, t.key, links, topics).some((s) => topicPath(s, topics)?.chain.includes(key))).map((t) => t.key);
       return [
         ["Move to…", async () => {
-          const under = others(key).filter((id) => !topicPath(id, topics).chain.includes(key)).map((id) => ({ text: `#${id}`, parent: id }));
-          const place = await pick(app, [...areas, ...under], `Put #${key} under…`);
+          const under = others(key).filter((id) => !topicPath(id, topics).chain.includes(key)).map((id) => ({ text: tagName(id), parent: id }));
+          const place = await pick(app, [...areas, ...under], `Put ${tagName(key)} under…`);
           if (place) plugin.moveTopic(key, place);
         }],
         ["Merge into…", async () => {
-          const into = await pick(app, others(key).map((id) => ({ text: `#${id}`, id })), `#${key} is the same as…`);
+          const into = await pick(app, others(key).map((id) => ({ text: tagName(id), id })), `${tagName(key)} is the same as…`);
           if (!into) return;
           this.selectedId = `topic:${into.id}`;
           plugin.mergeTopic(key, into.id);
         }],
-        ...Object.keys(topics).filter((id) => topics[id].fixed?.alias && resolveTopic(id, topics) === key).map((id) => [`Separate #${id}`, () => plugin.splitTopic(id)]),
+        ...Object.keys(topics).filter((id) => topics[id].fixed?.alias && resolveTopic(id, topics) === key).map((id) => [`Separate ${tagName(id)}`, () => plugin.splitTopic(id)]),
         ...redo("Redo its tasks", { tags: true, wins: true, keys: tasks })
       ];
     }
     if (node.type === "Task") {
-      const again = redo("Redo with LLM", { tags: true, wins: true, keys: [key] });
+      const same2 = node.meta.tasks;
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same2.map((t) => t.key) });
+      if (node.meta.wins && plugin.settings.winPhrases) again.push(...redo("New phrase", { wins: true, keys: [...new Set(node.meta.wins.map((w) => w.key))] }));
       if (ownTag(node.label)) return again;
       const { area, spends } = categorize(node.label, key, links, topics);
-      const mine = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+      const mine = subjectsOf(node.label, key, links, topics);
       return [
         ["Area…", async () => {
           const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
-          if (to) plugin.fixTask(key, node.label, { area: to.area });
+          if (to) for (const t of same2) plugin.fixTask(t.key, t.title, { area: to.area });
         }],
         ["Tags…", async () => {
-          const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} #${id}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
+          const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} ${tagName(id)}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
           const tag = await pick(app, known, "Add or remove a tag, or type a new one", (text) => {
             const id = subjectId(text);
-            return id && !Object.hasOwn(topics, id) ? { text: `New tag #${id}`, id, isNew: true } : null;
+            return id && !Object.hasOwn(topics, id) ? { text: `New tag ${id}`, id, isNew: true } : null;
           });
           if (!tag) return;
-          const under = tag.isNew && !area ? (await pick(app, areas, `#${tag.id} belongs to…`))?.area : area;
-          if (!tag.isNew || under) plugin.toggleSubject(key, node.label, tag.id, under);
+          const under = tag.isNew && !area ? (await pick(app, areas, `${tag.id} belongs to…`))?.area : area;
+          if (!tag.isNew || under) for (const t of same2) plugin.toggleSubject(t.key, t.title, tag.id, under);
         }],
-        [spends ? "Not an expense" : "Mark as expense", () => plugin.fixTask(key, node.label, { spends: !spends })],
+        [spends ? "Not an expense" : "Mark as expense", () => same2.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
         ...again
       ];
     }
-    if (node.type === "Win" && plugin.settings.winPhrases) return redo("New phrase", { wins: true, keys: [node.meta.key] });
     return [];
   }
   renderInsights() {
     const el = this.insightsEl;
     el.empty();
-    el.createEl("h4", { text: "Self-study insights" });
+    el.createEl("h4", { text: "Insights" });
     const i = this.graph.insights;
     const kv = (o) => Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(" · ") || "none";
     const hot = i.hotspots.map((h) => `${h.title} (${h.rolled + h.skipped})`).join("; ") || "none";
@@ -2564,8 +2789,8 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const css = getComputedStyle(document.body);
     const v = (name) => css.getPropertyValue(name).trim();
-    const typeColor = { Task: v("--interactive-accent"), Category: v("--color-orange"), Win: v("--color-green"), Day: v("--color-blue"), Note: v("--color-pink") };
-    const deadColor = v("--color-red"), edgeColor = v("--background-modifier-border"), labelColor = v("--text-muted");
+    const typeColor = { Task: v("--interactive-accent"), Category: v("--color-orange"), Action: v("--color-yellow"), Win: v("--color-green"), Time: v("--color-blue") };
+    const deadColor = v("--color-red"), edgeColor = v("--background-modifier-border"), treeColor = v("--text-faint"), labelColor = v("--text-muted");
     ctx.font = `12px ${v("--font-interface") || "sans-serif"}`;
     const vis = this.visibleNodes();
     const ids = new Set(vis.map((n) => n.id));
@@ -2591,7 +2816,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     for (const e of moving ? edges : []) {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
+      const f = (d - (TREE.has(e.type) ? 45 : 92)) * 0.015;
       pull(a, b, { x: dx / d * f, y: dy / d * f });
     }
     for (const n of moving ? vis : []) {
@@ -2603,36 +2828,48 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
       }
       p.vx = (p.vx + (cw / 2 - p.x) * 25e-4) * 0.84;
       p.vy = (p.vy + (ch / 2 - p.y) * 25e-4) * 0.84;
-      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx * this.heat));
-      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy * this.heat));
+      p.x += p.vx * this.heat;
+      p.y += p.vy * this.heat;
     }
+    if (!this.moved) this.fit(vis, cw, ch);
     ctx.clearRect(0, 0, cw, ch);
+    const near = /* @__PURE__ */ new Set([this.selectedId]);
     for (const e of edges) {
       const a = this.onScreen(e.source), b = this.onScreen(e.target);
-      const related = e.type === "RELATED_TO";
-      ctx.strokeStyle = related ? typeColor.Task : edgeColor;
-      ctx.lineWidth = related ? 1.5 : 1;
+      const mine = e.source === this.selectedId || e.target === this.selectedId;
+      if (mine) near.add(e.source).add(e.target);
+      ctx.strokeStyle = mine ? labelColor : e.type === "RELATED_TO" ? typeColor.Task : TREE.has(e.type) ? treeColor : edgeColor;
+      ctx.lineWidth = mine ? 2 : e.type === "RELATED_TO" || TREE.has(e.type) ? 1.5 : 1;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
+    const size = Math.max(0.55, Math.min(1, Math.sqrt(this.view.k) * 1.1));
+    const radius = (n) => size * (n.meta?.group === "Area" ? 11 : n.type === "Category" || n.type === "Action" ? 8.5 : n.type === "Time" ? 5 : 7);
     for (const n of vis) {
       const p = this.onScreen(n.id);
-      const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
+      const r = radius(n);
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = dead ? deadColor : typeColor[n.type] || labelColor;
+      ctx.fillStyle = dead ? deadColor : typeColor[kindOf(n)] || labelColor;
       ctx.fill();
       if (this.selectedId === n.id) {
         ctx.lineWidth = 2;
         ctx.strokeStyle = labelColor;
         ctx.stroke();
       }
-      const label = String(n.label);
-      ctx.fillStyle = labelColor;
-      ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, p.x + r + 5, p.y + 3);
+    }
+    const weight = (n) => n.id === this.selectedId ? -1 : near.has(n.id) ? 0 : n.meta?.group === "Area" ? 1 : n.type === "Category" || n.type === "Action" ? 2 : kindOf(n) === "Task" ? 3 : n.type === "Task" ? 4 : 5;
+    const taken = [];
+    ctx.fillStyle = labelColor;
+    for (const n of [...vis].sort((a, b) => weight(a) - weight(b))) {
+      const p = this.onScreen(n.id), text = labelOf(n);
+      const box = { x: p.x + radius(n) + 5, y: p.y - 8, w: ctx.measureText(text)?.width || 0, h: 16 };
+      if (taken.some((t) => box.x < t.x + t.w && t.x < box.x + box.w && box.y < t.y + t.h && t.y < box.y + box.h)) continue;
+      taken.push(box);
+      ctx.fillText(text, box.x, p.y + 3);
     }
     if (moving) this.raf = requestAnimationFrame(() => this.tick());
   }
@@ -2652,11 +2889,11 @@ var withGraph = (Base) => class extends Base {
         return true;
       }
     });
-    command("open-self-study-graph", "Open self-study graph", () => this.openGraph());
-    command("export-self-study-graph", "Export self-study graph (JSON)", () => this.exportGraph());
+    command("open-self-study-graph", "Open Trail", () => this.openGraph());
+    command("export-self-study-graph", "Export Trail (JSON)", () => this.exportGraph());
   }
   syncRibbon() {
-    if (this.settings.graphView) this.ribbonEl ||= this.addRibbonIcon("git-fork", "Open self-study graph", () => void this.openGraph());
+    if (this.settings.graphView) this.ribbonEl ||= this.addRibbonIcon("git-fork", "Open Trail", () => void this.openGraph());
     else {
       this.ribbonEl?.remove();
       this.ribbonEl = null;
@@ -2675,9 +2912,12 @@ var withGraph = (Base) => class extends Base {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH)) leaf.view?.refresh?.();
   }
   exportGraph() {
-    return this.writeExport(`self-study-graph-${isoOf()}.json`, buildGraph(this.state));
+    return this.writeExport(`trail-${isoOf()}.json`, buildGraph(this.state));
   }
 };
+
+// src/graph-names.js
+var import_obsidian15 = require("obsidian");
 
 // src/regenerate.js
 var import_obsidian14 = require("obsidian");
@@ -2707,17 +2947,18 @@ async function runParallel(jobs, limit, onDone = () => {
 var withRegenerate = (Base) => class extends Base {
   // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
   // what the user corrected (`fixed`) always stays.
-  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+  learn(key, { area, spends, subjects, action = null, short: short2 = "" }, topics, related = [], since = 0) {
     const at = Date.now();
     const { links, topics: known } = this.state;
     for (const [id, t] of Object.entries(topics)) {
       const old = Object.hasOwn(known, id) ? known[id] : null;
-      if (old && old.at >= since) continue;
+      const orphan = old && !old.parent && t.parent;
+      if (old && old.at >= since && !orphan) continue;
       const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
       known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
     }
     const fixed = Object.hasOwn(links, key) && links[key].fixed;
-    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...fixed && { fixed } };
+    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), action, short: short2, related, at, ...fixed && { fixed } };
   }
   // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
   async describeWins(wins, cleared = this.state.cleared) {
@@ -2755,7 +2996,7 @@ var withRegenerate = (Base) => class extends Base {
     const { links } = this.state;
     const wanted = (key) => !keys || keys.includes(key);
     const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
-    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
+    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects || links[key].short === void 0 || links[key].action === void 0)).slice(-MAX_TASKS) : [];
     const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS);
     const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
     const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
@@ -2776,11 +3017,62 @@ var withRegenerate = (Base) => class extends Base {
       onProgress?.(0, all);
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
       results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
+      await this.renameGraph();
       const failed = results.filter((ok) => !ok).length;
       const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
       new import_obsidian14.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
     } finally {
       this.regenerating = false;
+    }
+  }
+};
+
+// src/graph-names.js
+var WORDS_PER_REQUEST = 60;
+function wordOf({ id, type, label, meta = {} }) {
+  if (type === "Action") return [id, label];
+  const word = type === "Task" ? meta.short : /^(?:cat|topic):/.test(id) ? label : null;
+  return word ? [`word:${word.toLowerCase()}`, word] : null;
+}
+var withGraphNames = (Base) => class extends Base {
+  graphLanguage() {
+    const language = this.settings.graphLanguage.trim();
+    return /^(?:english|en)?$/i.test(language) ? null : language;
+  }
+  // The translated name of a node, or null.
+  nameOf(node) {
+    const word = wordOf(node), language = this.graphLanguage()?.toLowerCase();
+    const key = word && language && `${language}|${word[0]}`;
+    return key && Object.hasOwn(this.state.names, key) ? this.state.names[key].name : null;
+  }
+  // all = again for every name; otherwise only new ones.
+  async renameGraph({ all = false } = {}) {
+    const language = this.graphLanguage();
+    if (!language) return this.refreshGraph();
+    if (!this.llm.enabled) return all && new import_obsidian15.Notice("Turn on an LLM in the Rollover Plus Next settings to rename the graph.");
+    if (this.renaming) return all && new import_obsidian15.Notice("Already renaming.");
+    const words2 = /* @__PURE__ */ new Map();
+    for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words2.set(...wordOf(node));
+    if (!words2.size) return all && new import_obsidian15.Notice("Nothing to rename.");
+    this.renaming = true;
+    try {
+      const { cleared } = this.state, list = [...words2];
+      let renamed = 0;
+      const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
+        const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
+        const names = await this.llm.translate(part.map(([id, word]) => id.startsWith("action:") ? `${word} (verb)` : word), language);
+        if (this.state.cleared !== cleared) return;
+        names.forEach((name, n) => {
+          if (!name) return;
+          this.state.names[`${language.toLowerCase()}|${part[n][0]}`] = { name, at: Date.now() };
+          renamed++;
+        });
+      });
+      await runParallel(jobs, 3);
+      if (renamed) this.stateChanged();
+      if (all) new import_obsidian15.Notice(renamed < list.length ? `Renamed ${renamed} of ${count(list.length, "name")}. The others stay in English.` : `Renamed ${count(renamed, "name")}.`);
+    } finally {
+      this.renaming = false;
     }
   }
 };
@@ -2792,7 +3084,7 @@ var withTagEdits = (Base) => class extends Base {
     const { links } = this.state;
     if (from === to) return;
     const at = Date.now();
-    if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], at };
+    if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: void 0, action: void 0, at };
     for (const [key, link] of Object.entries(links)) {
       if (key === to || !link.related?.includes(from)) continue;
       links[key] = { ...link, at, related: [...new Set(link.related.map((k) => k === from ? to : k))].filter((k) => k !== key) };
@@ -2809,7 +3101,7 @@ var withTagEdits = (Base) => class extends Base {
   // Up to two subjects: adding a third replaces the oldest.
   toggleSubject(key, title, id, area) {
     const { links, topics } = this.state;
-    const now = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+    const now = subjectsOf(title, key, links, topics);
     if (!Object.hasOwn(topics, id)) topics[id] = { parent: null, area, at: Date.now(), fixed: { parent: null, area, at: Date.now() } };
     this.fixTask(key, title, { subjects: now.includes(id) ? now.filter((s) => s !== id) : [...now, id].slice(-2) });
   }
@@ -2841,8 +3133,8 @@ var withTagEdits = (Base) => class extends Base {
 };
 
 // src/settings.js
-var import_obsidian15 = require("obsidian");
-var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
+var import_obsidian16 = require("obsidian");
+var RolloverSettingTab = class extends import_obsidian16.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -2869,8 +3161,8 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
   async templateHeadings() {
     const { template } = this.plugin.dailyConfig();
     if (!template) return [];
-    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian15.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
-    if (!(file instanceof import_obsidian15.TFile)) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian16.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof import_obsidian16.TFile)) return [];
     const { lines } = splitLines(await this.app.vault.read(file));
     const levels = headingLevels(lines);
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
@@ -2887,12 +3179,12 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
       this.plugin.syncRibbon();
       this.plugin.refresh();
     };
-    const toggle = (key, name, desc) => new import_obsidian15.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
-    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian15.Setting(el).setName(name).setDesc(desc).addText((t) => {
+    const toggle = (key, name, desc) => new import_obsidian16.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian16.Setting(el).setName(name).setDesc(desc).addText((t) => {
       t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => this.saveLater(key, parse(v)));
       t.inputEl.addEventListener("change", () => void this.saveTyped());
     });
-    const dropdown = (key, name, desc, options, then) => new import_obsidian15.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
+    const dropdown = (key, name, desc, options, then) => new import_obsidian16.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
       await save(key, v);
       await then?.(v);
     }));
@@ -2938,7 +3230,7 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
     toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
-    new import_obsidian15.Setting(el).setHeading().setName("Typing");
+    new import_obsidian16.Setting(el).setHeading().setName("Typing");
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
@@ -2980,7 +3272,7 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
       "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
     );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
-    new import_obsidian15.Setting(el).setHeading().setName("Queue block");
+    new import_obsidian16.Setting(el).setHeading().setName("Queue block");
     text(
       "taskFile",
       "Task file",
@@ -2997,6 +3289,7 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
+    text("rotateWins", "Rotate wins", "Minutes until the Wins panel shows the next ones, when not all fit. 0 = never.", (v) => Math.max(0, parseInt(v, 10) || 0));
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -3006,12 +3299,12 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
     toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
     dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
     if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
-    new import_obsidian15.Setting(el).setHeading().setName("Event log");
+    new import_obsidian16.Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
-    toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
+    toggle("graphView", "Trail", "A tab that draws your tasks, tags, wins and when tasks were added, from the event log, with a ribbon icon and commands.");
     this.clearLogButton(el);
-    new import_obsidian15.Setting(el).setHeading().setName("LLM");
+    new import_obsidian16.Setting(el).setHeading().setName("LLM");
     toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and sorts and links tasks in the graph. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown(
       "llmProvider",
@@ -3025,7 +3318,23 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
         await this.display();
       }
     );
-    const rules = new import_obsidian15.Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.").addTextArea((t) => {
+    const named = text(
+      "graphLanguage",
+      "Trail language",
+      "Language of the names in Trail, such as Українська or Spanish. Rename everything asks the LLM to translate all tags, actions and task labels; new ones follow by themselves. English needs no LLM.",
+      (v) => v.trim() || "English",
+      "English"
+    );
+    named.addButton((b) => b.setButtonText("Rename everything").onClick(async () => {
+      await this.saveTyped();
+      b.setDisabled(true);
+      try {
+        await this.plugin.renameGraph({ all: true });
+      } finally {
+        b.setDisabled(false);
+      }
+    }));
+    const rules = new import_obsidian16.Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.").addTextArea((t) => {
       t.inputEl.rows = 10;
       t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => this.saveLater("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
       t.inputEl.addEventListener("change", () => void this.saveTyped());
@@ -3052,7 +3361,7 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
     }
     text("llmEndpoint", "Address", "", void 0, provider.endpoint);
     text("llmModel", "Model", "", void 0, provider.model);
-    new import_obsidian15.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
+    new import_obsidian16.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
       t.inputEl.type = "password";
       t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
     });
@@ -3060,7 +3369,7 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new import_obsidian15.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
+    new import_obsidian16.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
       const reset = () => {
         armed = null;
         b.setButtonText("Clear");
@@ -3077,17 +3386,21 @@ var RolloverSettingTab = class extends import_obsidian15.PluginSettingTab {
 };
 
 // src/plugin.js
-var RolloverPlusNextPlugin = class extends withQuickCapture(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian16.Plugin)))))))))) {
+var RolloverPlusNextPlugin = class extends withQuickCapture(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian17.Plugin))))))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, topics: {}, ..._state };
+    this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
     this.llm = new LLM(() => this.settings);
     this.renderers = /* @__PURE__ */ new Set();
+    this.winLists = /* @__PURE__ */ new Map();
+    this.winTurn = 0;
+    this.winsTurnedAt = Date.now();
+    this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 6e4));
     this.lineCounts = /* @__PURE__ */ new WeakMap();
     this.doneSeen = /* @__PURE__ */ new Map();
     this.busy = false;
@@ -3111,7 +3424,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withRegenerate(withT
       this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian16.moment)())?.path && file.path !== this.taskFilePath()) return;
+      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian17.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.refresh(), 300);
     }));
@@ -3149,13 +3462,13 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withRegenerate(withT
   }
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new import_obsidian16.Notice("Rollover Plus Next is already moving tasks.");
+    if (this.busy) return new import_obsidian17.Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try {
       return await fn();
     } catch (error) {
       console.error(`Rollover Plus Next: ${name} failed`, error);
-      new import_obsidian16.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
+      new import_obsidian17.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
     } finally {
       this.busy = false;
     }
@@ -3172,6 +3485,7 @@ RolloverPlusNextPlugin.helpers = {
   detectCommand,
   matchTask,
   buildGraph,
+  tidyGraph,
   classify,
   categorize,
   subjectId,
@@ -3181,7 +3495,8 @@ RolloverPlusNextPlugin.helpers = {
   mergeState,
   short,
   blockGuard,
-  takeBack
+  takeBack,
+  labelOf
 };
 var plugin_default = RolloverPlusNextPlugin;
 module.exports = module.exports.default;

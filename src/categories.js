@@ -39,14 +39,40 @@ export function classify(text) {
 export const GRAPH_PROMPT = `Task graph. Wiki-style.
 area: 1, from list. Unsure = none.
 spends: true only if doing task = paying or buying. pay rent, buy milk, renew domain = true. clean apartment, cook dinner, plan budget, send invoice = false.
-subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. позвонить маме = mom. Reuse known.
-parent: broader subject. netflix < subscription. None = null.
+subjects: 1-2 per task. Thing, person, place. English, lowercase, singular noun or name. No actions, no areas, nothing not in task. pay phone bill = phone. cancel netflix = netflix. Tool or way of doing = no subject: call mom = mom, not phone. Reuse known.
+parent: broader subject. Always look for one. mom < family, netflix < subscription, laptop < device. Truly none = null.
+action: the verb. call, buy, pay, book, send, clean, cook, fix, plan, read, write. Other only if none fits. buy and purchase = buy. No verb (gym, dentist) = null.
+short: graph label. 1-3 words, no articles, not just the subject. cook the dinner before friday = cook dinner.
 related: real link only. Same project, person, goal, or one leads to other. None = [].`;
 // The part that is always added, whatever the setting says. The answer is checked below as well.
 export const graphRules = (prompt, list = "subjects") => `${prompt?.trim() || GRAPH_PROMPT}
 Areas, no others: ${AREAS.join(", ")}, none.
 Top-level "${list}": each subject once, with parent and area.
+"short": max 3 words. "action": one verb, base form, or null.
+short, action, subjects and parents are ALWAYS English, whatever language the task is in. позвонить маме = same answer as call mom: action call, subject mom, short call mom. Names in Latin letters: Львів = lviv.
 `;
+// Every answer is checked against the rules above. What breaks them is sent back once (see llm.js), and never stored.
+const ENGLISH = /^(?:[^\p{L}]|\p{Script=Latin})*$/u;
+const english = (value) => (typeof value === "string" && ENGLISH.test(value) ? value : null);
+export const checkShort = english;
+export function checkAction(value, subjects = []) {
+  const verb = english(value)?.trim().toLowerCase();
+  return verb && /^\p{L}{2,16}$/u.test(verb) && verb !== "none" && verb !== "null" && !subjects.includes(verb) ? verb : null;
+}
+// What is wrong with an answer, in words the model can act on.
+export function graphFaults(answer) {
+  const items = answer?.tasks || answer?.wins || [answer];
+  const topics = [answer?.topics, answer?.subjects].flatMap((list) => (Array.isArray(list) ? list.filter((t) => t && typeof t === "object") : []));
+  const faults = new Set();
+  const foreign = (where, values) => values.forEach((v) => { if (typeof v === "string" && english(v) === null) faults.add(`${where}"${v}" is not English`); });
+  for (const item of Array.isArray(items) ? items : []) {
+    const where = item?.n ? `n ${item.n}: ` : "";
+    foreign(where, [item?.short, item?.action, ...(Array.isArray(item?.subjects) ? item.subjects : [])]);
+    if (typeof item?.action === "string" && /\S\s+\S/.test(item.action)) faults.add(`${where}action "${item.action}" is not one verb`);
+  }
+  for (const { name, parent } of topics) foreign("", [name, parent]);
+  return [...faults].slice(0, 30);
+}
 export const checkArea = (answer) => ({
   area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
   spends: answer?.spends === true,
@@ -59,11 +85,11 @@ export function subjectId(name) {
   const id = String(name ?? "").normalize("NFC").toLowerCase().replace(/^\s*(?:#|the |an? )/u, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
   return /\p{L}/u.test(id) && id.length <= 24 && id.split("-").length <= 3 && !RESERVED.has(id) ? id : null;
 }
-export const checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map(subjectId).filter(Boolean))].slice(0, 2);
+export const checkSubjects = (names) => [...new Set((Array.isArray(names) ? names : []).map((name) => subjectId(english(name))).filter(Boolean))].slice(0, 2);
 export function checkTopics(list) {
   const topics = {};
   for (const t of Array.isArray(list) ? list : []) {
-    const id = subjectId(t?.name), parent = subjectId(t?.parent), { area } = checkArea(t);
+    const id = subjectId(english(t?.name)), parent = subjectId(english(t?.parent)), { area } = checkArea(t);
     if (!id || !area) continue; // a subject without a place is not a tag
     topics[id] ||= { parent: parent === id ? null : parent, area };
     if (parent && parent !== id) topics[parent] ||= { parent: null, area };
@@ -94,13 +120,36 @@ export function topicPath(id, topics = {}) {
 export const ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
 export const linkOf = (links, key) => { const l = entryOf(links, key); return l?.area !== undefined ? l : null; };
 
+// Known subjects written in a title, longest first: "fix desktop phone" names #phone.
+function namedSubjects(title, topics) {
+  const words = String(title).toLowerCase().replace(/(?:^|\s)#\S+/gu, " ").match(/[\p{L}\p{N}]+/gu) || [];
+  const found = [];
+  for (let i = 0; i < words.length; i++) {
+    for (let n = 3; n > 0; n--) {
+      const id = words.slice(i, i + n).join("-");
+      const name = [id, id.replace(/s$/, "")].find((x) => Object.hasOwn(topics, x));
+      if (!name) continue;
+      found.push(name);
+      i += n - 1;
+      break;
+    }
+  }
+  return found;
+}
+// What a task is about: what the LLM said and what its title names, or only what the user chose.
+export function subjectsOf(title, key, links, topics = {}) {
+  const link = linkOf(links, key);
+  const all = [...(link?.subjects || []), ...(link?.fixed?.subjects ? [] : namedSubjects(title, topics))];
+  return [...new Set(all.map((id) => resolveTopic(id, topics)))].filter((id) => Object.hasOwn(topics, id));
+}
+
 // {path, area, spends, own}. path runs from general to specific: ["Finances", "Expenses", "Utilities", "phone"]; empty = no tag.
 export function categorize(title, key, links, topics) {
   const own = ownTag(title);
   if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
-  const { area: guess, spends, subjects = [], fixed } = linkOf(links, key) || classify(title);
-  const about = subjects.map((id) => topicPath(id, topics)).filter(Boolean);
-  const area = fixed?.area !== undefined ? guess : about.find((t) => t.fixed)?.area || guess; // tasks follow a subject moved by hand
+  const { area: guess, spends, fixed } = linkOf(links, key) || classify(title);
+  const about = subjectsOf(title, key, links, topics).map((id) => topicPath(id, topics)).filter(Boolean);
+  const area = fixed?.area !== undefined ? guess : about.find((t) => t.fixed)?.area || guess || about[0]?.area || null; // tasks follow a subject moved by hand
   const subject = about.find((t) => t.area === area)?.chain || about[0]?.chain.slice(-1) || [];
   const money = spends ? ["Finances", "Expenses"] : [];
   return { path: [...money, ...(area && !(spends && area === "Finances") ? [area] : []), ...subject], area, spends, own: false };

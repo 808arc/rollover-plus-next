@@ -1,10 +1,13 @@
 // Notices with undo, event log, wins and export.
 import { Notice, TFile, normalizePath } from "obsidian";
-import { isoOf, LOG_CAP } from "./defaults";
+import { isoOf, minuteOf, LOG_CAP } from "./defaults";
 import { parseTasks, flatTasks } from "./markdown";
 import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
 import { winKey } from "./sync";
+
+// Exports show the time to the minute. The exact one stays inside: it decides what came first when devices sync.
+const readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
 
 export const winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -65,6 +68,8 @@ export const withHistory = (Base) => class extends Base {
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
     const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
+    this.winTurn = 0; // the new win is on top
+    this.winsTurnedAt = Date.now();
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.stateChanged();
@@ -81,13 +86,13 @@ export const withHistory = (Base) => class extends Base {
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }
 
   exportLog() {
-    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: new Date().toISOString(), events: this.state.events, wins: this.state.wins });
+    return this.writeExport(`rollover-plus-log-${isoOf()}.json`, { exportedAt: new Date().toISOString(), events: this.state.events.map(readable), wins: this.state.wins.map(readable) });
   }
 
   async writeExport(name, data) {

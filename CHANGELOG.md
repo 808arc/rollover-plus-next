@@ -5,18 +5,34 @@
 ### Changes to existing behaviour
 
 - **Undo** takes back only the action it belongs to. Edits and tasks added after it stay. If the same lines were edited since, nothing is changed and a notice says so.
+- The self-study graph is now called **Trail**. Hotkeys keep working. Its export is named `trail-YYYY-MM-DD.json`.
+- In Trail, the Day and Note nodes are replaced by **Time**: each task leads to the minute it was added, inside its hour, day, month and year.
+- In Trail a finished task is one green node. Its page lists when you finished it and the win phrases. Exports still have wins as separate nodes.
+- **Later** and **Drop** are always visible in the Queue, dimmed until you point at them, and stand below the matching buttons of its header.
+- Exports show times to the minute.
 - Text settings are saved when you pause typing or leave the field, not on every letter.
 
 ### Added
 
+- Trail links each task to its **Action**, such as Call or Buy. Tasks that say the same in different languages share a node. The LLM's answers are checked, and wrong ones are sent back once. Run **Fill in what's missing** to add this to older tasks.
+- **Trail language** setting with a **Rename everything** button: the names in Trail in any language.
+- A button at the top of the Queue puts off all tasks shown and brings up the next ones.
+- Wins show when they were finished. Those that don't fit take turns every five minutes (setting **Rotate wins**), and `+N` shows the next set at once.
 - **Quick capture task** command: type one task from anywhere and it goes to the queue. Dates, priorities, commas and commands such as `move dentist to friday` work as in a note.
-- The self-study graph can be zoomed (scroll or pinch) and panned (drag the background). Double-click a task or note to open its note, or use **Open note** on its page.
+- Trail shows tags without the `#`: `phone`, not `#phone`. Tags in your notes stay as you wrote them.
+- Trail shows tasks and wins as labels of up to three words; the page at the side has the full text. With an LLM, the labels are written for you: run **Fill in what's missing** once.
+- A task whose text names a known tag gets that tag, such as `fix desktop phone` and `#phone`.
+- Trail can be zoomed (scroll or pinch) and panned (drag the background). Double-click a task or note to open its note, or use **Open note** on its page.
 
 ### Fixed
 
 - Typing a task file path in settings created a file or folder for every letter while a Queue block was open.
 - Ticking a task in the Queue works when other lines were added above it in the meantime.
-- The self-study graph kept redrawing for as long as it was open when it had many nodes, which used battery. It now stops after about five seconds.
+- On a narrow screen, such as a phone, the graph's nodes piled up at the edges with their labels on top of each other.
+- A tag that was first found without a broader tag never got one later, so `#mom` could stay outside `#family`.
+- Lines between a tag and its broader tag were hard to see. Selecting something now also highlights what it is linked to.
+- Wins without a logged task were not linked to anything in the graph.
+- Trail kept redrawing for as long as it was open when it had many nodes, which used battery. It now stops after about five seconds.
 - Finishing a monthly task whose scheduled date is not a date, such as `[scheduled:: tomorrow]`, froze Obsidian.
 - Switching to another note within half a second of an edit could record its old finished tasks as today's wins.
 - An LLM request that gets no answer is given up after two minutes.

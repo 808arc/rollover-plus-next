@@ -10,7 +10,7 @@ Reviews are often written against an older version, so check before you change.
 2. For each point, find the current code and mark it: **real**, **already solved**, or **declined** with the reason. Function names in a review may no longer exist; judge the behaviour it describes.
 3. Reproduce a **real** bug before fixing it, with the mock in `test/mock-obsidian.js` or a test vault. No reproduction means it is not confirmed.
 4. Fix it in `src/` and add a test to `test/features.js` that fails without the fix.
-5. Run `npm run check` and `node tools/gate.js 11`, then try it in a test vault. Never use the owner's vault or API key.
+5. Run `npm run check` and `node tools/gate.js 11`, then try it in a test vault, in the foreground and slowly enough to follow. There, check only the features whose code changed, or that depend on changed code. Never use the owner's vault or API key.
 6. Record the result as the next file in `docs/issues/`, and update the README, CHANGELOG and root `AGENT.md`.
 7. Open a PR. The owner decides on merging, releasing, and anything about API keys.
 
@@ -20,6 +20,7 @@ Rules that hold for every change:
 - Undo takes back one action only (`takeBack` in `src/diff.js`).
 - Showing something must not create files. Nothing waits for the LLM: save first, add its answer later.
 - Node APIs only behind `Platform.isDesktopApp`. No regex lookbehind and no `findLast`, for older iOS.
+- Look at screenshots of the phone layout too: passing checks do not show a squeezed or overlapping view.
 - What the user corrected by hand (`fixed`) is never overwritten.
 
 ## The 5.2 rewrite

@@ -67,8 +67,8 @@ export function mergeState(a = {}, b = {}) {
   return {
     links: mergeNewest(a.links, b.links, cleared),
     topics: mergeNewest(a.topics, b.topics, cleared),
+    names: mergeNewest(a.names, b.names, cleared),
     skips: mergeCounts(a.skips, b.skips),
-    winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),

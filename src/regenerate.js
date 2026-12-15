@@ -31,17 +31,18 @@ export async function runParallel(jobs, limit, onDone = () => {}) {
 export const withRegenerate = (Base) => class extends Base {
   // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
   // what the user corrected (`fixed`) always stays.
-  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+  learn(key, { area, spends, subjects, action = null, short = "" }, topics, related = [], since = 0) {
     const at = Date.now();
     const { links, topics: known } = this.state;
     for (const [id, t] of Object.entries(topics)) {
       const old = Object.hasOwn(known, id) ? known[id] : null;
-      if (old && old.at >= since) continue;
+      const orphan = old && !old.parent && t.parent; // its broader subject was found only now
+      if (old && old.at >= since && !orphan) continue;
       const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
       known[id] = { ...t, ...(loop && { parent: null }), at, ...(old?.fixed && { fixed: old.fixed }) };
     }
     const fixed = Object.hasOwn(links, key) && links[key].fixed;
-    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...(fixed && { fixed }) };
+    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), action, short, related, at, ...(fixed && { fixed }) };
   }
 
   // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
@@ -82,7 +83,7 @@ export const withRegenerate = (Base) => class extends Base {
     const { links } = this.state;
     const wanted = (key) => !keys || keys.includes(key);
     const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
-    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
+    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects || links[key].short === undefined || links[key].action === undefined)).slice(-MAX_TASKS) : [];
     const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS); // only to link to
     const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
     const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
@@ -104,6 +105,7 @@ export const withRegenerate = (Base) => class extends Base {
       onProgress?.(0, all);
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
       results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all))); // second: phrases follow the new tags
+      await this.renameGraph(); // new tags, in the language of the graph
       const failed = results.filter((ok) => !ok).length;
       const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
       new Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);

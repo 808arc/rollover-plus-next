@@ -1,5 +1,5 @@
 // Corrections to tags by hand. They are stored as `fixed` next to what the LLM said, and always win over it.
-import { classify, entryOf, linkOf, resolveTopic, topicPath } from "./categories";
+import { classify, entryOf, resolveTopic, subjectsOf, topicPath } from "./categories";
 
 export const withTagEdits = (Base) => class extends Base {
   // An edited task keeps its tags, and tasks related to it stay related.
@@ -7,7 +7,7 @@ export const withTagEdits = (Base) => class extends Base {
     const { links } = this.state;
     if (from === to) return;
     const at = Date.now();
-    if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], at };
+    if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: undefined, action: undefined, at }; // they were for the old text
     for (const [key, link] of Object.entries(links)) {
       if (key === to || !link.related?.includes(from)) continue;
       links[key] = { ...link, at, related: [...new Set(link.related.map((k) => (k === from ? to : k)))].filter((k) => k !== key) };
@@ -26,7 +26,7 @@ export const withTagEdits = (Base) => class extends Base {
   // Up to two subjects: adding a third replaces the oldest.
   toggleSubject(key, title, id, area) {
     const { links, topics } = this.state;
-    const now = (linkOf(links, key)?.subjects || []).map((s) => resolveTopic(s, topics));
+    const now = subjectsOf(title, key, links, topics);
     if (!Object.hasOwn(topics, id)) topics[id] = { parent: null, area, at: Date.now(), fixed: { parent: null, area, at: Date.now() } };
     this.fixTask(key, title, { subjects: now.includes(id) ? now.filter((s) => s !== id) : [...now, id].slice(-2) });
   }

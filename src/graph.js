@@ -1,4 +1,4 @@
-// Self-study graph: tab, ribbon icon and commands.
+// Trail: tab, ribbon icon and commands.
 import { SelfStudyGraphView, VIEW_TYPE_GRAPH } from "./graph-view";
 import { buildGraph } from "./graph-data";
 import { isoOf } from "./defaults";
@@ -7,6 +7,7 @@ export const withGraph = (Base) => class extends Base {
   registerGraph() {
     this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
     this.syncRibbon();
+    // The ids keep their first name, or hotkeys set by users would be lost.
     const command = (id, name, fn) => this.addCommand({
       id, name,
       checkCallback: (checking) => {
@@ -15,12 +16,12 @@ export const withGraph = (Base) => class extends Base {
         return true;
       },
     });
-    command("open-self-study-graph", "Open self-study graph", () => this.openGraph());
-    command("export-self-study-graph", "Export self-study graph (JSON)", () => this.exportGraph());
+    command("open-self-study-graph", "Open Trail", () => this.openGraph());
+    command("export-self-study-graph", "Export Trail (JSON)", () => this.exportGraph());
   }
 
   syncRibbon() {
-    if (this.settings.graphView) this.ribbonEl ||= this.addRibbonIcon("git-fork", "Open self-study graph", () => void this.openGraph());
+    if (this.settings.graphView) this.ribbonEl ||= this.addRibbonIcon("git-fork", "Open Trail", () => void this.openGraph());
     else {
       this.ribbonEl?.remove();
       this.ribbonEl = null;
@@ -42,6 +43,6 @@ export const withGraph = (Base) => class extends Base {
   }
 
   exportGraph() {
-    return this.writeExport(`self-study-graph-${isoOf()}.json`, buildGraph(this.state));
+    return this.writeExport(`trail-${isoOf()}.json`, buildGraph(this.state));
   }
 };

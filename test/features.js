@@ -318,6 +318,29 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await tick();
     assert.notStrictEqual(shown(), first);
   });
+  await t("wins: those that do not fit take turns; a new one or an open one stops that", async () => {
+    const at = obsidian.moment(`${TODAY} 09:05`).valueOf();
+    const w = (n, day = TODAY, ts = at - n) => ({ id: `w${n}`, day, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts });
+    const old = obsidian.moment(`${D(-1)} 14:38`);
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins: [w(1), w(2), w(3), w(4), w(5), w(6, D(-1), old.valueOf())] } });
+    const names = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    const when = () => [...el.querySelectorAll(".rp-when")].map((x) => x.textContent);
+    assert.strictEqual(names(), "k1,k2,k3,k4");
+    assert.deepStrictEqual(when(), Array(4).fill("09:04"));
+    plugin.autoTurnWins();
+    assert.strictEqual(names(), "k1,k2,k3,k4", "too early");
+    const wait = (min) => { plugin.winsTurnedAt = Date.now() - min * 60000; plugin.autoTurnWins(); return names(); };
+    assert.strictEqual(wait(5), "k5,k6,k1,k2");
+    assert.strictEqual(when()[1], old.format("D MMM"));
+    el.querySelectorAll(".rp-win")[1].click();
+    assert.strictEqual(el.querySelector(".rp-details").firstChild.textContent, `${old.format("D MMM")} 14:38`);
+    assert.strictEqual(wait(9), "k5,k6,k1,k2", "one is being read");
+    el.querySelectorAll(".rp-win")[1].click();
+    plugin.settings.rotateWins = 0;
+    assert.strictEqual(wait(9), "k5,k6,k1,k2", "switched off");
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.ok(names().startsWith("a,k1"), names());
+  });
   await t("win text: effect, stock phrase, or plain title", async () => {
     const { plugin } = await setup();
     assert.strictEqual(plugin.winText({ title: "eat", effect: "fed" }), "fed");
@@ -605,10 +628,9 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
       wins: [{ day: "2026-12-14", key: "bag", title: "bag", outcome: "packed", ts: 8 }, { day: "2026-12-14", key: "x", title: "x", ts: 9 }],
     });
     const tasks = g.nodes.filter((n) => n.type === "Task");
-    assert.deepStrictEqual(tasks.map((n) => [n.id, n.meta.status]), [["task:oat milk", "open"], ["task:bag", "completed"]]);
+    assert.deepStrictEqual(tasks.map((n) => [n.id, n.meta.status]), [["task:oat milk", "open"], ["task:bag", "completed"], ["task:x", "completed"]]);
     const has = (type) => g.edges.find((e) => e.type === type);
-    assert.strictEqual(has("SKIPPED_ON").count, 2);
-    assert.strictEqual(has("CREATED_IN").heading, "Ideas");
+    assert.deepStrictEqual([tasks[0].meta.skipped, tasks[0].meta.heading], [2, "Ideas"]);
     assert.ok(has("SUBTASK_OF") && has("YIELDED") && has("PRECEDED"));
     assert.deepStrictEqual(g.insights.hotspots.map((h) => h.key), ["oat milk"]);
     const ids = new Set(g.nodes.map((n) => n.id));
@@ -624,11 +646,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.ok(view.containerEl.textContent.includes("Done by category: Shelter: 1"));
     assert.ok(view.visibleNodes().length > 3);
     view.containerEl.querySelector(".rp-chip").click();
-    assert.ok(!view.visibleNodes().some((n) => n.type === "Task"));
+    assert.ok(!view.visibleNodes().some((n) => n.type === "Task" && n.meta.status !== "completed"));
     await tick();
     await view.onClose();
     await plugin.exportGraph();
-    const json = JSON.parse(app.vault.get(`RolloverPlus/self-study-graph-${TODAY}.json`));
+    const json = JSON.parse(app.vault.get(`RolloverPlus/trail-${TODAY}.json`));
     assert.ok(json.nodes.length && json.insights.totals.done === 1);
     const cmd = plugin.commands.find((c) => c.id === "open-self-study-graph");
     assert.strictEqual(cmd.checkCallback(true), true);
@@ -694,7 +716,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
     const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
-    assert.deepStrictEqual(rows(), ["run×2", "rent"]);
+    assert.deepStrictEqual(rows(), ["run×2", `rent${obsidian.moment(D(-1)).format("D MMM")}`]);
     plugin.settings.keepWins = false;
     plugin.refresh(); await tick();
     assert.deepStrictEqual(rows(), ["run"]);
@@ -751,9 +773,9 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await view.onOpen();
     view.renderInspector(view.graph.nodes.find((n) => n.id === "topic:netflix"));
     const lines = () => [...view.inspectorEl.querySelectorAll(".rp-links")].map((l) => l.textContent);
-    assert.deepStrictEqual(lines(), ["Part of: #subscription", "Tasks: cancel netflix, rate netflix show"]);
+    assert.deepStrictEqual(lines(), ["Part of: Subscription", "Tasks: cancel netflix, rate netflix show"]);
     view.inspectorEl.querySelector("a").click();
-    assert.deepStrictEqual(lines(), ["Part of: Treats", "Includes: #netflix"]);
+    assert.deepStrictEqual(lines(), ["Part of: Treats", "Includes: Netflix"]);
     await view.onClose();
   });
   // Answers both regeneration prompts from the numbered list, after a delay.
@@ -789,7 +811,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await view.onOpen();
     Object.defineProperty(view.canvas, "isConnected", { value: true });
     const real = window.requestAnimationFrame, frame = global.requestAnimationFrame;
-    const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+    const ctx = new Proxy({}, { get: () => () => ({ width: 40 }), set: () => true });
     view.canvas.getContext = () => ctx;
     global.requestAnimationFrame = window.requestAnimationFrame = () => 1;
     const keep = { status: "open" };
@@ -891,8 +913,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await view.onOpen();
     const buttons = (id) => { view.renderInspector(view.graph.nodes.find((n) => n.id === id)); return [...view.inspectorEl.querySelectorAll("button")].map((b) => b.textContent).join(); };
     assert.strictEqual(buttons("topic:netflix"), "Move to…,Merge into…,Redo its tasks");
-    assert.strictEqual(buttons("task:t1"), "Open note,Area…,Tags…,Mark as expense,Redo with LLM");
-    assert.strictEqual(buttons("win:w1"), "New phrase");
+    assert.strictEqual(buttons("task:t1"), "Open note,Area…,Tags…,Mark as expense,Redo with LLM,New phrase");
     assert.strictEqual(buttons("cat:Treats"), "");
     plugin.settings.llm = false;
     assert.strictEqual(buttons("topic:netflix"), "Move to…,Merge into…");
@@ -1007,6 +1028,19 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await tick(600);
     assert.deepStrictEqual([plugin.state.wins.length, lines[0]], [0, "- [x] old thing"]);
   });
+  await t("queue: one button puts off all shown tasks and brings up the hidden ones", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n", { queueLimit: 2 });
+    const shown = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join();
+    const press = async () => { el.querySelector(".rp-reroll").click(); await tick(); return shown(); };
+    plugin.state.skips = { [TODAY]: { c: 3 } };
+    plugin.refresh(); await tick();
+    assert.deepStrictEqual([shown(), await press(), await press()], ["a,b", "d,e", "c,a"]);
+    assert.strictEqual(plugin.state.events.filter((e) => e.type === "skipped").length, 4);
+    plugin.settings.queueLimit = 9;
+    const all = document.body.createDiv();
+    await plugin.renderQueue(all, 9);
+    assert.strictEqual(all.querySelector(".rp-reroll"), null, "nothing hidden, nothing to bring up");
+  });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
     const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");
     let undo;
@@ -1036,16 +1070,16 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     global.requestAnimationFrame = () => ++asked;
     await view.onOpen();
     Object.defineProperty(view.canvas, "isConnected", { value: true });
-    view.canvas.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true });
+    view.canvas.getContext = () => new Proxy({}, { get: () => () => ({ width: 40 }), set: () => true });
     let frames = 0;
     while (view.raf && frames < 2000) { view.tick(); frames++; }
     assert.ok(frames > 100 && frames < 400, `${frames} frames`);
     view.refresh(); view.tick();
     assert.strictEqual(view.raf, null, "nothing new: drawn once");
     global.requestAnimationFrame = real;
-    const node = view.graph.nodes.find((n) => n.type === "Task"), p = view.onScreen(node.id);
+    const node = view.graph.nodes.find((n) => n.type === "Task"), p = view.onScreen(node.id), { k } = view.view;
     view.zoom(p, 2);
-    assert.ok(Math.hypot(view.onScreen(node.id).x - p.x, view.onScreen(node.id).y - p.y) < 1e-6 && view.view.k === 2);
+    assert.ok(Math.hypot(view.onScreen(node.id).x - p.x, view.onScreen(node.id).y - p.y) < 1e-6 && Math.abs(view.view.k - Math.min(8, k * 2)) < 1e-9);
     [...view.containerEl.querySelectorAll("button")].find((b) => b.textContent === "Reset layout").click();
     assert.strictEqual(view.heat, 1, "a reset lays the nodes out again");
     let opened;
@@ -1053,6 +1087,143 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     view.openNote(node);
     assert.deepStrictEqual(opened, [TF, "", "tab"]);
     await view.onClose();
+  });
+  await t("trail: the time a task was added is a tree down to the minute", () => {
+    const at = (text) => obsidian.moment(text).valueOf();
+    const ev = (text, key, extra = {}) => ({ ts: at(text), day: text.slice(0, 10), type: "created", key, title: key, path: TF, ...extra });
+    const g = buildGraph({ events: [
+      ev("2020-10-10 14:38", "a"), ev("2020-10-10 14:38", "b"), ev("2020-11-03 14:05", "c"),
+      { ...ev("2026-12-14 09:00", "old"), type: "rolled", from: "Journal/2026-12-01.md" }, { ...ev("2020-11-03 01:00", "zone"), ts: 5 },
+    ] });
+    const path = (id) => { const up = (x, type) => g.edges.find((e) => e.source === x && e.type === type)?.target; const out = []; for (let x = up(id, "CREATED_AT"); x; x = up(x, "WITHIN")) out.unshift(g.nodes.find((n) => n.id === x).label); return out.join(" "); };
+    assert.deepStrictEqual(["a", "b", "c", "old", "zone"].map((k) => path(`task:${k}`)), ["2020 10 10 14 38", "2020 10 10 14 38", "2020 11 03 14 05", "2026 12 01", "2020 11 03"]);
+    assert.strictEqual(g.nodes.filter((n) => n.label === "2020").length, 1);
+    assert.ok(!g.nodes.some((n) => n.type === "Note" || n.type === "Day"));
+  });
+  await t("tags: a title that names a known tag gets it, unless the user chose; a missing parent is filled in", async () => {
+    const { plugin } = await setup(undefined, past());
+    const { categorize } = Plugin.helpers, s = plugin.state;
+    plugin.learn("pay phone bill", { area: "Utilities", spends: true, subjects: ["phone"] }, { phone: { parent: null, area: "Utilities" }, mom: { parent: null, area: "Personal" } });
+    const tag = (title) => categorize(title, title.toLowerCase(), s.links, s.topics).path.join(" › ");
+    assert.deepStrictEqual(["desktop phone", "sort phones", "microphone", "call mom"].map(tag), ["Utilities › phone", "Utilities › phone", "", "Personal › mom"]);
+    plugin.fixTask("desktop phone", "desktop phone", { subjects: [] });
+    assert.strictEqual(tag("desktop phone"), "");
+    plugin.learn("x", { area: "Personal", spends: false, subjects: ["mom"] }, { mom: { parent: "family", area: "Personal" }, family: { parent: null, area: "Personal" } });
+    assert.strictEqual(tag("call mom"), "Personal › family › mom");
+    assert.ok(/call mom = mom, not phone/.test(Plugin.helpers.GRAPH_PROMPT));
+  });
+  await t("trail: short labels, wins without a logged task are linked, everything fits a phone", async () => {
+    const data = past();
+    data._state.wins.push({ id: "far", day: TODAY, key: "fix the old desktop phone", title: "Fix the old desktop phone", outcome: "The phone works again", path: "x.md", ts: Date.now() });
+    const { plugin } = await setup(undefined, data);
+    plugin.learn("fix the old desktop phone", { area: "Utilities", spends: false, subjects: ["phone"], short: "desktop phone" }, { phone: { parent: null, area: "Utilities" } });
+    const g = buildGraph(plugin.state), edge = (a, b) => g.edges.some((e) => e.source === a && e.target === b);
+    assert.ok(edge("task:fix the old desktop phone", "win:far") && edge("task:fix the old desktop phone", "topic:phone"));
+    assert.strictEqual(g.nodes.find((n) => n.id === "win:far").meta.short, "desktop phone");
+    const view = plugin.views["rollover-plus-graph"]({});
+    const real = global.requestAnimationFrame; global.requestAnimationFrame = () => 1;
+    await view.onOpen();
+    Object.defineProperty(view.canvas, "isConnected", { value: true });
+    Object.defineProperty(view.canvas, "clientWidth", { value: 360 }); Object.defineProperty(view.canvas, "clientHeight", { value: 320 });
+    const drawn = [];
+    view.canvas.getContext = () => new Proxy({}, { get: (_, k) => (k === "fillText" ? (text, x, y) => drawn.push({ text, x, y }) : () => ({ width: 60 })), set: () => true });
+    while (view.raf && view.heat !== 0) { drawn.length = 0; view.tick(); }
+    global.requestAnimationFrame = real;
+    for (const n of view.visibleNodes()) { const p = view.onScreen(n.id); assert.ok(p.x > 0 && p.x < 360 && p.y > 0 && p.y < 320, `${n.id} ${p.x},${p.y}`); }
+    assert.ok(drawn.length > 5 && drawn.every((a, i) => drawn.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= 60 || Math.abs(a.y - b.y) >= 16)), "labels do not overlap");
+    assert.ok(drawn.every((d) => d.text.length <= 25));
+    await view.onClose();
+  });
+  await t("trail: nothing is drawn twice", () => {
+    const at = (text) => obsidian.moment(text).valueOf();
+    const ev = (text, key, type = "created") => ({ ts: at(text), day: text.slice(0, 10), type, key, title: key, path: TF });
+    const win = (id, text) => ({ id, ts: at(text), day: text.slice(0, 10), key: "cook dinner", title: "cook dinner", outcome: `Dinner ${id}`, path: TF });
+    const { tidyGraph, labelOf } = Plugin.helpers;
+    const full = buildGraph({
+      events: [ev("2020-10-10 14:38", "cook dinner"), ev("2020-10-10 14:50", "b"), ev("2020-10-12 09:05", "c"), ev("2020-10-12 10:00", "cook dinner", "completed")],
+      wins: [win("w1", "2020-10-11 19:00"), win("w2", "2020-10-12 10:00")],
+      links: { "cook dinner": { area: "Food", subjects: ["dinner"], short: "dinner", related: [], at: 1 } }, topics: { dinner: { parent: null, area: "Food" } },
+    });
+    const { nodes, edges } = tidyGraph(full);
+    const task = nodes.find((n) => n.id === "task:cook dinner");
+    assert.ok(!nodes.some((n) => n.type === "Win") && full.nodes.filter((n) => n.type === "Win").length === 2, "the export still has them");
+    assert.deepStrictEqual([labelOf(task), task.meta.wins.map((w) => w.outcome)], ["Cook dinner", ["Dinner w1", "Dinner w2"]]);
+    const name = (id) => nodes.find((n) => n.id === id).label;
+    assert.deepStrictEqual(nodes.filter((n) => n.type === "Time").map((n) => n.label).sort(), ["10 14", "12 09:05", "2020-10", "38", "50"]);
+    assert.deepStrictEqual(edges.filter((e) => e.type === "WITHIN").map((e) => `${name(e.source)} < ${name(e.target)}`).sort(), ["10 14 < 2020-10", "12 09:05 < 2020-10", "38 < 10 14", "50 < 10 14"]);
+  });
+  await t("trail: the same task in two languages is one node between its action and its subject", async () => {
+    const { plugin } = await setup(undefined, past());
+    const events = ["call mom", "позвонить маме"].map((title, i) => ({ ts: i + 1, day: TODAY, type: "created", key: title, title, path: TF }));
+    Object.assign(plugin.state, { events, wins: [] });
+    const asked = [];
+    const answer = (n, action, subject, short) => ({ n, action, short, area: "Personal", spends: false, subjects: [subject], related: [] });
+    const topics = (...names) => names.map((name) => ({ name, parent: name === "маме" ? "семья" : "family", area: "Personal" }));
+    const replies = [
+      { tasks: [answer(1, "call", "mom", "call mom"), answer(2, "позвонить", "маме", "позвонить маме")], subjects: topics("mom", "маме") },
+      { tasks: [answer(1, "call", "mom", "call mom"), answer(2, "call", "mom", "call mom")], subjects: topics("mom") },
+    ];
+    obsidian.requestUrl = async (req) => { asked.push(JSON.parse(req.body)); return { status: 200, json: claude(replies[asked.length - 1]) }; };
+    await plugin.regenerate({ tags: true });
+    assert.strictEqual(asked.length, 2, "sent back once");
+    assert.ok(asked[0].system.includes("ALWAYS English"));
+    assert.match(asked[1].messages[0].content, /broke the rules:\n- n 2: "позвонить маме" is not English\n- n 2: "позвонить" is not English/);
+    const { nodes, edges } = Plugin.helpers.tidyGraph(buildGraph(plugin.state));
+    const tasks = nodes.filter((n) => n.type === "Task");
+    assert.deepStrictEqual(tasks.map((n) => [Plugin.helpers.labelOf(n), n.meta.tasks.map((x) => x.title)]), [["Call mom", ["call mom", "позвонить маме"]]]);
+    assert.deepStrictEqual(edges.filter((e) => e.source === tasks[0].id && e.type !== "CREATED_AT").map((e) => e.target).sort(), ["action:call", "topic:mom"]);
+    // Still wrong after the second try: nothing foreign is stored.
+    asked.length = 0; replies[1] = replies[0];
+    Object.assign(plugin.state, { links: {}, topics: {} });
+    await plugin.regenerate({ tags: true });
+    const link = plugin.state.links["позвонить маме"];
+    assert.deepStrictEqual([asked.length, link.action, link.short, link.subjects, Object.keys(plugin.state.topics).sort()], [2, null, "", [], ["family", "mom"]]);
+  });
+  await t("trail: names in another language, and back, without touching the tags", async () => {
+    const { plugin } = await setup(undefined, past());
+    plugin.state.events = [{ ts: 1, day: TODAY, type: "created", key: "read a book", title: "read a book", path: TF }, { ts: 2, day: TODAY, type: "created", key: "lamp #home/desk", title: "lamp #home/desk", path: TF }];
+    plugin.state.wins = [];
+    plugin.learn("read a book", { area: "Learning", spends: false, subjects: ["book"], action: "read", short: "read book" }, { book: { parent: null, area: "Learning" } });
+    const words = { "read (verb)": "Читати", book: "книга", "read book": "Читати книгу", learning: "Навчання" }, asked = [];
+    let skip = "book";
+    obsidian.requestUrl = async (req) => {
+      const body = JSON.parse(req.body); asked.push(body);
+      const names = body.messages[0].content.split("\n").map((l) => l.match(/^(\d+)\. (.*)/)).filter((m) => m[2] !== skip).map((m) => ({ n: +m[1], name: words[m[2].toLowerCase()] }));
+      skip = null;
+      return { status: 200, json: claude({ names }) };
+    };
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    const label = (id) => Plugin.helpers.labelOf(view.graph.nodes.find((n) => n.id === id));
+    const all = () => { view.refresh(); return ["action:read", "topic:book", "cat:Learning", "task:read a book", "tag:home/desk"].map(label); };
+    const english = ["Read", "Book", "Learning", "Read book", "Desk"];
+    await plugin.renameGraph({ all: true });
+    assert.deepStrictEqual([all(), asked.length], [english, 0], "English needs no LLM");
+    plugin.settings.graphLanguage = "Українська";
+    assert.deepStrictEqual(all(), english, "nothing is sent before the button is pressed");
+    await plugin.renameGraph({ all: true });
+    assert.deepStrictEqual(all(), ["Читати", "Книга", "Навчання", "Читати книгу", "Desk"]);
+    assert.strictEqual(asked[1].messages[0].content.split("\n").length, 1, "only the missing one is asked again");
+    assert.deepStrictEqual(plugin.state.links["read a book"].subjects, ["book"]);
+    await plugin.renameGraph();
+    assert.strictEqual(asked.length, 2, "nothing new to name");
+    const merged = mergeState(plugin.state, { names: { "spanish|word:book": { name: "libro", at: 5 } } });
+    assert.ok(merged.names["spanish|word:book"] && merged.names["українська|word:book"]);
+    plugin.settings.graphLanguage = "English";
+    assert.deepStrictEqual(all(), english);
+    await view.onClose();
+  });
+  await t("trail: labels have no articles and no #tags", () => {
+    const { labelOf } = Plugin.helpers;
+    const of = (label, short, type = "Task") => labelOf({ type, label, meta: { short } });
+    assert.deepStrictEqual([of("clean the apartment"), of("x", "the budget"), of("desk #home/office"), of("#home"), of("fix issue #12"), of("take vitamin A"), of("The Hague", "", "Category")],
+      ["Clean apartment", "Budget", "Desk", "#home", "Fix issue #12", "Take vitamin A", "The Hague"]);
+  });
+  await t("export: times to the minute, no raw clock values", async () => {
+    const { plugin, app } = await setup(undefined, past());
+    await plugin.exportLog();
+    const json = JSON.parse(app.vault.get(`RolloverPlus/rollover-plus-log-${TODAY}.json`));
+    for (const e of [...json.events, ...json.wins]) assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(e.time) && !("ts" in e));
   });
   await t("sync: buffs and links merge the same from both sides", () => {
     const w = { id: "w1", day: TODAY, key: "a", title: "a", outcome: "a", path: TF, ts: 5 };

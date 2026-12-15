@@ -123,6 +123,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
+    text("rotateWins", "Rotate wins", "Minutes until the Wins panel shows the next ones, when not all fit. 0 = never.", (v) => Math.max(0, parseInt(v, 10) || 0));
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -136,7 +137,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     new Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
-    toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
+    toggle("graphView", "Trail", "A tab that draws your tasks, tags, wins and when tasks were added, from the event log, with a ribbon icon and commands.");
     this.clearLogButton(el);
 
     new Setting(el).setHeading().setName("LLM");
@@ -148,6 +149,13 @@ export class RolloverSettingTab extends PluginSettingTab {
         await this.plugin.save();
         await this.display();
       });
+    const named = text("graphLanguage", "Trail language", "Language of the names in Trail, such as Українська or Spanish. Rename everything asks the LLM to translate all tags, actions and task labels; new ones follow by themselves. English needs no LLM.",
+      (v) => v.trim() || "English", "English");
+    named.addButton((b) => b.setButtonText("Rename everything").onClick(async () => {
+      await this.saveTyped();
+      b.setDisabled(true);
+      try { await this.plugin.renameGraph({ all: true }); } finally { b.setDisabled(false); }
+    }));
     const rules = new Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.")
       .addTextArea((t) => {
         t.inputEl.rows = 10;
