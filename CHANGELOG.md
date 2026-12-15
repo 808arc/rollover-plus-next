@@ -6,8 +6,7 @@ If you are upgrading from 3.1, read the first section. These changes affect how 
 
 ### Changes to existing behaviour
 
-- The minimum Obsidian version is now **1.4.0**. On iPhone and iPad, iOS 16.4 or newer is needed.
-- **Send selection to tomorrow** no longer moves a subtask selected on its own. Select its parent task instead.
+- The minimum Obsidian version is now **1.4.0**.
 - The **Undo last rollover** command is gone. After a rollover or a move, the notice shows an **Undo** link instead. The link stays for about 8 seconds, so the two-minute undo window from 3.x no longer applies.
 - Journal View is no longer supported. The plugin has no Journal View handling.
 - Rollover to today, Rollover to-dos from the past week and Automatic rollover now write to the **Task file** when one is set. It is set by default to `RolloverPlus/Tasks.md`, which is created on first use. To keep the old behaviour, clear the **Task file** setting. Today's daily note then has to exist before a rollover to today.

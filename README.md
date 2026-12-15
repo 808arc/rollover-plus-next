@@ -18,7 +18,7 @@ The plugin uses the folder, filename format, and template from Obsidian's Daily 
 2. Copy `main.js`, `styles.css` and `manifest.json` into that folder.
 3. Restart Obsidian, open **Settings > Community plugins**, and turn on **Rollover Plus**.
 
-Rollover Plus needs Obsidian 1.4.0 or newer. On iPhone and iPad it needs iOS 16.4 or newer.
+Rollover Plus needs Obsidian 1.4.0 or newer.
 
 ## Where tasks go
 
