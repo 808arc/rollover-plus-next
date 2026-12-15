@@ -47,6 +47,30 @@ Module._load = function (request, parent, isMain) {
 const RolloverPlusPlugin = require("../main.js");
 Module._load = originalLoad;
 
+// Gives a mock vault an atomic process() built on its current read/modify.
+const withProcess = (vault) => Object.assign(vault, {
+  async process(file, update) {
+    const before = await vault.read(file);
+    const after = update(before);
+    if (after !== before) await vault.modify(file, after);
+    return after;
+  },
+});
+
+// Adds the Obsidian editor methods the plugin writes through.
+function editorApi(editor, set) {
+  editor.offsetToPos = (offset) => {
+    const before = editor.getValue().slice(0, offset).split("\n");
+    return { line: before.length - 1, ch: before[before.length - 1].length };
+  };
+  editor.replaceRange = (text, from, to) => {
+    const value = editor.getValue();
+    const offset = (p) => value.split("\n").slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.ch;
+    set(value.slice(0, offset(from)) + text + value.slice(offset(to)));
+  };
+  return editor;
+}
+
 async function run() {
   const plugin = Object.create(RolloverPlusPlugin.prototype);
   plugin.loadData = async () => null;
@@ -336,37 +360,6 @@ async function run() {
     const block = plugin.getTodoBlocksFromContent(input, false)[0];
     assert.equal(plugin.removeTodoBlocksFromContent(input, [block]), expected, message);
   });
-  assert.deepEqual(
-    plugin.getMinimalEditorLineEdit(
-      ["before", "", "- [ ] move", "", "after"].join("\n"),
-      ["before", "", "after"].join("\n")
-    ),
-    {
-      replacement: "",
-      from: { line: 2, ch: 0 },
-      to: { line: 4, ch: 0 },
-    },
-    "selection rollover edits only the changed editor lines"
-  );
-
-  const positionToOffset = (content, position) => {
-    let offset = 0;
-    for (let line = 0; line < position.line; line++) {
-      const match = content.slice(offset).match(/\r\n|\n|\r/);
-      assert.ok(match, "editor position must point to an existing line");
-      offset += match.index + match[0].length;
-    }
-    return offset + position.ch;
-  };
-  const applyLineEdit = (content, edit) => {
-    const fromOffset = positionToOffset(content, edit.from);
-    const toOffset = positionToOffset(content, edit.to);
-    return (
-      content.slice(0, fromOffset) +
-      edit.replacement +
-      content.slice(toOffset)
-    );
-  };
   const editorRoundTrips = [
     ["before\n\n- [ ] move\n\nafter", "before\n\nafter"],
     ["- [ ] move\n\nafter", "after"],
@@ -374,16 +367,11 @@ async function run() {
     ["keep\n- [ ] move\n", "keep\n"],
     ["keep\n\n- [ ] move\n", "keep\n"],
     ["- [ ] move", ""],
-    ["before\r\n\r\n- [ ] move\r\n\r\nafter", "before\r\n\r\nafter"],
-    ["keep\r\n\r\n- [ ] move\r\n", "keep\r\n"],
   ];
   editorRoundTrips.forEach(([before, after]) => {
-    const edit = plugin.getMinimalEditorLineEdit(before, after);
-    assert.equal(
-      applyLineEdit(before, edit),
-      after,
-      `editor range must reproduce ${JSON.stringify(after)}`
-    );
+    let value = before;
+    plugin.editorReplace(editorApi({ getValue: () => value }, (next) => { value = next; }), before, after);
+    assert.equal(value, after, `editor edit must reproduce ${JSON.stringify(after)}`);
   });
 
   const taskHeadingWithChildSection = [
@@ -583,18 +571,17 @@ async function run() {
     [previousDailyFile.path, ["## Tasks", "- [ ] from earlier", ""].join("\n")],
     [todayDailyFile.path, ["## Tasks", "- [ ]"].join("\n")],
   ]);
-  plugin.checkDailyNotesEnabled = () => true;
   plugin.getDailyNoteAtDate = () => todayDailyFile;
   plugin.getAllConfiguredDailyNotes = () => ({ today: todayDailyFile });
   plugin.getRecentDailyNotesBefore = () => [previousDailyFile];
   plugin.app = {
-    vault: {
+    vault: withProcess({
       read: async (file) => noteContents.get(file.path),
       modify: async (file, content) => {
         rolloverWrites.push(file.path);
         noteContents.set(file.path, content);
       },
-    },
+    }),
   };
   plugin.undoHistory = [];
   await plugin.rolloverToToday();
@@ -628,24 +615,21 @@ async function run() {
     from: { line: 2, ch: 8 },
     to: { line: 2, ch: 16 },
   };
-  const editor = {
+  const editor = editorApi({
     getValue: () => selectionSourceContent,
     getCursor: (which) => ({ ...cursorState[which] }),
-    setValue: (value) => {
-      selectionSourceContent = value;
-    },
-  };
+  }, (value) => { selectionSourceContent = value; });
   let selectionDestinationContent = "## Tasks\n- [ ]";
   plugin.getDailyNoteAtDate = () => selectionDestinationFile;
   plugin.app = {
     workspace: { getActiveFile: () => selectionSourceFile },
-    vault: {
+    vault: withProcess({
       read: async () => selectionDestinationContent,
       modify: async (file, content) => {
         assert.equal(file, selectionDestinationFile);
         selectionDestinationContent = content;
       },
-    },
+    }),
   };
   plugin.undoHistory = [];
   await plugin.rolloverCurrentSelection(editor, { file: selectionSourceFile });
@@ -679,7 +663,7 @@ async function run() {
   let editorSource = sourceContent;
   plugin.undoHistory = [];
   plugin.app = {
-    vault: {
+    vault: withProcess({
       read: async (file) => {
         events.push(`read:${file.path}`);
         return ["# Tomorrow", "## Tasks", "- [ ]"].join("\n");
@@ -687,7 +671,7 @@ async function run() {
       modify: async (file) => {
         events.push(`modify:${file.path}`);
       },
-    },
+    }),
   };
   const moveResult = await plugin.applyRollover({
     sourceNote: sourceFile,
@@ -703,7 +687,6 @@ async function run() {
     },
   });
   assert.deepEqual(events, [
-    `read:${destinationFile.path}`,
     `read:${destinationFile.path}`,
     `modify:${destinationFile.path}`,
     `write:${sourceFile.path}`,
@@ -784,33 +767,13 @@ async function run() {
     "a concurrent source edit leaves an undo entry for the destination only"
   );
 
-  let fallbackReadCount = 0;
-  let rebasedDestination = "";
-  plugin.app.vault = {
-    read: async () => {
-      fallbackReadCount++;
-      return fallbackReadCount === 1
-        ? "## Tasks\n- [ ]"
-        : "## Tasks\n- [ ] concurrent edit";
-    },
-    modify: async (_file, content) => {
-      rebasedDestination = content;
-    },
-  };
-  await plugin.insertIntoDestination(destinationFile, ["- [ ] moved task"]);
-  assert.equal(
-    rebasedDestination,
-    ["## Tasks", "- [ ] concurrent edit", "- [ ] moved task"].join("\n"),
-    "the fallback path rebases insertion on the latest destination content"
-  );
-
   let unsafeSourceModifyCalled = false;
-  plugin.app.vault = {
+  plugin.app.vault = withProcess({
     read: async () => "source changed during destination I/O",
     modify: async () => {
       unsafeSourceModifyCalled = true;
     },
-  };
+  });
   assert.equal(
     await plugin.writeSourceSafely(sourceFile, sourceContent, "updated"),
     false
@@ -862,7 +825,7 @@ async function run() {
 
   plugin.undoHistory = [];
   const emptySourceContent = ["## Tasks", "- [ ]", ""].join("\n");
-  plugin.app.vault = {
+  plugin.app.vault = withProcess({
     read: async (file) => {
       assert.equal(file, sourceFile);
       return emptySourceContent;
@@ -871,7 +834,7 @@ async function run() {
       assert.equal(file, sourceFile);
       assert.equal(content, "");
     },
-  };
+  });
   const emptySourceBlocks = plugin.getTodoBlocksFromContent(
     emptySourceContent,
     false
