@@ -37,7 +37,7 @@ The Queue shows open tasks from the [task file](tasks-and-rollover.md#where-task
 3. Then by date.
 4. Then by their place in the note.
 
-The arrows at the top of the Queue change this. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. Your choice is remembered.
+The arrows at the top of the Queue change this. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. The new order appears next to the title for a moment, and the arrow stays coloured unless the order is by priority. Your choice is remembered.
 
 ![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
 
@@ -61,8 +61,9 @@ When you finish a task, the plugin adds the finish date, adds the next one if th
 
 Wins are your finished tasks, the newest first. Each takes one line: the text and when you finished it. This is the time for today, and the date for earlier days. A task you finished several times is shown once, with a number such as `×3`.
 
-- **Click a win** to see its task, date, tags and second line, if it has one. The second line is written by the [LLM](llm.md).
-- **The text** is the task itself, or the result you wrote in `%%fx: ...%%`.
+- **Click a win** to see its task, date, tags, subtasks and second line, if it has them. The other wins are hidden until you click it again. The second line is written by the [LLM](llm.md).
+- **The text** says what got better, such as `Health improved`. It is the result you wrote in `%%fx: ...%%`, or the [LLM](llm.md)'s text, or a fixed one for the task's area in [Trail](trail.md). If none of these is known, you see the task itself.
+- **A count** such as `6/6` means the task had subtasks.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
 - **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open or Obsidian is hidden. Click the timer to pause, and click again to go on.
 - **The arrows at the top** switch between newest first and oldest first.

@@ -50,7 +50,8 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;
     this.unfolded = new Set(); // tasks whose subtasks are shown in the full list
-    this.focused = null; // the only task a block shows, with its subtasks
+    this.sortedAt = {}; // when the order of a list was changed
+    this.focused = this.focusedWin = null; // the only task or win a block shows, with its subtasks
     this.winsTurnedAt = Date.now();
     this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 1000));
     this.lineCounts = new WeakMap();

@@ -378,7 +378,7 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
     if (v) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     return v || null;
   };
-  const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
+  const level = (m) => m[1] === "!" ? "high" : "highest";
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
   const offset = (word) => {
     const o = words2.offsets.get(normWord(word));
@@ -523,6 +523,14 @@ function locate(lines, block, near) {
 }
 var flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 var formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
+function nested(children) {
+  const above = [];
+  return children.map((sub) => {
+    const indent = sub.indent.replace(/\t/g, "    ").length;
+    while (above.length && above.at(-1) >= indent) above.pop();
+    return { sub, depth: above.push(indent) - 1 };
+  });
+}
 function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
@@ -811,58 +819,6 @@ var withRollover = (Base) => class extends Base {
 // src/history.js
 var import_obsidian7 = require("obsidian");
 
-// src/diff.js
-var MAX_CELLS = 4e6;
-function diff(a, b) {
-  let start = 0, m = a.length, n = b.length;
-  while (start < m && start < n && a[start] === b[start]) start++;
-  while (m > start && n > start && a[m - 1] === b[n - 1]) {
-    m--;
-    n--;
-  }
-  const rows = m - start, cols = n - start;
-  if (!rows && !cols) return [];
-  if (rows * cols > MAX_CELLS) return [{ from: start, to: m, lines: b.slice(start, n) }];
-  const w = cols + 1;
-  const common = new Uint32Array((rows + 1) * w);
-  for (let i = rows - 1; i >= 0; i--) {
-    for (let j = cols - 1; j >= 0; j--) {
-      common[i * w + j] = a[start + i] === b[start + j] ? common[(i + 1) * w + j + 1] + 1 : Math.max(common[(i + 1) * w + j], common[i * w + j + 1]);
-    }
-  }
-  const hunks = [];
-  let open = null;
-  for (let i = 0, j = 0; i < rows || j < cols; ) {
-    if (i < rows && j < cols && a[start + i] === b[start + j]) {
-      open = null;
-      i++;
-      j++;
-      continue;
-    }
-    if (!open) hunks.push(open = { from: start + i, to: start + i, lines: [] });
-    if (j >= cols || i < rows && common[(i + 1) * w + j] >= common[i * w + j + 1]) {
-      i++;
-      open.to++;
-    } else open.lines.push(b[start + j++]);
-  }
-  return hunks;
-}
-function takeBack(before, after, now) {
-  if (now === after) return before;
-  const { lines, nl } = splitLines(now);
-  const base = splitLines(after).lines;
-  const since = diff(base, lines);
-  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
-  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
-  if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
-  const out = [...base];
-  for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
-  return out.join(nl);
-}
-
-// src/llm.js
-var import_obsidian6 = require("obsidian");
-
 // src/categories.js
 var START2 = "(?:^|[^\\p{L}])";
 var END2 = "(?=[^\\p{L}]|$)";
@@ -881,6 +837,19 @@ var AREA_RULES = [
   ["Personal", rule("family|friend|hiking|passport|маме|позвон|друз", "call|mom|dad")]
 ];
 var AREAS = AREA_RULES.map(([name]) => name);
+var AREA_BUFFS = {
+  Shelter: "Home secured",
+  Utilities: "Bills under control",
+  Food: "Food sorted",
+  Commute: "Travel sorted",
+  Treats: "Joy added",
+  Finances: "Finances in order",
+  Work: "Work moved forward",
+  Home: "Home improved",
+  Health: "Health improved",
+  Learning: "Knowledge gained",
+  Personal: "Life in order"
+};
 var SPENDS = new RegExp(`${START2}(?:(?:pay|buy|purchase|renew|subscribe)${END2}(?! attention)|grocer|supermarket|оплат|заплат|купи|покуп|сплат|придбат|zapłac|kupić|zakupy|comprar|pagar|kaufen|bezahl|acheter|payer${END2})`, "iu");
 function classify(text) {
   const src = String(text || "");
@@ -994,7 +963,57 @@ function categorize(title, key, links, topics) {
   return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : [], ...subject], area, spends, own: false };
 }
 
+// src/diff.js
+var MAX_CELLS = 4e6;
+function diff(a, b) {
+  let start = 0, m = a.length, n = b.length;
+  while (start < m && start < n && a[start] === b[start]) start++;
+  while (m > start && n > start && a[m - 1] === b[n - 1]) {
+    m--;
+    n--;
+  }
+  const rows = m - start, cols = n - start;
+  if (!rows && !cols) return [];
+  if (rows * cols > MAX_CELLS) return [{ from: start, to: m, lines: b.slice(start, n) }];
+  const w = cols + 1;
+  const common = new Uint32Array((rows + 1) * w);
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      common[i * w + j] = a[start + i] === b[start + j] ? common[(i + 1) * w + j + 1] + 1 : Math.max(common[(i + 1) * w + j], common[i * w + j + 1]);
+    }
+  }
+  const hunks = [];
+  let open = null;
+  for (let i = 0, j = 0; i < rows || j < cols; ) {
+    if (i < rows && j < cols && a[start + i] === b[start + j]) {
+      open = null;
+      i++;
+      j++;
+      continue;
+    }
+    if (!open) hunks.push(open = { from: start + i, to: start + i, lines: [] });
+    if (j >= cols || i < rows && common[(i + 1) * w + j] >= common[i * w + j + 1]) {
+      i++;
+      open.to++;
+    } else open.lines.push(b[start + j++]);
+  }
+  return hunks;
+}
+function takeBack(before, after, now) {
+  if (now === after) return before;
+  const { lines, nl } = splitLines(now);
+  const base = splitLines(after).lines;
+  const since = diff(base, lines);
+  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
+  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
+  if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
+  const out = [...base];
+  for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
+  return out.join(nl);
+}
+
 // src/llm.js
+var import_obsidian6 = require("obsidian");
 var PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
   anthropic: { label: "Anthropic Claude API", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-haiku-5-5" },
@@ -1032,12 +1051,13 @@ function parseJSON(text) {
 }
 var clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
 var words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
-function short(value, maxWords, maxChars) {
+function short(value, maxWords, maxChars, cutting = true) {
   const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
   const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
   if (!text || fits(text)) return text || null;
   const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
   if (words(clause).length > 1 && fits(clause)) return clause;
+  if (!cutting) return null;
   let cut = "";
   for (const part of text.split(" ")) {
     const next = cut ? `${cut} ${part}` : part;
@@ -1047,8 +1067,10 @@ function short(value, maxWords, maxChars) {
   cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, "");
   return cut || text.slice(0, maxChars).trim();
 }
-var phrase = (value) => short(value, 7, 44);
-var VOICE = `Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. ("pay rent" -> "Rent's paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). `;
+var phrase = (value) => short(value, 6, 40, false);
+var plain = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var buffOf = (value, title) => plain(value) === plain(title) ? null : phrase(value);
+var VOICE = `A buff: what got better in the person's life, 2-4 words and at most 32 characters. NOT the task in other words. Plain words a person would say, no metaphors, no full stop. Only what truly follows: a big claim needs a big task. ("gym" -> "Health improved"; "pay off the car loan" -> "Secured big financial goal"; "pay rent" -> "Home secured for a month"; "позвонить маме" -> "Ближе к маме"; "send invoice" -> "Money on its way"). `;
 var knownTopics = (topics = {}) => {
   const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
     const { parent } = entryOf(topics, id);
@@ -1169,21 +1191,24 @@ Return the whole answer again, corrected.`);
       `Task: ${title}`
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = phrase(j?.effect);
+    const effect = buffOf(j?.effect, title);
     return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
-  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // tasks: [{title, path, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
   // path = known tags, general to specific
   async describeWins(tasks, topics) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.graphJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + graphRules(s.graphPrompt) + knownTopics(topics) + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(tasks.map((t) => t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. ' + graphRules(s.graphPrompt) + knownTopics(topics) + `outcome = ${VOICE}Brackets hold what the graph knows: tags from general to specific, how often it was done, how many steps it had. Base the buff on them: what is done often builds up, many steps make a bigger win. Tasks with the same tags still get different buffs. buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it ("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => {
+        const facts = [t.path?.join(" > "), t.times > 1 && `done ${t.times} times`, t.steps > 1 && `${t.steps} steps`].filter(Boolean).join("; ");
+        return facts ? `${t.title} [${facts}]` : t.title;
+      }))
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = tasks.map((t, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
     return { wins, topics: checkTopics(j.subjects) };
   }
   // Pairs of lines that mean the same, as [[index, index]], or null
@@ -1406,13 +1431,20 @@ var withHistory = (Base) => class extends Base {
     if (!s.winPhrases) return task.title;
     return task.effect || (s.tonePhrases ? tonePhrase(task.title, s.winTone) : task.title);
   }
+  // The text of a win in the list. One that still has only its task's text shows what its area in the graph gained.
+  winLabel(w) {
+    const s = this.settings;
+    if (!s.winPhrases || w.outcome !== w.title || !/^[^\p{L}]*\p{Script=Latin}/u.test(w.title)) return w.outcome;
+    return AREA_BUFFS[categorize(w.title, w.key, this.state.links, this.state.topics).area] || w.outcome;
+  }
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...task.children?.length && { steps: nested(task.children).map(({ sub, depth }) => ({ title: sub.title, done: sub.status === "done", depth })) }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     this.winTurn = 0;
+    this.focusedWin = null;
     this.winsTurnedAt = Date.now();
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -1579,7 +1611,9 @@ function sandTimer(parent) {
 // src/queue.js
 var MIN_WINS = 4;
 var SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
-var MARKS = { newest: ["arrow-down", " · newest first"], oldest: ["arrow-up", " · oldest first"] };
+var ICONS = { newest: "arrow-down", oldest: "arrow-up" };
+var ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first" };
+var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
 var EDITING = "[contenteditable='true']";
 var withQueue = (Base) => class extends Base {
@@ -1596,7 +1630,7 @@ var withQueue = (Base) => class extends Base {
     const file = await this.queueFile(create);
     const queue = await this.queueTasks(file);
     if (el.querySelector(EDITING)) return;
-    const scrolled = el.querySelector(".rp-list.is-focus")?.scrollTop || 0;
+    const scrolled = [...el.querySelectorAll(".rp-list")].map((list) => list.scrollTop);
     el.empty();
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const wins = this.latestWins();
@@ -1615,7 +1649,7 @@ var withQueue = (Base) => class extends Base {
     };
     for (const task of focus ? [focus] : queue.slice(0, limit)) this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key));
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS));
-    if (focus) this.keepHeight(qList, rows, scrolled);
+    if (focus) this.keepHeight(qList, rows, scrolled[0]);
     if (!s.winsPanel) return;
     const wList = this.panel(grid, "Wins", {
       hidden: wins.length - rows,
@@ -1623,23 +1657,27 @@ var withQueue = (Base) => class extends Base {
       timer: s.winSeconds > 0 && wins.length > rows
     });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
+    const win = wins.find((w) => w.key === this.focusedWin);
+    const lookAt = (key) => {
+      this.focusedWin = key;
+      this.refresh();
+    };
     const draw = () => {
+      if (win) return this.winRow(wList, win, true, () => lookAt(null));
       const from = wins.length > rows ? this.winTurn % wins.length : 0;
-      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w);
+      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, false, () => lookAt(w.key));
     };
     draw();
+    if (win) this.keepHeight(wList, rows, scrolled[1]);
     const glass = wList.parentElement.querySelector(".rp-sand");
     this.winLists.set(wList, { draw, timer: glass && sandTimer(glass) });
     this.drawTimers();
   }
-  // One task with its subtasks takes no more room than the list it replaced. A fade shows that there is more below.
+  // One task with its subtasks takes no more room than the list it replaced. The rest can be scrolled to.
   keepHeight(list, rows, scrolled) {
     list.addClass("is-focus");
     list.style.setProperty("--rp-rows", String(rows));
-    const fade = () => list.toggleClass("has-more", list.scrollHeight - list.scrollTop - list.clientHeight > 4);
-    list.addEventListener("scroll", fade);
-    list.scrollTop = scrolled;
-    fade();
+    list.scrollTop = scrolled || 0;
   }
   // Open tasks that are not held, in the order of the queue.
   async queueTasks(file) {
@@ -1647,11 +1685,12 @@ var withQueue = (Base) => class extends Base {
     const content = file ? await this.app.vault.cachedRead(file) : "";
     return parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort(this.queueOrder(s.queueRotation && this.state.skips[today] || {}));
   }
-  // One entry per task: its latest win and how often it was won.
+  // One entry per task: its latest win and how often it was won. Subtasks are behind the count of their task.
   latestWins() {
     const stacks = /* @__PURE__ */ new Map();
     for (const w of this.state.wins) {
       if (w.day !== isoOf() && !this.settings.keepWins) continue;
+      if (w.parent && this.state.wins.some((p) => p.key === w.parent && p.path === w.path && p.steps && p.ts >= w.ts)) continue;
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
     }
@@ -1677,8 +1716,11 @@ var withQueue = (Base) => class extends Base {
   async nextSort(setting) {
     const orders = SORTS[setting];
     this.settings[setting] = orders[(orders.indexOf(this.settings[setting]) + 1) % orders.length];
-    if (setting === "winSort") this.winTurn = 0;
-    else this.focused = null;
+    if (setting === "winSort") {
+      this.winTurn = 0;
+      this.focusedWin = null;
+    } else this.focused = null;
+    this.sortedAt[setting] = Date.now();
     await this.save();
     this.refresh();
   }
@@ -1724,42 +1766,52 @@ var withQueue = (Base) => class extends Base {
     const lists = [...this.shownWinLists().keys()];
     const every = this.settings.winSeconds * 1e3;
     if (!every || !lists.length || this.settings.winsPaused) return;
-    if (document.hidden || lists.some((list) => list.querySelector(".rp-details"))) {
+    if (document.hidden || lists.some((list) => list.matches(".is-focus"))) {
       this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
     } else if (now - this.winsTurnedAt >= every) this.turnWins();
     else this.drawTimers();
   }
-  // One line, like a task. A click shows what it was about.
-  winRow(list, w) {
-    const item = list.createDiv({ cls: "rp-item" });
-    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
-    (0, import_obsidian9.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
-    row.createSpan({ cls: "rp-text", text: w.outcome });
-    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+  // One line, like a task. A click on it (onFold) shows or hides what it was about and its subtasks.
+  winRow(list, w, open, onFold) {
+    const text = this.winLabel(w);
     const date = w.day !== isoOf() && (0, import_obsidian9.moment)(w.day).format("D MMM"), time = stamp(w).slice(11);
-    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
     const details = [
-      [w.outcome !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
+      [text !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
       path.join(" › "),
       w.buff
     ].filter(Boolean);
-    let open = null;
-    row.onclick = () => {
-      if (open) {
-        open.remove();
-        open = null;
-        return;
-      }
-      open = item.createDiv({ cls: "rp-details" });
-      for (const text of details) open.createDiv({ text });
-    };
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    (0, import_obsidian9.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    if (w.steps) this.foldButton(row, w.steps.filter((x) => x.done).length, w.steps.length, open, onFold);
+    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
+    if (details.length || w.steps) {
+      row.addClass("is-link");
+      row.onclick = onFold;
+    }
+    if (!open) return;
+    const about = item.createDiv({ cls: "rp-details" });
+    for (const line of details) about.createDiv({ text: line });
+    for (const { title, done, depth } of w.steps || []) {
+      const step = item.createDiv({ cls: "rp-sub" });
+      step.style.setProperty("--rp-depth", String(depth));
+      (0, import_obsidian9.setIcon)(step.createSpan({ cls: done ? "rp-check" : "rp-note" }), done ? "check" : "minus");
+      step.createSpan({ text: title });
+    }
   }
   panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const order = sort && this.settings[sort];
-    const [icon, mark] = order !== SORTS[sort]?.[0] && MARKS[order] || ["arrow-up-down", ""];
-    const head = panel.createDiv({ cls: "rp-head", text: label + mark });
+    const sorted2 = order !== SORTS[sort]?.[0] && ICONS[order];
+    const head = panel.createDiv({ cls: "rp-head", text: label });
+    const ago = Date.now() - (this.sortedAt[sort] || 0);
+    if (ago < SAID) {
+      const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
+      said.style.animationDelay = `${-ago}ms`;
+    }
     if (timer) {
       const { winsPaused, winSeconds } = this.settings;
       const b = head.createEl("button", {
@@ -1771,8 +1823,8 @@ var withQueue = (Base) => class extends Base {
       b.onclick = () => this.pauseWins();
     }
     if (sort) {
-      const b = head.createEl("button", { cls: mark ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sort by ${SORTS[sort].join(", ")}` } });
-      (0, import_obsidian9.setIcon)(b, icon);
+      const b = head.createEl("button", { cls: sorted2 ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      (0, import_obsidian9.setIcon)(b, sorted2 || "arrow-up-down");
       b.onclick = () => this.nextSort(sort);
     }
     if (onReroll) {
@@ -1797,12 +1849,7 @@ var withQueue = (Base) => class extends Base {
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
-      const fold = row.createEl("button", {
-        cls: open ? "rp-fold is-open" : "rp-fold",
-        text: `${done}/${task.children.length}`,
-        attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(open) }
-      });
-      fold.onclick = onFold;
+      this.foldButton(row, done, task.children.length, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
@@ -1817,18 +1864,26 @@ var withQueue = (Base) => class extends Base {
         fn();
       };
     }
-    const above = [];
-    for (const sub of task.children) {
+    for (const { sub, depth } of nested(task.children)) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
-      const indent = sub.indent.replace(/\t/g, "    ").length;
-      while (above.length && above.at(-1) >= indent) above.pop();
-      subRow.style.setProperty("--rp-depth", String(above.length));
-      above.push(indent);
+      subRow.style.setProperty("--rp-depth", String(depth));
       const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
     }
+  }
+  // The count of finished subtasks, such as 1/6. A click shows or hides them.
+  foldButton(row, done, all, open, onFold) {
+    const b = row.createEl("button", {
+      cls: open ? "rp-fold is-open" : "rp-fold",
+      text: `${done}/${all}`,
+      attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)) }
+    });
+    b.onclick = (e) => {
+      e.stopPropagation();
+      onFold();
+    };
   }
   // Click a title to edit it. Enter or leaving the field saves, Escape cancels.
   attachEdit(text, file, task) {
@@ -2026,20 +2081,19 @@ var withFullList = (Base) => class extends Base {
     const queue = label === "Queue" ? await this.queueTasks(file) : [];
     if (el.querySelector(EDITING)) return;
     el.empty();
+    const fold = (key) => () => {
+      if (!this.unfolded.delete(key)) this.unfolded.add(key);
+      this.refresh();
+    };
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
       const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort" });
-      for (const task of queue) {
-        this.taskRow(list2, file, task, this.unfolded.has(task.key), () => {
-          if (!this.unfolded.delete(task.key)) this.unfolded.add(task.key);
-          this.refresh();
-        });
-      }
+      for (const task of queue) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key));
       return;
     }
     const wins = this.latestWins();
     const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort" });
-    for (const w of wins) this.winRow(list, w);
+    for (const w of wins) this.winRow(list, w, this.unfolded.has(`win:${w.key}`), fold(`win:${w.key}`));
   }
 };
 
@@ -2385,7 +2439,7 @@ var CaptureModal = class extends import_obsidian12.Modal {
   }
   onOpen() {
     this.titleEl?.setText("Quick capture task");
-    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
+    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !", "aria-label": "Task", enterkeyhint: "done" } });
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
@@ -3434,7 +3488,7 @@ var withRegenerate = (Base) => class extends Base {
   async describeWins(wins, cleared = this.state.cleared) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.length, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
@@ -3711,7 +3765,7 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
-      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! / !!! become task fields."
+      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! become task fields."
     );
     toggle(
       "implicitDates",
@@ -3883,7 +3937,8 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;
     this.unfolded = /* @__PURE__ */ new Set();
-    this.focused = null;
+    this.sortedAt = {};
+    this.focused = this.focusedWin = null;
     this.winsTurnedAt = Date.now();
     this.registerInterval?.(window.setInterval(() => this.autoTurnWins(), 1e3));
     this.lineCounts = /* @__PURE__ */ new WeakMap();

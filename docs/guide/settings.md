@@ -84,7 +84,7 @@ How this works: [Queue and Wins](queue-and-wins.md).
 | **Swipe for later** | On | Swipe a task sideways to put it off. Needs the Later button. |
 | **Drop button** | On | Marks a task as dropped. |
 | **Finish the parent with its last subtask** | On | Ticking the last subtask also finishes the task above it. |
-| **Win phrases** | On | Shows the result in `%%fx: ...%%`, or the LLM's text. Off shows the task text. |
+| **Win phrases** | On | Shows what got better: the result in `%%fx: ...%%`, the LLM's text, or a fixed text for the task's area. Off shows the task text. |
 | **Stock phrase for other wins** | Off | Wins without a result show a fixed text, such as `Open loop closed`. |
 | **Win tone** | Plain | The style of these texts: Plain, RPG / gamified, Warm / encouraging, or Custom prompt. |
 | **Custom win prompt** | A short example | Shown only for **Custom prompt**. Tells the LLM which style you want. |

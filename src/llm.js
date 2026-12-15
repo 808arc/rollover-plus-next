@@ -41,12 +41,13 @@ export function parseJSON(text) {
 const clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
 const words = (s) => s.match(/\S*[\p{L}\p{N}]\S*/gu) || [];
 // Models ignore length limits now and then: keep the first clause if it fits, otherwise the first words.
-export function short(value, maxWords, maxChars) {
+export function short(value, maxWords, maxChars, cutting = true) {
   const text = clean(value, 400)?.replace(/[\s.;,]+$/u, "");
   const fits = (s) => words(s).length <= maxWords && s.length <= maxChars;
   if (!text || fits(text)) return text || null;
   const clause = text.split(/[,;:.!?—–]\s/u)[0].trim();
   if (words(clause).length > 1 && fits(clause)) return clause;
+  if (!cutting) return null;
   let cut = "";
   for (const part of text.split(" ")) {
     const next = cut ? `${cut} ${part}` : part;
@@ -56,10 +57,13 @@ export function short(value, maxWords, maxChars) {
   cut = cut.replace(/(?:\s+(?:\p{L}{1,2}|the|and|for|with|для|или|без|при))+$/iu, "").replace(/[^\p{L}\p{N})]+$/u, ""); // no dangling "of the"
   return cut || text.slice(0, maxChars).trim();
 }
-const phrase = (value) => short(value, 7, 44);
-const VOICE = "Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. "
-  + "No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. "
-  + '("pay rent" -> "Rent\'s paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). ';
+const phrase = (value) => short(value, 6, 40, false); // a little more than asked for; half a phrase says nothing
+// The same without a full stop or capitals, to see whether an answer only repeats the task.
+const plain = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const buffOf = (value, title) => (plain(value) === plain(title) ? null : phrase(value));
+const VOICE = "A buff: what got better in the person's life, 2-4 words and at most 32 characters. NOT the task in other words. "
+  + "Plain words a person would say, no metaphors, no full stop. Only what truly follows: a big claim needs a big task. "
+  + '("gym" -> "Health improved"; "pay off the car loan" -> "Secured big financial goal"; "pay rent" -> "Home secured for a month"; "позвонить маме" -> "Ближе к маме"; "send invoice" -> "Money on its way"). ';
 // What the model is told about subjects it may reuse.
 const knownTopics = (topics = {}) => {
   const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
@@ -172,11 +176,11 @@ export class LLM {
       `Task: ${title}`,
     );
     const priority = PRIORITIES.includes(j?.priority) ? j.priority : null;
-    const effect = phrase(j?.effect);
+    const effect = buffOf(j?.effect, title);
     return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
 
-  // tasks: [{title, path}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // tasks: [{title, path, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
   // path = known tags, general to specific
   async describeWins(tasks, topics) {
     const s = this.settings();
@@ -184,15 +188,18 @@ export class LLM {
     const j = await this.graphJSON(
       'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string],"outcome":string,"buff":string}],"subjects":[{"name":string,"parent":string|null,"area":string}]}, one wins entry per task. '
       + graphRules(s.graphPrompt) + knownTopics(topics)
-      + `outcome = the win in one phrase. ${VOICE}Tags in brackets run from general to specific and say what the task was about; let the phrase fit them without repeating them as labels. `
+      + `outcome = ${VOICE}Brackets hold what the graph knows: tags from general to specific, how often it was done, how many steps it had. Base the buff on them: what is done often builds up, many steps make a bigger win. Tasks with the same tags still get different buffs. `
       + "buff = one more plain sentence, at most 8 words and 60 characters: what is easier or better now because of it "
       + '("pay rent" -> "Nothing to worry about until next month"). Only what clearly follows from the task. '
       + `Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(tasks.map((t) => (t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))),
+      numbered(tasks.map((t) => {
+        const facts = [t.path?.join(" > "), t.times > 1 && `done ${t.times} times`, t.steps > 1 && `${t.steps} steps`].filter(Boolean).join("; ");
+        return facts ? `${t.title} [${facts}]` : t.title;
+      })),
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    const wins = tasks.map((_, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = tasks.map((t, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
     return { wins, topics: checkTopics(j.subjects) };
   }
 

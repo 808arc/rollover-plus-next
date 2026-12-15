@@ -49,7 +49,7 @@ function fakeEditor(lines) {
   // ---------------------------------------------------------------- parser (fixed date: Sunday)
   const R = "2026-12-13";
   const cases = [
-    ["buy bread @tomorrow !!", { title: "buy bread", scheduled: "2026-12-14", priority: "high" }],
+    ["buy bread @tomorrow !!", { title: "buy bread", scheduled: "2026-12-14", priority: "highest" }],
     ["купить хлеб @завтра", { title: "купить хлеб", scheduled: "2026-12-14" }],
     ["отчёт в пятницу", { title: "отчёт", scheduled: "2026-12-18" }],
     ["звіт у п’ятницю", { title: "звіт", scheduled: "2026-12-18" }],
@@ -58,7 +58,7 @@ function fakeEditor(lines) {
     ["מחר בדיקה", { title: "בדיקה", scheduled: "2026-12-14" }],
     ["call @monday !!!", { title: "call", scheduled: "2026-12-14", priority: "highest" }],
     ["next friday dentist", { title: "dentist", scheduled: "2026-12-18" }], ["next tuesday dentist", { title: "dentist", scheduled: "2026-12-22" }],
-    ["pay @2026-12-20 !", { title: "pay", scheduled: "2026-12-20", priority: "medium" }],
+    ["pay @2026-12-20 !", { title: "pay", scheduled: "2026-12-20", priority: "high" }],
     ["gym every monday", { title: "gym", repeat: "every monday" }],
     ["спорт каждую среду", { title: "спорт", repeat: "every wednesday" }],
     ["vitamins @daily", { title: "vitamins", repeat: "every day" }],
@@ -192,7 +192,7 @@ function fakeEditor(lines) {
 
   await t("typing: @date + ! parsed in place under Tasks", async () => {
     const { lines } = await type(T, ["## Tasks", "- [ ] buy bread @завтра !! ^blk"]);
-    assert.strictEqual(lines[1], `- [ ] buy bread [scheduled:: ${D(1)}] [priority:: high] ^blk`);
+    assert.strictEqual(lines[1], `- [ ] buy bread [scheduled:: ${D(1)}] [priority:: highest] ^blk`);
   });
 
   await t("typing in today's text → moved under Tasks", async () => {
@@ -309,7 +309,7 @@ function fakeEditor(lines) {
     const before = get(T);
     const { lines } = await type(T, ["# Today", "## Tasks", "", "## Journal", "thought", "- [ ] buy milk @tomorrow !!"]);
     assert.ok(!lines.some((l) => l.includes("buy milk")), lines.join("|"));
-    assert.ok(get(TF).includes(`- [ ] buy milk [scheduled:: ${D(1)}] [priority:: high]`), get(TF));
+    assert.ok(get(TF).includes(`- [ ] buy milk [scheduled:: ${D(1)}] [priority:: highest]`), get(TF));
     assert.strictEqual(get(T), before, "today's note file untouched by the plugin");
   });
 

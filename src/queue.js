@@ -1,7 +1,7 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, moment, setIcon } from "obsidian";
 import { count, isoOf, stamp } from "./defaults";
-import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
+import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
@@ -10,7 +10,9 @@ import { GRAINS, sandTimer, still } from "./sand-timer";
 const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
 // The orders each sort button goes through, its setting first. The usual order has no mark.
 const SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
-const MARKS = { newest: ["arrow-down", " · newest first"], oldest: ["arrow-up", " · oldest first"] };
+const ICONS = { newest: "arrow-down", oldest: "arrow-up" };
+const ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first" };
+const SAID = 2500; // ms the new order is shown for
 const CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/; // written by the Tasks plugin
 export const EDITING = "[contenteditable='true']";
 
@@ -29,7 +31,7 @@ export const withQueue = (Base) => class extends Base {
     const file = await this.queueFile(create); // a refresh must not create it: the path may still be being typed
     const queue = await this.queueTasks(file);
     if (el.querySelector(EDITING)) return;
-    const scrolled = el.querySelector(".rp-list.is-focus")?.scrollTop || 0;
+    const scrolled = [...el.querySelectorAll(".rp-list")].map((list) => list.scrollTop);
     el.empty(); // after the await, so overlapping renders cannot stack
     if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const wins = this.latestWins();
@@ -45,30 +47,31 @@ export const withQueue = (Base) => class extends Base {
     for (const task of focus ? [focus] : queue.slice(0, limit)) this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key));
 
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    if (focus) this.keepHeight(qList, rows, scrolled);
+    if (focus) this.keepHeight(qList, rows, scrolled[0]);
     if (!s.winsPanel) return;
     const wList = this.panel(grid, "Wins", {
       hidden: wins.length - rows, sort: wins.length > 1 && "winSort", timer: s.winSeconds > 0 && wins.length > rows,
     });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
+    const win = wins.find((w) => w.key === this.focusedWin);
+    const lookAt = (key) => { this.focusedWin = key; this.refresh(); };
     const draw = () => {
+      if (win) return this.winRow(wList, win, true, () => lookAt(null));
       const from = wins.length > rows ? this.winTurn % wins.length : 0;
-      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w);
+      for (const w of [...wins.slice(from), ...wins.slice(0, from)].slice(0, rows)) this.winRow(wList, w, false, () => lookAt(w.key));
     };
     draw();
+    if (win) this.keepHeight(wList, rows, scrolled[1]);
     const glass = wList.parentElement.querySelector(".rp-sand");
     this.winLists.set(wList, { draw, timer: glass && sandTimer(glass) });
     this.drawTimers();
   }
 
-  // One task with its subtasks takes no more room than the list it replaced. A fade shows that there is more below.
+  // One task with its subtasks takes no more room than the list it replaced. The rest can be scrolled to.
   keepHeight(list, rows, scrolled) {
     list.addClass("is-focus");
     list.style.setProperty("--rp-rows", String(rows));
-    const fade = () => list.toggleClass("has-more", list.scrollHeight - list.scrollTop - list.clientHeight > 4);
-    list.addEventListener("scroll", fade);
-    list.scrollTop = scrolled;
-    fade();
+    list.scrollTop = scrolled || 0;
   }
 
   // Open tasks that are not held, in the order of the queue.
@@ -80,11 +83,12 @@ export const withQueue = (Base) => class extends Base {
       .sort(this.queueOrder((s.queueRotation && this.state.skips[today]) || {}));
   }
 
-  // One entry per task: its latest win and how often it was won.
+  // One entry per task: its latest win and how often it was won. Subtasks are behind the count of their task.
   latestWins() {
     const stacks = new Map();
     for (const w of this.state.wins) {
       if (w.day !== isoOf() && !this.settings.keepWins) continue;
+      if (w.parent && this.state.wins.some((p) => p.key === w.parent && p.path === w.path && p.steps && p.ts >= w.ts)) continue;
       const old = stacks.get(w.key);
       stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
     }
@@ -114,8 +118,9 @@ export const withQueue = (Base) => class extends Base {
   async nextSort(setting) {
     const orders = SORTS[setting];
     this.settings[setting] = orders[(orders.indexOf(this.settings[setting]) + 1) % orders.length];
-    if (setting === "winSort") this.winTurn = 0; // from the top
+    if (setting === "winSort") { this.winTurn = 0; this.focusedWin = null; } // from the top
     else this.focused = null;
+    this.sortedAt[setting] = Date.now();
     await this.save();
     this.refresh();
   }
@@ -166,40 +171,51 @@ export const withQueue = (Base) => class extends Base {
     const lists = [...this.shownWinLists().keys()];
     const every = this.settings.winSeconds * 1000;
     if (!every || !lists.length || this.settings.winsPaused) return;
-    if (document.hidden || lists.some((list) => list.querySelector(".rp-details"))) {
+    if (document.hidden || lists.some((list) => list.matches(".is-focus"))) {
       this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
     } else if (now - this.winsTurnedAt >= every) this.turnWins();
     else this.drawTimers();
   }
 
-  // One line, like a task. A click shows what it was about.
-  winRow(list, w) {
-    const item = list.createDiv({ cls: "rp-item" });
-    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
-    setIcon(row.createSpan({ cls: "rp-check" }), "check");
-    row.createSpan({ cls: "rp-text", text: w.outcome });
-    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+  // One line, like a task. A click on it (onFold) shows or hides what it was about and its subtasks.
+  winRow(list, w, open, onFold) {
+    const text = this.winLabel(w);
     const date = w.day !== isoOf() && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
-    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     const { path } = categorize(w.title, w.key, this.state.links, this.state.topics);
     const details = [
-      [w.outcome !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
+      [text !== w.title && w.title, date && `${date} ${time}`.trim()].filter(Boolean).join(" · "),
       path.join(" › "),
       w.buff,
     ].filter(Boolean);
-    let open = null;
-    row.onclick = () => {
-      if (open) { open.remove(); open = null; return; }
-      open = item.createDiv({ cls: "rp-details" });
-      for (const text of details) open.createDiv({ text });
-    };
+    const item = list.createDiv({ cls: "rp-item" });
+    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    setIcon(row.createSpan({ cls: "rp-check" }), "check");
+    row.createSpan({ cls: "rp-text", text });
+    if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
+    if (w.steps) this.foldButton(row, w.steps.filter((x) => x.done).length, w.steps.length, open, onFold);
+    if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
+    if (details.length || w.steps) { row.addClass("is-link"); row.onclick = onFold; }
+    if (!open) return;
+    const about = item.createDiv({ cls: "rp-details" });
+    for (const line of details) about.createDiv({ text: line });
+    for (const { title, done, depth } of w.steps || []) {
+      const step = item.createDiv({ cls: "rp-sub" });
+      step.style.setProperty("--rp-depth", String(depth));
+      setIcon(step.createSpan({ cls: done ? "rp-check" : "rp-note" }), done ? "check" : "minus");
+      step.createSpan({ text: title });
+    }
   }
 
   panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const order = sort && this.settings[sort];
-    const [icon, mark] = (order !== SORTS[sort]?.[0] && MARKS[order]) || ["arrow-up-down", ""];
-    const head = panel.createDiv({ cls: "rp-head", text: label + mark });
+    const sorted = order !== SORTS[sort]?.[0] && ICONS[order]; // not the usual order: the arrow stays coloured
+    const head = panel.createDiv({ cls: "rp-head", text: label });
+    const ago = Date.now() - (this.sortedAt[sort] || 0);
+    if (ago < SAID) { // says the new order, then fades; a redraw meanwhile goes on where it was
+      const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
+      said.style.animationDelay = `${-ago}ms`;
+    }
     if (timer) {
       const { winsPaused, winSeconds } = this.settings;
       const b = head.createEl("button", {
@@ -211,8 +227,8 @@ export const withQueue = (Base) => class extends Base {
       b.onclick = () => this.pauseWins();
     }
     if (sort) {
-      const b = head.createEl("button", { cls: mark ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sort by ${SORTS[sort].join(", ")}` } });
-      setIcon(b, icon);
+      const b = head.createEl("button", { cls: sorted ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      setIcon(b, sorted || "arrow-up-down");
       b.onclick = () => this.nextSort(sort);
     }
     if (onReroll) {
@@ -238,11 +254,7 @@ export const withQueue = (Base) => class extends Base {
     item.toggleClass("is-folded", !open);
     if (task.children.length) { // one line per task: the subtasks are behind their count
       const done = task.children.filter((c) => c.status !== "todo").length;
-      const fold = row.createEl("button", {
-        cls: open ? "rp-fold is-open" : "rp-fold", text: `${done}/${task.children.length}`,
-        attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(open) },
-      });
-      fold.onclick = onFold;
+      this.foldButton(row, done, task.children.length, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
@@ -254,18 +266,23 @@ export const withQueue = (Base) => class extends Base {
       setIcon(b, icon);
       b.onclick = (e) => { e.stopPropagation(); fn(); };
     }
-    const above = []; // indents of the subtasks this one is inside
-    for (const sub of task.children) {
+    for (const { sub, depth } of nested(task.children)) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
-      const indent = sub.indent.replace(/\t/g, "    ").length;
-      while (above.length && above.at(-1) >= indent) above.pop();
-      subRow.style.setProperty("--rp-depth", String(above.length));
-      above.push(indent);
+      subRow.style.setProperty("--rp-depth", String(depth));
       const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
     }
+  }
+
+  // The count of finished subtasks, such as 1/6. A click shows or hides them.
+  foldButton(row, done, all, open, onFold) {
+    const b = row.createEl("button", {
+      cls: open ? "rp-fold is-open" : "rp-fold", text: `${done}/${all}`,
+      attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)) },
+    });
+    b.onclick = (e) => { e.stopPropagation(); onFold(); };
   }
 
   // Click a title to edit it. Enter or leaving the field saves, Escape cancels.

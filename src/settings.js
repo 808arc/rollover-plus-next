@@ -94,7 +94,7 @@ export class RolloverSettingTab extends PluginSettingTab {
 
     new Setting(el).setHeading().setName("Typing");
     toggle("typeToSchedule", "Dates and priority in typed tasks",
-      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! / !!! become task fields.");
+      "After Enter: @tomorrow, @friday, @2026-12-20, @in3d, @daily and ! / !! become task fields.");
     toggle("implicitDates", "Date words without @",
       "Also read tomorrow, next friday, in 3 days, every monday, завтра, jutro, mañana, morgen, demain, מחר.");
     text("dateLanguages", "Languages for date words",

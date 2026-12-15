@@ -26,6 +26,11 @@ const AREA_RULES = [
   ["Personal", rule("family|friend|hiking|passport|маме|позвон|друз", "call|mom|dad")],
 ];
 export const AREAS = AREA_RULES.map(([name]) => name);
+// What a finished task in an area did for you, while there is no better text.
+export const AREA_BUFFS = {
+  Shelter: "Home secured", Utilities: "Bills under control", Food: "Food sorted", Commute: "Travel sorted", Treats: "Joy added", Finances: "Finances in order",
+  Work: "Work moved forward", Home: "Home improved", Health: "Health improved", Learning: "Knowledge gained", Personal: "Life in order",
+};
 
 const SPENDS = new RegExp(`${START}(?:(?:pay|buy|purchase|renew|subscribe)${END}(?! attention)|grocer|supermarket|оплат|заплат|купи|покуп|сплат|придбат|zapłac|kupić|zakupy|comprar|pagar|kaufen|bezahl|acheter|payer${END})`, "iu");
 

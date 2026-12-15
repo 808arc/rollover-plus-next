@@ -349,10 +349,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(wait(30), "k2,k3,k4,k5", "one at a time");
     assert.strictEqual(wait(30), "k3,k4,k5,k6");
     assert.strictEqual(when()[3], old.format("D MMM"));
-    el.querySelectorAll(".rp-win")[3].click();
+    el.querySelectorAll(".rp-win")[3].click(); await tick();
+    assert.strictEqual(names(), "k6", "the others make room");
     assert.strictEqual(el.querySelector(".rp-details").firstChild.textContent, `${old.format("D MMM")} 14:38`);
-    assert.strictEqual(wait(60), "k3,k4,k5,k6", "one is being read");
-    el.querySelectorAll(".rp-win")[3].click();
+    assert.strictEqual(wait(60), "k6", "one is being read");
+    el.querySelector(".rp-win").click(); await tick();
     plugin.settings.winSeconds = 0;
     assert.strictEqual(wait(60), "k3,k4,k5,k6", "switched off");
     await tickBox(el.querySelector(".rp-row input")); await tick();
@@ -698,7 +699,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const body = JSON.parse(reply.calls[0].body);
     assert.ok(reply.calls[0].headers["x-api-key"] === "k" && body.model === "claude-haiku-5-5" && !("temperature" in body));
     await type(NOTE, ["x", "- [ ] dinner !"]);
-    assert.ok(tasks().includes("- [ ] dinner %%fx: hunger gone%% [priority:: medium]"), tasks());
+    assert.ok(tasks().includes("- [ ] dinner %%fx: hunger gone%% [priority:: high]"), tasks());
   });
   await t("LLM on: labels a task that stays in the open editor", async () => {
     const { type } = await setup(undefined, { llm: true, llmProvider: "openai", llmApiKey: "k" });
@@ -713,6 +714,35 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(plugin.state.wins[0].outcome, "Well fed");
     assert.ok(el.querySelector(".rp-win").textContent.includes("Well fed") && !reply.calls[0].url.includes("secret"));
   });
+  await t("LLM on: an answer that only repeats the task gives way to the area; history and steps are sent", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] gym\n    - [x] warm up\n    - [x] swim\n", { llm: true, llmProvider: "anthropic", llmApiKey: "k",
+      _state: { wins: [{ id: "g", day: D(-1), key: "gym", title: "gym", outcome: "gym", path: TF, ts: 1 }] } });
+    reply(claude({ wins: [{ n: 1, outcome: "Gym.", buff: null, area: "Health" }] }));
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.ok(JSON.parse(reply.calls[0].body).messages[0].content.endsWith("; done 2 times; 2 steps]") || /^1\. gym \[done 2 times; 2 steps\]$/.test(JSON.parse(reply.calls[0].body).messages[0].content), reply.calls[0].body.slice(-120));
+    assert.strictEqual(plugin.state.wins.at(-1).outcome, "gym");
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "Health improved");
+    assert.strictEqual(plugin.winLabel({ title: "врач", key: "врач", outcome: "врач" }), "врач", "no English over another script");
+  });
+  await t("wins: the subtasks are behind the count of their task", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] zzz\n    - [ ] one\n        - [ ] two\n- [ ] other\n");
+    const wins = () => [...el.querySelectorAll(".rp-panel")[1].querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    const panel = () => el.querySelectorAll(".rp-panel")[1];
+    await tickBox(el.querySelectorAll(".rp-sub input")[0]); await tick();
+    assert.strictEqual(wins(), "one", "its task is still open");
+    await tickBox(el.querySelectorAll(".rp-sub input")[1]); await tick();
+    assert.strictEqual(wins(), "zzz");
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.strictEqual(wins(), "other,zzz");
+    assert.strictEqual(panel().querySelector(".rp-fold").textContent, "2/2");
+    panel().querySelector(".rp-fold").click(); await tick();
+    assert.strictEqual(wins(), "zzz");
+    assert.deepStrictEqual([...panel().querySelectorAll(".rp-sub")].map((x) => x.textContent + x.style.getPropertyValue("--rp-depth")), ["one0", "two1"]);
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(wins(), "zzz", "stays while it is open");
+    panel().querySelector(".rp-fold").click(); await tick();
+    assert.strictEqual(wins(), "other,zzz");
+  });
   await t("win phrases are always short", () => {
     const { short } = Plugin.helpers;
     for (const [input, want] of [
@@ -726,6 +756,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
       ["Ten steps closer to the finish", "Ten steps closer"],
       ["", null], [null, null],
     ]) assert.strictEqual(short(input, 4, 32), want, String(input));
+    assert.strictEqual(short("The invoice is finally on its way", 4, 32, false), null, "whole or not at all");
+    assert.strictEqual(short("Home secured, rent is paid for another month", 4, 32, false), "Home secured");
     assert.strictEqual(short("x".repeat(90), 4, 32).length, 32);
     assert.ok(short("Bundesausbildungsförderungsgesetz Antrag abgeschickt", 4, 32).length <= 32);
   });
@@ -733,8 +765,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
     const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
-    assert.deepStrictEqual(rows(), ["run×2", `rent${obsidian.moment(D(-1)).format("D MMM")}`]);
+    assert.deepStrictEqual(rows(), ["Health improved×2", `Home secured${obsidian.moment(D(-1)).format("D MMM")}`]);
     plugin.settings.keepWins = false;
+    plugin.refresh(); await tick();
+    assert.deepStrictEqual(rows(), ["Health improved"]);
+    plugin.settings.winPhrases = false;
     plugin.refresh(); await tick();
     assert.deepStrictEqual(rows(), ["run"]);
   });
@@ -744,11 +779,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
       wins: [w("Pay rent", 4, { outcome: "Shelter secured", buff: "b" }), w("zzz #Garden", 3), w("yyy", 2), w("xxx", 1)],
       links: { yyy: { area: "Home", spends: true, related: [], at: 1 } },
     } });
-    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => r.textContent), ["Shelter secured", "zzz #Garden", "yyy", "xxx"]);
-    const click = (i) => { el.querySelectorAll(".rp-win")[i].click(); return [...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent); };
-    assert.deepStrictEqual(click(0), ["Pay rent", "Finances › Expenses › Shelter", "b"]);
-    assert.deepStrictEqual(click(0), [], "a second click closes it");
-    assert.deepStrictEqual([click(1), click(1), click(2)], [["Garden"], [], ["Finances › Expenses › Home"]]);
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => r.textContent), ["Shelter secured", "zzz #Garden", "Home improved", "xxx"]);
+    const click = async (i) => { el.querySelectorAll(".rp-win")[i].click(); await tick(); return [...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent); };
+    assert.deepStrictEqual(await click(0), ["Pay rent", "Finances › Expenses › Shelter", "b"]);
+    assert.deepStrictEqual(await click(0), [], "a second click closes it");
+    assert.deepStrictEqual([await click(1), await click(0), await click(2)], [["Garden"], [], ["yyy", "Finances › Expenses › Home"]]);
     const seen = [];
     obsidian.requestUrl = async (req) => { seen.push(JSON.parse(req.body).messages[0].content); return { status: 200, json: claude({ wins: [{ n: 1, area: "Work", spends: false, outcome: "All clear", buff: "Free evening" }] }) }; };
     plugin.addWin({ path: TF }, { key: "yyy", title: "yyy" });
@@ -1069,6 +1104,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(shown(), "bacde");
     assert.strictEqual(await press(), "becda", "newest: typed, then dated, then by line");
     assert.ok(/newest first/i.test(el.querySelector(".rp-head").textContent));
+    plugin.sortedAt.queueSort -= 3000; plugin.refresh(); await tick();
+    assert.ok(!/first/i.test(el.querySelector(".rp-head").textContent) && el.querySelector(".rp-sort.is-sorted"), "the words go away, the arrow stays");
     assert.strictEqual(await press(), "adceb", "oldest is the exact reverse");
     assert.strictEqual((await plugin.loadData()).queueSort, "oldest", "remembered");
     plugin.state.skips = { [TODAY]: { a: 1 } };
@@ -1079,7 +1116,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   });
   await t("wins: sort button, and a pause button for the turns", async () => {
     const at = Date.now() - 1000;
-    const wins = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `w${n}`, day: TODAY, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts: at - n }));
+    const wins = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `w${n}`, day: TODAY, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, buff: "b", ts: at - n }));
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins } });
     const shown = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
     const click = async (q) => { el.querySelector(q).click(); await tick(); };
@@ -1098,11 +1135,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.ok(shown().startsWith("k1"), "paused");
     await click(".rp-timer");
     assert.strictEqual(fallen(), 0, "starts over");
-    el.querySelector(".rp-win").click();
+    el.querySelector(".rp-win").click(); await tick();
     const was = (plugin.winsTurnedAt -= 10000);
     plugin.winsTickedAt = Date.now() - 1000; plugin.autoTurnWins();
     assert.ok(plugin.winsTurnedAt - was >= 1000, "time stands still while a win is open");
-    el.querySelector(".rp-win").click();
+    el.querySelector(".rp-win").click(); await tick();
     plugin.winsTurnedAt = 0; plugin.autoTurnWins();
     assert.ok(shown().startsWith("k2,k3"), shown());
     assert.strictEqual(fallen(), 0, "turned over");
@@ -1147,7 +1184,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.notify = (_, changes) => { undo = changes; };
     await plugin.quickCapture("  ");
     await plugin.quickCapture("- [ ] call Anna tomorrow !!");
-    assert.ok(tasks().includes(`- [ ] call Anna [scheduled:: ${D(1)}] [priority:: high]`), tasks());
+    assert.ok(tasks().includes(`- [ ] call Anna [scheduled:: ${D(1)}] [priority:: highest]`), tasks());
     await plugin.quickCapture("Buy: eggs, milk, bread");
     assert.ok(/- \[ \] Buy\n +- \[ \] eggs\n +- \[ \] milk/.test(tasks()), tasks());
     await plugin.undo(undo);

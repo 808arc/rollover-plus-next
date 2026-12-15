@@ -1,7 +1,8 @@
 // Notices with undo, event log, wins and export.
 import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, minuteOf, LOG_CAP } from "./defaults";
-import { parseTasks, flatTasks } from "./markdown";
+import { parseTasks, flatTasks, nested } from "./markdown";
+import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
 import { winKey } from "./sync";
@@ -62,13 +63,21 @@ export const withHistory = (Base) => class extends Base {
     return task.effect || (s.tonePhrases ? tonePhrase(task.title, s.winTone) : task.title);
   }
 
+  // The text of a win in the list. One that still has only its task's text shows what its area in the graph gained.
+  winLabel(w) {
+    const s = this.settings;
+    if (!s.winPhrases || w.outcome !== w.title || !/^[^\p{L}]*\p{Script=Latin}/u.test(w.title)) return w.outcome; // the phrases are English
+    return AREA_BUFFS[categorize(w.title, w.key, this.state.links, this.state.topics).area] || w.outcome;
+  }
+
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(task.children?.length && { steps: nested(task.children).map(({ sub, depth }) => ({ title: sub.title, done: sub.status === "done", depth })) }), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     this.winTurn = 0; // the new win is on top
+    this.focusedWin = null;
     this.winsTurnedAt = Date.now();
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});

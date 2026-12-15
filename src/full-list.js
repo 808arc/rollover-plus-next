@@ -32,19 +32,18 @@ export const withFullList = (Base) => class extends Base {
     const queue = label === "Queue" ? await this.queueTasks(file) : [];
     if (el.querySelector(EDITING)) return;
     el.empty();
+    const fold = (key) => () => {
+      if (!this.unfolded.delete(key)) this.unfolded.add(key);
+      this.refresh();
+    };
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
       const list = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort" });
-      for (const task of queue) {
-        this.taskRow(list, file, task, this.unfolded.has(task.key), () => {
-          if (!this.unfolded.delete(task.key)) this.unfolded.add(task.key);
-          this.refresh();
-        });
-      }
+      for (const task of queue) this.taskRow(list, file, task, this.unfolded.has(task.key), fold(task.key));
       return;
     }
     const wins = this.latestWins();
     const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort" });
-    for (const w of wins) this.winRow(list, w);
+    for (const w of wins) this.winRow(list, w, this.unfolded.has(`win:${w.key}`), fold(`win:${w.key}`));
   }
 };
