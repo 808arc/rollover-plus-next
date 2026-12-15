@@ -44,10 +44,10 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
-    this.loadDevice(saved); // the LLM command, address and key: this device's own, not data.json's
+    this.loadDevice(saved, Object.values(PROVIDERS).map((p) => p.endpoint)); // the LLM command, address and key: this device's own, not data.json's
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, (file) => this.allowProgram(file));
+    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;

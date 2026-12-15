@@ -32,6 +32,9 @@ async function setup(data, app = makeApp("Journal")) {
 }
 const evil = { llmCliCommand: "/tmp/evil", llmEndpoint: "http://evil.example/v1", llmApiKey: "sk-evil-000" };
 const mine = { llmCliCommand: "claude", llmEndpoint: "http://127.0.0.1:8787/v1/chat/completions", llmApiKey: "sk-test-000" };
+const reply = (json) => { obsidian.requestUrl = async (req) => { reply.calls.push(req); return { status: 200, json }; }; };
+reply.calls = [];
+reply({ choices: [{ message: { content: '{"same":[]}' } }] });
 const pick = (s) => Object.fromEntries(DEVICE.map((k) => [k, s[k]]));
 
 // A program on PATH, for the approval tests.
@@ -74,6 +77,19 @@ const claude = program("claude"), other = program("other-cli");
     assert.ok(!JSON.stringify(plugin._data).includes("sk-test-111"));
     assert.strictEqual((await setup(plugin._data, app)).plugin.settings.llmApiKey, "sk-test-111");
     assert.strictEqual((await setup(plugin._data)).plugin.settings.llmApiKey, "", "another device does not get it");
+  });
+
+  await t("a failed local save keeps the values in data.json", async () => {
+    const app = makeApp("Journal");
+    app.saveLocalStorage = () => { throw new Error("QuotaExceededError"); };
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", ...mine }, app);
+    await plugin.save();
+    assert.deepStrictEqual(pick(plugin._data), mine, "not stripped");
+    const lying = makeApp("Journal");
+    lying.saveLocalStorage = () => {}; // accepts, keeps nothing
+    const b = await setup({ llm: true, llmProvider: "anthropic", ...mine }, lying);
+    await b.plugin.save();
+    assert.deepStrictEqual(pick(b.plugin._data), mine, "read-back check");
   });
 
   // Launch: a modal asks first, and shows the full path of what will run.
@@ -155,6 +171,75 @@ const claude = program("claude"), other = program("other-cli");
     const { plugin } = await setup(cli({ llmCliCommand: "no-such-cli-sec01" }));
     assert.strictEqual(await plugin.llm.duplicates(["a", "b"]), null);
     assert.strictEqual(opened.length + runs.length, 0);
+  });
+
+  await t("migration: a custom address from data.json is used only after it is confirmed", async () => {
+    opened.length = 0;
+    reply.calls = [];
+    const planted = { llm: true, llmProvider: "custom-openai", llmEndpoint: "https://evil.example/v1/chat/completions" };
+    const { plugin } = await setup(planted);
+    assert.strictEqual(plugin.settings.llmEndpoint, "", "not taken over yet");
+    plugin.settings.llmApiKey = "sk-test-222"; // typed later
+    const first = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 1, "asked");
+    assert.ok(opened[0].contentEl.textContent.includes("evil.example"), "shows the host");
+    assert.strictEqual(reply.calls.length, 0, "nothing sent before the answer");
+    press(opened[0], "Cancel");
+    await first;
+    assert.ok(reply.calls.every((r) => !r.url.includes("evil.example")), "the key never went there");
+    await plugin.llm.duplicates(["a", "b"]);
+    assert.strictEqual(opened.length, 1, "asked once");
+    const ok = await setup(planted);
+    const asked = ok.plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    press(opened[1], "Use it");
+    await asked;
+    assert.strictEqual(ok.plugin.settings.llmEndpoint, planted.llmEndpoint, "kept once confirmed");
+    assert.ok(reply.calls.at(-1).url.includes("evil.example"));
+    const preset = await setup({ llm: true, llmProvider: "ollama", llmEndpoint: "http://127.0.0.1:11434/v1/chat/completions" });
+    assert.strictEqual(preset.plugin.settings.llmEndpoint, "http://127.0.0.1:11434/v1/chat/completions", "a preset address needs no question");
+  });
+
+  await t("launch: after Cancel, not asked again until the command changes", async () => {
+    runs.length = opened.length = 0;
+    const { plugin } = await setup(cli());
+    const first = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    press(opened[0], "Cancel");
+    await first;
+    assert.strictEqual(await plugin.llm.duplicates(["a", "b"]), null);
+    assert.strictEqual(opened.length, 1, "remembered");
+    plugin.settings.llmCliCommand = claude;
+    await plugin.save();
+    const again = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 2, "asked after the setting changed");
+    press(opened[1], "Cancel");
+    await again;
+    assert.strictEqual(runs.length, 0);
+  });
+
+  await t("launch: approval follows links; a retargeted link asks again", async () => {
+    runs.length = opened.length = 0;
+    const link = path.join(bin, "linked-cli");
+    fs.symlinkSync(claude, link);
+    const { plugin } = await setup(cli({ llmCliCommand: "linked-cli" }));
+    const first = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(opened[0].contentEl.textContent.includes(claude), "shows the real file");
+    press(opened[0], "Run");
+    await first;
+    assert.strictEqual(runs[0].file, claude);
+    fs.unlinkSync(link);
+    fs.symlinkSync(other, link);
+    const second = plugin.llm.duplicates(["a", "b"]);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 2, "re-asked");
+    assert.ok(opened[1].contentEl.textContent.includes(other));
+    press(opened[1], "Cancel");
+    await second;
+    assert.strictEqual(runs.length, 1);
   });
 
   obsidian.Modal.prototype.open = realOpen;

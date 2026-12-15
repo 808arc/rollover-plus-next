@@ -1034,31 +1034,30 @@ function resolveCommand(command) {
     }
   };
   const { env, platform } = window.process;
-  const exts = platform === "win32" && !path.extname(name) ? ["", ...(env.PATHEXT || ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)] : [""];
+  const exts = platform === "win32" && !path.extname(name) ? [...(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean), ""] : [""];
   const dirs = /[/\\]/.test(name) ? [""] : (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const ext of exts) {
       const file = path.resolve(dir, name + ext);
-      if (isFile(file)) return file;
+      if (isFile(file)) return fs.realpathSync(file);
     }
   }
   return null;
 }
-var ApproveModal = class extends import_obsidian6.Modal {
-  constructor(app, file, done) {
+var AskModal = class extends import_obsidian6.Modal {
+  constructor(app, { title, before, code, after, yes }, done) {
     super(app);
-    this.file = file;
-    this.done = done;
+    Object.assign(this, { title, before, code, after, yes, done });
   }
   onOpen() {
-    this.titleEl?.setText("Run this program?");
+    this.titleEl?.setText(this.title);
     const el = this.contentEl;
-    el.createEl("p", { text: "This plugin is about to start this program for the LLM, on this device:" });
-    el.createEl("pre").createEl("code", { text: this.file });
-    el.createEl("p", { text: "Allow it only if you set it up yourself. You are asked again when the path changes." });
+    el.createEl("p", { text: this.before });
+    el.createEl("pre").createEl("code", { text: this.code });
+    el.createEl("p", { text: this.after });
     const row = el.createDiv({ cls: "modal-button-container" });
     row.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.answer(false));
-    row.createEl("button", { text: "Run", cls: "mod-warning" }).addEventListener("click", () => this.answer(true));
+    row.createEl("button", { text: this.yes, cls: "mod-warning" }).addEventListener("click", () => this.answer(true));
   }
   answer(yes) {
     const done = this.done;
@@ -1071,44 +1070,93 @@ var ApproveModal = class extends import_obsidian6.Modal {
     this.answer(false);
   }
 };
+var ask = (app, question) => new Promise((resolve) => new AskModal(app, question, resolve).open());
+var hostOf = (url) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return String(url);
+  }
+};
 var withDevice = (Base) => class extends Base {
   deviceStore() {
     const app = this.app;
     if (app.loadLocalStorage && app.saveLocalStorage) return { load: (k) => app.loadLocalStorage(k), save: (k, v) => app.saveLocalStorage(k, v) };
     return null;
   }
-  // Takes this device's values; the first time, the ones data.json had (they leave it with the next save).
-  loadDevice(saved = {}) {
+  // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
+  // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`).
+  loadDevice(saved = {}, presets = []) {
     const store = this.deviceStore();
     let local = store?.load(DEVICE_KEY);
     const first = !local || typeof local !== "object";
-    if (first) local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
+    if (first) {
+      local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
+      const endpoint = local.llmEndpoint;
+      if (typeof endpoint === "string" && endpoint && !presets.includes(endpoint)) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
+    }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
+    if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
     for (const k of DEVICE_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    this.denied = /* @__PURE__ */ new Set();
     if (first) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
   }
+  // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.
   keepDevice() {
-    if (!this.device) return;
+    if (!this.device) return false;
+    if (this.device.llmCliCommand !== this.settings.llmCliCommand) this.denied?.clear();
+    if (this.settings.llmEndpoint) delete this.device.pendingEndpoint;
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
+    const store = this.deviceStore();
+    if (!store) return false;
     try {
-      this.deviceStore()?.save(DEVICE_KEY, this.device);
+      store.save(DEVICE_KEY, this.device);
+      return JSON.stringify(store.load(DEVICE_KEY)) === JSON.stringify(this.device);
     } catch (error) {
       console.warn("Rollover Plus Next: device settings not saved", error);
+      return false;
     }
   }
+  // An address taken over from data.json is used only once the person agrees; until then nothing is sent.
+  async confirmEndpoint() {
+    const url = this.device?.pendingEndpoint;
+    if (!url) return;
+    this.askingEndpoint ||= ask(this.app, {
+      title: "Use this address?",
+      yes: "Use it",
+      code: `${hostOf(url)}
+${url}`,
+      before: "The LLM address below came from the synced plugin data, not from this device. Task text and your API key are sent to it.",
+      after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address."
+    }).then((yes) => {
+      if (yes) this.settings.llmEndpoint = url;
+      delete this.device.pendingEndpoint;
+      this.askingEndpoint = null;
+      this.keepDevice();
+    });
+    await this.askingEndpoint;
+  }
   // True once the person agreed to run `file` on this device. Asks once per path; requests made meanwhile wait for the answer.
+  // A refusal holds for this session, until the command setting changes.
   async allowProgram(file) {
     if (this.device?.approved.includes(file)) return true;
+    if (this.denied?.has(file)) return false;
     this.asking ||= /* @__PURE__ */ new Map();
     if (!this.asking.has(file)) {
-      this.asking.set(file, new Promise((resolve) => new ApproveModal(this.app, file, resolve).open()).then((yes) => {
+      this.asking.set(file, ask(this.app, {
+        title: "Run this program?",
+        yes: "Run",
+        code: file,
+        before: "This plugin is about to start this program for the LLM, on this device:",
+        after: "Allow it only if you set it up yourself. You are asked again when the path changes."
+      }).then((yes) => {
+        this.asking.delete(file);
         if (yes) {
-          this.asking.delete(file);
           this.device.approved = [...this.device.approved.filter((p) => p !== file), file];
           this.keepDevice();
         } else {
-          window.setTimeout(() => this.asking.delete(file), 6e4);
+          this.denied.add(file);
         }
         return yes;
       }));
@@ -1195,9 +1243,11 @@ function within(ms, promise) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 var LLM = class {
-  constructor(settings, allowProgram = async () => false) {
+  constructor(settings, device = {}) {
     this.settings = settings;
-    this.allowProgram = allowProgram;
+    this.allowProgram = device.allowProgram || (async () => false);
+    this.confirmEndpoint = device.confirmEndpoint || (async () => {
+    });
     this.warnedAt = 0;
     this.timeout = 12e4;
     this.pausedUntil = 0;
@@ -1211,6 +1261,8 @@ var LLM = class {
   }
   async callJSON(system, user) {
     if (!this.enabled) return null;
+    const cli = PROVIDERS[this.settings().llmProvider].cli && this.settings().llmBridgeMode === "cli";
+    if (!cli) await this.confirmEndpoint();
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
     const endpoint = s.llmEndpoint || preset.endpoint;
@@ -1456,10 +1508,10 @@ var withSync = (Base) => class extends Base {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
-    this.keepDevice();
+    const local = this.keepDevice();
     const write = async () => {
       this.absorb(await this.readData());
-      await this.saveData({ ...this.deviceStore() ? withoutDevice(this.settings) : this.settings, _state: this.state });
+      await this.saveData({ ...local ? withoutDevice(this.settings) : this.settings, _state: this.state });
       this.keepLocal();
     };
     const run = (this.saving || Promise.resolve()).then(write);
@@ -4218,10 +4270,10 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
-    this.loadDevice(saved);
+    this.loadDevice(saved, Object.values(PROVIDERS).map((p) => p.endpoint));
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, (file) => this.allowProgram(file));
+    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
     this.renderers = /* @__PURE__ */ new Set();
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;

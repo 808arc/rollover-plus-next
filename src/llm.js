@@ -87,9 +87,10 @@ function within(ms, promise) {
 }
 
 export class LLM {
-  constructor(settings, allowProgram = async () => false) {
+  constructor(settings, device = {}) {
     this.settings = settings; // () => current settings
-    this.allowProgram = allowProgram; // (full path) => whether it may run on this device
+    this.allowProgram = device.allowProgram || (async () => false); // (full path) => whether it may run on this device
+    this.confirmEndpoint = device.confirmEndpoint || (async () => {}); // an address from synced data waits for the person
     this.warnedAt = 0;
     this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
@@ -104,6 +105,8 @@ export class LLM {
 
   async callJSON(system, user) {
     if (!this.enabled) return null;
+    const cli = PROVIDERS[this.settings().llmProvider].cli && this.settings().llmBridgeMode === "cli";
+    if (!cli) await this.confirmEndpoint(); // before the address is read
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
     const endpoint = s.llmEndpoint || preset.endpoint;

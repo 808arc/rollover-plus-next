@@ -114,10 +114,10 @@ export const withSync = (Base) => class extends Base {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
-    this.keepDevice();
+    const local = this.keepDevice(); // only what is safely on this device leaves data.json
     const write = async () => {
       this.absorb(await this.readData());
-      await this.saveData({ ...(this.deviceStore() ? withoutDevice(this.settings) : this.settings), _state: this.state });
+      await this.saveData({ ...(local ? withoutDevice(this.settings) : this.settings), _state: this.state });
       this.keepLocal();
     };
     const run = (this.saving || Promise.resolve()).then(write);
