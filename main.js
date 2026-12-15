@@ -1611,7 +1611,7 @@ var withQueue = (Base) => class extends Base {
     el.addEventListener("pointercancel", end);
   }
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
-  async editLine(file, task, lines) {
+  async replaceLine(file, task, lines) {
     let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
@@ -1621,10 +1621,14 @@ var withQueue = (Base) => class extends Base {
       change = { file, content: c, after: all.join(nl) };
       return change.after;
     });
+    return change;
+  }
+  // The same for an edit the user asked for: says so when the line is gone.
+  async editLine(file, task, lines) {
+    const change = await this.replaceLine(file, task, lines);
     if (!change) {
       new import_obsidian8.Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
-      return null;
     }
     return change;
   }
@@ -1890,13 +1894,7 @@ ${t.key}` : t.key;
       if (line >= 0) this.editorWrite(editor, () => editor.replaceRange(next, { line, ch: 0 }, { line, ch: raw.length }));
       return;
     }
-    await this.app.vault.process(file, (c) => {
-      const { lines, nl } = splitLines(c);
-      const line = lines.indexOf(raw);
-      if (line < 0) return c;
-      lines[line] = next;
-      return lines.join(nl);
-    });
+    await this.replaceLine(file, task, [next]);
   }
   // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note (`file` with its `text`).
   async heldTasks(file = null, text = "") {

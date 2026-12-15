@@ -184,7 +184,7 @@ export const withQueue = (Base) => class extends Base {
   }
 
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
-  async editLine(file, task, lines) {
+  async replaceLine(file, task, lines) {
     let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
@@ -194,10 +194,15 @@ export const withQueue = (Base) => class extends Base {
       change = { file, content: c, after: all.join(nl) };
       return change.after;
     });
+    return change;
+  }
+
+  // The same for an edit the user asked for: says so when the line is gone.
+  async editLine(file, task, lines) {
+    const change = await this.replaceLine(file, task, lines);
     if (!change) {
       new Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
-      return null;
     }
     return change;
   }

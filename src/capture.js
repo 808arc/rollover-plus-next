@@ -183,13 +183,7 @@ export const withCapture = (Base) => class extends Base {
       if (line >= 0) this.editorWrite(editor, () => editor.replaceRange(next, { line, ch: 0 }, { line, ch: raw.length }));
       return;
     }
-    await this.app.vault.process(file, (c) => {
-      const { lines, nl } = splitLines(c);
-      const line = lines.indexOf(raw);
-      if (line < 0) return c;
-      lines[line] = next;
-      return lines.join(nl);
-    });
+    await this.replaceLine(file, task, [next]);
   }
 
   // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note (`file` with its `text`).
