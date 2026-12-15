@@ -1,7 +1,7 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, moment, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
-import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
+import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
@@ -18,15 +18,15 @@ export const withQueue = (Base) => class extends Base {
     this.refreshGraph();
   }
 
-  async renderQueue(el, limit) {
+  async renderQueue(el, limit, create = false) {
     const s = this.settings;
     if (!s.dashboard) return el.empty();
-    const file = await this.queueFile();
+    const file = await this.queueFile(create); // a refresh must not create it: the path may still be being typed
     const today = isoOf();
     const content = file ? await this.app.vault.cachedRead(file) : "";
     if (el.querySelector(EDITING)) return;
     el.empty(); // after the await, so overlapping renders cannot stack
-    if (!file) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
+    if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const skips = (s.queueRotation && this.state.skips[today]) || {};
     const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers)
@@ -183,22 +183,23 @@ export const withQueue = (Base) => class extends Base {
     el.addEventListener("pointercancel", end);
   }
 
-  // Replaces line task.line with `lines` if it is still task.raw. Returns an undo change or null.
+  // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
   async editLine(file, task, lines) {
-    let old = null;
+    let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
-      if (all[task.line] !== task.raw) return c;
-      old = c;
-      all.splice(task.line, 1, ...lines);
-      return all.join(nl);
+      const at = locate(all, [task.raw], task.line);
+      if (at < 0) return c;
+      all.splice(at, 1, ...lines);
+      change = { file, content: c, after: all.join(nl) };
+      return change.after;
     });
-    if (old === null) {
+    if (!change) {
       new Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
       return null;
     }
-    return { file, content: old };
+    return change;
   }
 
   // A subtask never repeats on its own (recur = false).
@@ -227,7 +228,7 @@ export const withQueue = (Base) => class extends Base {
     this.addWin(file, sub);
     this.refresh();
     // Last open subtask done → the parent is done too.
-    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
+    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).filter((t) => t.raw === parent.raw).sort((a, b) => Math.abs(a.line - parent.line) - Math.abs(b.line - parent.line))[0];
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
     const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
     if (!parentChange) return;

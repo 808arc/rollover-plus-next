@@ -71,10 +71,18 @@ const knownTopics = (topics = {}) => {
 const checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
+// A bridge that never answers must not keep a request, and with it a regeneration, open forever.
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer after ${ms / 1000} s`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 export class LLM {
   constructor(settings) {
     this.settings = settings; // () => current settings
     this.warnedAt = 0;
+    this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
   }
 
@@ -122,9 +130,9 @@ export class LLM {
   async post(url, headers, body) {
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0;) await this.sleep(left + Math.random() * 1000); // not all at once
-      const res = await requestUrl({
+      const res = await within(this.timeout, requestUrl({
         url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
-      });
+      }));
       if (res.status < 400) return res.json || {};
       const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1000 || 0;
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
@@ -137,7 +145,7 @@ export class LLM {
     const { execFile } = require("child_process"); // loaded only here: mobile has no Node
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 120000 }, (error, stdout) =>
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: this.timeout }, (error, stdout) =>
         // error.message would repeat the prompt, and with it the task text
         (error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)));
     });

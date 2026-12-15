@@ -74,6 +74,7 @@
 .rp-ins, .rp-muted { color: var(--text-muted); }
 .rp-page-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-top: var(--size-4-2); }
 .rp-page-actions button { white-space: normal; height: auto; }
+.rp-capture { width: 100%; }
 .rp-prompt { flex-wrap: wrap; }
 .rp-prompt .setting-item-control { flex: 1 1 100%; margin-top: var(--size-4-2); }
 .rp-prompt textarea { flex: 1; min-width: 0; resize: vertical; }

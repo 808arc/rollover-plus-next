@@ -91,6 +91,15 @@ export function parseTasks(content, markers) {
   });
   return tasks;
 }
+// Index of `block` in `lines`, nearest to where it was: other edits shift lines. -1 if it is gone.
+export function locate(lines, block, near) {
+  let best = -1;
+  for (let i = 0; i + block.length <= lines.length; i++) {
+    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
+  }
+  return best;
+}
+
 export const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 export const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
 

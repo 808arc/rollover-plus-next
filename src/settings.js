@@ -8,6 +8,28 @@ export class RolloverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.typed = {}; // text settings not saved yet
+  }
+
+  // Saved once typing pauses, not per letter: half a path must not be used as a path.
+  saveLater(key, value) {
+    this.typed[key] = value;
+    clearTimeout(this.typedTimer);
+    this.typedTimer = setTimeout(() => void this.saveTyped(), 800);
+  }
+
+  async saveTyped() {
+    clearTimeout(this.typedTimer);
+    if (!Object.keys(this.typed).length) return;
+    Object.assign(this.plugin.settings, this.typed);
+    this.typed = {};
+    await this.plugin.save();
+    this.plugin.refresh();
+  }
+
+  hide() {
+    void this.saveTyped();
+    super.hide?.();
   }
 
   async templateHeadings() {
@@ -22,6 +44,7 @@ export class RolloverSettingTab extends PluginSettingTab {
   }
 
   async display() {
+    await this.saveTyped();
     const headings = await this.templateHeadings();
     const s = this.plugin.settings;
     const el = this.containerEl;
@@ -35,7 +58,10 @@ export class RolloverSettingTab extends PluginSettingTab {
     const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc)
       .addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
     const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new Setting(el).setName(name).setDesc(desc)
-      .addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
+      .addText((t) => {
+        t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => this.saveLater(key, parse(v)));
+        t.inputEl.addEventListener("change", () => void this.saveTyped()); // Enter, or leaving the field
+      });
     const dropdown = (key, name, desc, options, then) => new Setting(el).setName(name).setDesc(desc)
       .addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => { await save(key, v); await then?.(v); }));
     const headingOptions = (selected, empty) => {
@@ -125,9 +151,10 @@ export class RolloverSettingTab extends PluginSettingTab {
     const rules = new Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.")
       .addTextArea((t) => {
         t.inputEl.rows = 10;
-        t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => save("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+        t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => this.saveLater("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+        t.inputEl.addEventListener("change", () => void this.saveTyped());
       })
-      .addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => { await save("graphPrompt", ""); await this.display(); }));
+      .addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => { await this.saveTyped(); await save("graphPrompt", ""); await this.display(); }));
     rules.settingEl.addClass("rp-prompt");
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;

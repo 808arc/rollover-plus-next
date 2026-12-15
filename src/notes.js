@@ -57,12 +57,13 @@ export const withNotes = (Base) => class extends Base {
     return p ? normalizePath(p.endsWith(".md") ? p : `${p}.md`) : null;
   }
 
-  // Where the queue lives: the task file (created on first use), else today's daily note (may be null).
-  async queueFile() {
+  // Where the queue lives: the task file (created on first use unless `create` is off), else today's daily note (may be null).
+  async queueFile(create = true) {
     const p = this.taskFilePath();
     if (!p) return this.dailyNote(moment());
     const existing = this.app.vault.getAbstractFileByPath(p);
     if (existing instanceof TFile) return existing;
+    if (!create) return null;
     const dir = p.split("/").slice(0, -1).join("/");
     if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
     return this.app.vault.create(p, "## Tasks\n");

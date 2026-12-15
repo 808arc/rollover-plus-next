@@ -91,19 +91,19 @@ export const withRollover = (Base) => class extends Base {
     if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
     try {
       if (moved.length) {
-        let old = null;
+        let change = null;
         await this.app.vault.process(dest, (c) => {
-          old = c;
           const r = this.insertTasks(c, moved.flatMap((b) => b.lines));
           result.found = r.found;
+          change = { file: dest, content: c, after: r.content };
           return r.content;
         });
-        result.changes.push({ file: dest, content: old });
+        result.changes.push(change);
       }
       for (const src of remove ? sources : []) {
         const next = this.removeBlocks(src.content, src.blocks);
         const ok = src.write ? await src.write(next) : await this.writeIfUnchanged(src.file, src.content, next);
-        if (ok) result.changes.push({ file: src.file, content: src.content });
+        if (ok) result.changes.push({ file: src.file, content: src.content, after: next });
         else result.kept = true;
       }
     } catch (error) {

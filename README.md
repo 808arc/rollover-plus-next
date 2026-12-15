@@ -1,11 +1,12 @@
 # Rollover Plus Next
 
-Move unfinished tasks between daily notes without copying and pasting. Rollover Plus Next has seven commands:
+Move unfinished tasks between daily notes without copying and pasting. Rollover Plus Next has eight commands:
 
 - **Rollover to today:** Bring unfinished tasks from your most recent earlier daily note into today's list, or from the last seven daily notes if you choose that in settings.
 - **Rollover to-dos from the past week:** Bring unfinished tasks from the seven most recent earlier daily notes into today.
 - **Rollover to tomorrow:** Send every unfinished task in today's note to tomorrow's note.
 - **Send selection to tomorrow:** Send the selected task or tasks from any Markdown note to tomorrow's note, from the command palette, a hotkey, or the editor's right-click menu.
+- **Quick capture task:** Type one task from anywhere, without opening a note. See [Quick capture](#quick-capture).
 - **Export event log (JSON):** Save the event log to a file. See [Event log](#event-log).
 - **Open self-study graph** and **Export self-study graph (JSON):** See [Self-study graph](#self-study-graph).
 
@@ -83,7 +84,7 @@ When a task moves to tomorrow (by either tomorrow command), a leading word `tomo
 
 ### Undo
 
-After a rollover or a move, the notice shows an **Undo** link. Clicking it restores every file that the action changed. The link stays on screen for about 8 seconds. Undo history is kept only while Obsidian is open.
+After a rollover or a move, the notice shows an **Undo** link. Clicking it takes back that one action, in every file it changed. Anything you typed or finished afterwards stays. If the same lines were edited since, nothing is undone and a notice says so. The link stays on screen for about 8 seconds. Undo history is kept only while Obsidian is open.
 
 ## Task lines
 
@@ -268,6 +269,14 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 
 See [LLM](#llm-optional).
 
+## Quick capture
+
+Run **Quick capture task** from the command palette, or give it a hotkey in **Settings > Hotkeys**. Type one task and press Enter. It goes to the same place as a checkbox typed in a note, and is read the same way:
+
+- `call Anna tomorrow !!` gets a date and a priority;
+- `Buy: eggs, milk, bread` becomes a task with three subtasks;
+- `move dentist to friday` changes the matching held task.
+
 ## Exporting the event log
 
 When **Record events** is on, Rollover Plus Next keeps a record of what happened to tasks: created, edited, scheduled, rolled over, moved, skipped (postponed), completed, reopened by undo, dropped and cancelled. It also keeps the list of wins. Both are stored in the plugin's data file, and each keeps the most recent 5,000 entries.
@@ -280,7 +289,9 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 
 **Open self-study graph** (also on the ribbon) draws your tasks, their categories, wins, days and notes as a graph. It is built from the event log, so it starts empty and needs **Record events** on.
 
-- Click anything to open its page at the side: what it is part of, what it includes, its tasks and its wins. The links there lead to the next page. Drag to move things.
+- Click anything to open its page at the side: what it is part of, what it includes, its tasks and its wins. The links there lead to the next page.
+- Drag a node to move it, and the background to move around. Scroll or pinch to zoom. **Reset layout** goes back to the start.
+- Double-click a task or note to open its note in a new tab, or use **Open note** on its page.
 - The buttons at the top show or hide each kind. Days and notes start hidden.
 - **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
 - **Regenerate…** asks the LLM to sort your tasks, name their subjects, link related ones (coloured lines) and write the phrases of your wins. It opens a menu that shows how many tasks and wins each choice covers:
@@ -316,6 +327,13 @@ When it is on:
 **Graph prompt** holds the rules for sorting tasks into areas, expenses and subjects. Change it as you like, and use the arrow next to it to get the default back. The list of areas and the answer format are always added, so a changed prompt cannot invent new areas.
 
 Tasks are saved first and the suggestion is added when it arrives, so a slow or failed request changes nothing.
+
+### Claude Code or Google Antigravity
+
+Choose the provider, then how to reach it under **Connection**:
+
+- **Command line** (desktop only): the plugin runs the program itself. Install it, sign in once in a terminal, and leave **Command** as `claude` or `antigravity`. If Obsidian cannot find it, enter the full path, which `which claude` prints.
+- **Local HTTP bridge**: for a bridge you run yourself that accepts OpenAI-style chat requests. Enter its **Address**. A phone can only use it if the address is reachable from the phone.
 
 **Privacy:** the text of those tasks is sent to the provider you choose. The API key is stored as plain text in the plugin's `data.json`, so be careful if you sync or share your vault's `.obsidian` folder.
 

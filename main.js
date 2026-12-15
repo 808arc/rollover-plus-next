@@ -23,7 +23,7 @@ __export(plugin_exports, {
   default: () => plugin_default
 });
 module.exports = __toCommonJS(plugin_exports);
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 
 // src/defaults.js
 var import_obsidian = require("obsidian");
@@ -495,6 +495,13 @@ function parseTasks(content, markers) {
   });
   return tasks;
 }
+function locate(lines, block, near) {
+  let best = -1;
+  for (let i = 0; i + block.length <= lines.length; i++) {
+    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
+  }
+  return best;
+}
 var flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 var formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
 function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
@@ -567,12 +574,13 @@ var withNotes = (Base) => class extends Base {
     const p = (this.settings.taskFile || "").trim();
     return p ? (0, import_obsidian3.normalizePath)(p.endsWith(".md") ? p : `${p}.md`) : null;
   }
-  // Where the queue lives: the task file (created on first use), else today's daily note (may be null).
-  async queueFile() {
+  // Where the queue lives: the task file (created on first use unless `create` is off), else today's daily note (may be null).
+  async queueFile(create = true) {
     const p = this.taskFilePath();
     if (!p) return this.dailyNote((0, import_obsidian3.moment)());
     const existing = this.app.vault.getAbstractFileByPath(p);
     if (existing instanceof import_obsidian3.TFile) return existing;
+    if (!create) return null;
     const dir = p.split("/").slice(0, -1).join("/");
     if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
     return this.app.vault.create(p, "## Tasks\n");
@@ -676,19 +684,19 @@ var withRollover = (Base) => class extends Base {
     if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
     try {
       if (moved.length) {
-        let old = null;
+        let change = null;
         await this.app.vault.process(dest, (c) => {
-          old = c;
           const r = this.insertTasks(c, moved.flatMap((b) => b.lines));
           result.found = r.found;
+          change = { file: dest, content: c, after: r.content };
           return r.content;
         });
-        result.changes.push({ file: dest, content: old });
+        result.changes.push(change);
       }
       for (const src of remove ? sources : []) {
         const next = this.removeBlocks(src.content, src.blocks);
         const ok = src.write ? await src.write(next) : await this.writeIfUnchanged(src.file, src.content, next);
-        if (ok) result.changes.push({ file: src.file, content: src.content });
+        if (ok) result.changes.push({ file: src.file, content: src.content, after: next });
         else result.kept = true;
       }
     } catch (error) {
@@ -782,6 +790,55 @@ var withRollover = (Base) => class extends Base {
 
 // src/history.js
 var import_obsidian6 = require("obsidian");
+
+// src/diff.js
+var MAX_CELLS = 4e6;
+function diff(a, b) {
+  let start = 0, m = a.length, n = b.length;
+  while (start < m && start < n && a[start] === b[start]) start++;
+  while (m > start && n > start && a[m - 1] === b[n - 1]) {
+    m--;
+    n--;
+  }
+  const rows = m - start, cols = n - start;
+  if (!rows && !cols) return [];
+  if (rows * cols > MAX_CELLS) return [{ from: start, to: m, lines: b.slice(start, n) }];
+  const w = cols + 1;
+  const common = new Uint32Array((rows + 1) * w);
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      common[i * w + j] = a[start + i] === b[start + j] ? common[(i + 1) * w + j + 1] + 1 : Math.max(common[(i + 1) * w + j], common[i * w + j + 1]);
+    }
+  }
+  const hunks = [];
+  let open = null;
+  for (let i = 0, j = 0; i < rows || j < cols; ) {
+    if (i < rows && j < cols && a[start + i] === b[start + j]) {
+      open = null;
+      i++;
+      j++;
+      continue;
+    }
+    if (!open) hunks.push(open = { from: start + i, to: start + i, lines: [] });
+    if (j >= cols || i < rows && common[(i + 1) * w + j] >= common[i * w + j + 1]) {
+      i++;
+      open.to++;
+    } else open.lines.push(b[start + j++]);
+  }
+  return hunks;
+}
+function takeBack(before, after, now) {
+  if (now === after) return before;
+  const { lines, nl } = splitLines(now);
+  const base = splitLines(after).lines;
+  const since = diff(base, lines);
+  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
+  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
+  if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
+  const out = [...base];
+  for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
+  return out.join(nl);
+}
 
 // src/llm.js
 var import_obsidian5 = require("obsidian");
@@ -935,10 +992,18 @@ var knownTopics = (topics = {}) => {
 };
 var checkTask = (t) => ({ ...checkArea(t), subjects: checkSubjects(t?.subjects) });
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer after ${ms / 1e3} s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 var LLM = class {
   constructor(settings) {
     this.settings = settings;
     this.warnedAt = 0;
+    this.timeout = 12e4;
     this.pausedUntil = 0;
   }
   sleep(ms) {
@@ -992,13 +1057,13 @@ ${user}` }] }],
   async post(url, headers, body) {
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0; ) await this.sleep(left + Math.random() * 1e3);
-      const res = await (0, import_obsidian5.requestUrl)({
+      const res = await within(this.timeout, (0, import_obsidian5.requestUrl)({
         url,
         method: "POST",
         throw: false,
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body)
-      });
+      }));
       if (res.status < 400) return res.json || {};
       const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1e3 || 0;
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
@@ -1010,7 +1075,7 @@ ${user}` }] }],
     const { execFile } = require("child_process");
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 12e4 }, (error, stdout) => (
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: this.timeout }, (error, stdout) => (
         // error.message would repeat the prompt, and with it the task text
         error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)
       ));
@@ -1197,12 +1262,21 @@ var withHistory = (Base) => class extends Base {
     });
     return notice = new import_obsidian6.Notice(frag, 8e3);
   }
+  // changes: [{file, content: before, after}]. Only these changes are taken back; later edits stay.
   async undo(changes) {
-    for (const { file, content } of [...changes].reverse()) await this.app.vault.modify(file, content);
+    const texts = /* @__PURE__ */ new Map();
+    for (const { file, content, after } of [...changes].reverse()) {
+      const { now, next } = texts.get(file) || {};
+      const text = next ?? await this.app.vault.read(file);
+      const back = takeBack(content, after ?? text, text);
+      if (back === null) return new import_obsidian6.Notice("Rollover Plus Next: those lines were edited since. Nothing was undone.");
+      texts.set(file, { now: now ?? text, next: back });
+    }
     const day = isoOf();
-    for (const { file, content } of changes) {
-      const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && !done.has(x.key))) this.dropWin(file, w);
+    const done = (text, key) => flatTasks(parseTasks(text, this.settings.doneStatusMarkers)).filter((t) => t.status === "done" && t.key === key).length;
+    for (const [file, { now, next }] of texts) {
+      if (!await this.writeIfUnchanged(file, now, next)) return new import_obsidian6.Notice(`Rollover Plus Next: ${file.path} changed meanwhile and was left as it is.`);
+      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && done(next, x.key) < done(now, x.key))) this.dropWin(file, w);
     }
     await this.save();
     this.refresh();
@@ -1365,15 +1439,15 @@ var withQueue = (Base) => class extends Base {
     }
     this.refreshGraph();
   }
-  async renderQueue(el, limit) {
+  async renderQueue(el, limit, create = false) {
     const s = this.settings;
     if (!s.dashboard) return el.empty();
-    const file = await this.queueFile();
+    const file = await this.queueFile(create);
     const today = isoOf();
     const content = file ? await this.app.vault.cachedRead(file) : "";
     if (el.querySelector(EDITING)) return;
     el.empty();
-    if (!file) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
+    if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const skips = s.queueRotation && this.state.skips[today] || {};
     const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
@@ -1533,22 +1607,23 @@ var withQueue = (Base) => class extends Base {
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
   }
-  // Replaces line task.line with `lines` if it is still task.raw. Returns an undo change or null.
+  // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
   async editLine(file, task, lines) {
-    let old = null;
+    let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
-      if (all[task.line] !== task.raw) return c;
-      old = c;
-      all.splice(task.line, 1, ...lines);
-      return all.join(nl);
+      const at = locate(all, [task.raw], task.line);
+      if (at < 0) return c;
+      all.splice(at, 1, ...lines);
+      change = { file, content: c, after: all.join(nl) };
+      return change.after;
     });
-    if (old === null) {
+    if (!change) {
       new import_obsidian8.Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
       return null;
     }
-    return { file, content: old };
+    return change;
   }
   // A subtask never repeats on its own (recur = false).
   finishedLines(file, task, recur) {
@@ -1573,7 +1648,7 @@ var withQueue = (Base) => class extends Base {
     if (!change) return;
     this.addWin(file, sub);
     this.refresh();
-    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).find((t) => t.raw === parent.raw && t.line === parent.line);
+    const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).filter((t) => t.raw === parent.raw).sort((a, b) => Math.abs(a.line - parent.line) - Math.abs(b.line - parent.line))[0];
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
     const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
     if (!parentChange) return;
@@ -1648,13 +1723,6 @@ function matchTask(query, items) {
 
 // src/capture.js
 var IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
-function locate(lines, block, near) {
-  let best = -1;
-  for (let i = 0; i + block.length <= lines.length; i++) {
-    if (block.every((l, k) => lines[i + k] === l) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
-  }
-  return best;
-}
 var withCapture = (Base) => class extends Base {
   registerCapture() {
     this.captures = Promise.resolve();
@@ -1778,23 +1846,31 @@ ${t.key}` : t.key;
       n = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [task.raw], n) : -1;
       if (n < 0) return;
     }
-    const p = this.parseTyped(task.title, today);
-    if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
-    const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
-    const title = parts ? parts[0] : p.title;
-    let block = [task.raw];
-    if (p.changed || parts || task.raw.includes("[]")) {
-      const subs = (parts || []).slice(1).map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`);
-      block = [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs];
+    const typed = this.typedBlock(task, today);
+    const { block } = typed;
+    if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
-      if (p.scheduled > today) new import_obsidian9.Notice(`Held until ${p.scheduled}: ${title}`);
+      if (typed.held) new import_obsidian9.Notice(`Held until ${typed.scheduled}: ${typed.title}`);
     }
-    const typed = { key: title.toLowerCase(), title };
-    this.log("created", typed, file, { heading: this.headingAbove(editor, n), ...p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {} });
-    for (const sub of (parts || []).slice(1)) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+    this.logCreated(typed, file, this.headingAbove(editor, n));
     let home = file;
     if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
     if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+  }
+  // What a typed task becomes: its line with dates and priority as fields, then one line per subtask.
+  typedBlock(task, today) {
+    const p = this.parseTyped(task.title, today);
+    if (this.settings.smartPriority && !p.priority && !task.priority && IMPORTANT_RE.test(p.title)) Object.assign(p, { priority: "high", changed: true });
+    const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
+    const [title, ...subs] = parts || [p.title];
+    const rewrite = p.changed || parts || task.raw.includes("[]");
+    const block = rewrite ? [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs.map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`)] : [task.raw];
+    const fields = p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {};
+    return { key: title.toLowerCase(), title, subs, block, fields, scheduled: p.scheduled, held: p.scheduled > today };
+  }
+  logCreated(typed, file, heading) {
+    this.log("created", typed, file, { heading, ...typed.fields });
+    for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
   }
   headingAbove(editor, n) {
     const lines = editor.getValue().split("\n").slice(0, n);
@@ -1825,28 +1901,36 @@ ${t.key}` : t.key;
       return lines.join(nl);
     });
   }
-  // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note.
-  async heldTasks(file, text) {
+  // Open tasks scheduled after today, soonest first, from the task file, daily notes and the open note (`file` with its `text`).
+  async heldTasks(file = null, text = "") {
     const today = isoOf();
     const held = [];
     for (const f of this.app.vault.getMarkdownFiles()) {
-      if (f.path !== file.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
-      const content = f.path === file.path ? text : await this.app.vault.cachedRead(f);
+      if (f.path !== file?.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
+      const content = f.path === file?.path ? text : await this.app.vault.cachedRead(f);
       for (const t of parseTasks(content, this.settings.doneStatusMarkers)) {
         if (t.status === "todo" && t.scheduled > today) held.push({ ...t, file: f });
       }
     }
     return held.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
   }
+  commandLine(target, { mode, date }) {
+    return mode === "cancel" ? formatLine(target, "-", setField(target.body, "cancelled", isoOf())) : formatLine(target, target.mark, setField(target.body, "scheduled", date));
+  }
+  commandDone(target, { mode, date }, changes) {
+    const cancel = mode === "cancel";
+    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
+    this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
+  }
   // "cancel <task>" or "move <task> to friday". True when a held task matched; the typed line is then removed.
-  async runCommand(editor, file, n, raw, { mode, query, date }) {
-    const target = matchTask(query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
+  async runCommand(editor, file, n, raw, command) {
+    const target = matchTask(command.query, (await this.heldTasks(file, editor.getValue())).filter((t) => t.raw !== raw));
     const before = editor.getValue();
     const lines = before.split("\n");
     if (!target || lines[n] !== raw) return false;
-    const cancel = mode === "cancel";
-    const next = cancel ? formatLine(target, "-", setField(target.body, "cancelled", isoOf())) : formatLine(target, target.mark, setField(target.body, "scheduled", date));
-    const changes = [{ file, content: before }];
+    const next = this.commandLine(target, command);
+    const typed = { file, content: before };
+    const changes = [typed];
     if (target.file.path === file.path) {
       if (lines[target.line] !== target.raw) return false;
       lines[target.line] = next;
@@ -1857,9 +1941,9 @@ ${t.key}` : t.key;
       if (editor.getValue() !== before) return true;
     }
     lines.splice(n, 1);
-    this.editorWrite(editor, () => this.editorReplace(editor, before, lines.join("\n")));
-    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
-    this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
+    typed.after = lines.join("\n");
+    this.editorWrite(editor, () => this.editorReplace(editor, before, typed.after));
+    this.commandDone(target, command, changes);
     return true;
   }
   // Moves a typed task (block = its line plus any split subtasks) to the queue. Returns the note it ends up in.
@@ -1877,18 +1961,18 @@ ${t.key}` : t.key;
       return file;
     }
     const dest = target || await this.ensureDailyNote((0, import_obsidian9.moment)());
-    let old = null;
-    await this.app.vault.process(dest, (c) => (old = c, this.insertTasks(c, block).content));
+    const added = { file: dest }, removed = { file, content: before };
+    await this.app.vault.process(dest, (c) => added.after = this.insertTasks(added.content = c, block).content);
     const without = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
       if (at >= 0) now.splice(at, block.length);
-      return now.join(nl);
+      return removed.after = now.join(nl);
     };
     if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
     else await this.app.vault.process(file, without);
     this.log("moved", typed, dest, { from: file.path });
-    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [{ file: dest, content: old }, { file, content: before }]);
+    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
     return dest;
   }
   // Newly ticked tasks: stamp [completion::], add the next [repeat::] occurrence, record the win.
@@ -1932,8 +2016,61 @@ ${w.key}`) || 0);
   }
 };
 
+// src/quick-capture.js
+var import_obsidian10 = require("obsidian");
+var CaptureModal = class extends import_obsidian10.Modal {
+  constructor(app, onSubmit) {
+    super(app);
+    this.onSubmit = onSubmit;
+  }
+  onOpen() {
+    this.titleEl?.setText("Quick capture task");
+    const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      this.close();
+      this.onSubmit(input.value);
+    });
+    input.focus();
+  }
+  onClose() {
+    this.contentEl.empty();
+  }
+};
+var withQuickCapture = (Base) => class extends Base {
+  registerQuickCapture() {
+    this.addCommand({
+      id: "quick-capture",
+      name: "Quick capture task",
+      callback: () => new CaptureModal(this.app, (text) => void this.run("Quick capture", () => this.quickCapture(text))).open()
+    });
+  }
+  // Reads the same dates, priorities, commas and commands as a checkbox typed in a note.
+  async quickCapture(raw) {
+    const s = this.settings, today = isoOf();
+    const text = raw.replace(/^\s*(?:[-*+]\s+)?(?:\[.?\]\s+)?/u, "").trim();
+    if (!text) return;
+    const command = s.futureCommands && detectCommand(text, today, s.dateLanguages);
+    const target = command && matchTask(command.query, await this.heldTasks());
+    if (target) {
+      const change2 = await this.editLine(target.file, target, [this.commandLine(target, command)]);
+      if (change2) this.commandDone(target, command, [change2]);
+      return this.refresh();
+    }
+    const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
+    const file = await this.queueFile() || await this.ensureDailyNote((0, import_obsidian10.moment)());
+    const change = { file };
+    await this.app.vault.process(file, (c) => change.after = this.insertTasks(change.content = c, typed.block).content);
+    this.logCreated(typed, file, null);
+    this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
+    this.refresh();
+    if (this.llm.enabled) void this.labelTask(null, {}, file, typed.block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+  }
+};
+
 // src/graph-view.js
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/graph-data.js
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -2090,10 +2227,10 @@ function insights(tasks) {
 }
 
 // src/pick.js
-var import_obsidian10 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 function pick(app, items, placeholder, create = () => null) {
   return new Promise((resolve) => {
-    class Picker extends import_obsidian10.SuggestModal {
+    class Picker extends import_obsidian11.SuggestModal {
       // defined here: the base class exists only inside Obsidian
       getSuggestions(query) {
         const q = query.trim().toLowerCase();
@@ -2117,7 +2254,7 @@ function pick(app, items, placeholder, create = () => null) {
 }
 
 // src/regenerate.js
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 var AT_ONCE = 5;
 var WINS_PER_REQUEST = 10;
 var TASKS_PER_REQUEST = 20;
@@ -2202,8 +2339,8 @@ var withRegenerate = (Base) => class extends Base {
     return { list: [...targets, ...rest].slice(0, MAX_TASKS), tags: targets.length, wins: phrases };
   }
   async regenerate(options = { tags: true, wins: true }, onProgress) {
-    if (!this.llm.enabled) return new import_obsidian11.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
-    if (this.regenerating) return new import_obsidian11.Notice("Already regenerating.");
+    if (!this.llm.enabled) return new import_obsidian12.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    if (this.regenerating) return new import_obsidian12.Notice("Already regenerating.");
     this.regenerating = true;
     try {
       const { list, tags, wins } = this.regenPlan(options);
@@ -2212,13 +2349,13 @@ var withRegenerate = (Base) => class extends Base {
       const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
       const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
       const all = connect.length + describe.length;
-      if (!all) return new import_obsidian11.Notice("Nothing to regenerate.");
+      if (!all) return new import_obsidian12.Notice("Nothing to regenerate.");
       onProgress?.(0, all);
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
       results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
       const failed = results.filter((ok) => !ok).length;
       const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
-      new import_obsidian11.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
+      new import_obsidian12.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
     } finally {
       this.regenerating = false;
     }
@@ -2244,7 +2381,7 @@ var LINK_TITLES = {
   ROLLED_ON: ["Moved on", "Moved on"],
   SKIPPED_ON: ["Put off", "Put off"]
 };
-var SelfStudyGraphView = class extends import_obsidian12.ItemView {
+var SelfStudyGraphView = class extends import_obsidian13.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -2254,7 +2391,9 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
     this.selectedId = null;
     this.dragNode = null;
     this.raf = null;
-    this.still = 0;
+    this.heat = 0;
+    this.view = { x: 0, y: 0, k: 1 };
+    this.pointers = /* @__PURE__ */ new Map();
   }
   getViewType() {
     return VIEW_TYPE_GRAPH;
@@ -2285,11 +2424,12 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
-        this.kick();
+        this.kick(0.6);
       });
     }
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => {
       this.pos.clear();
+      this.view = { x: 0, y: 0, k: 1 };
       this.refresh();
     });
     this.regenEl = bar.createEl("button", { text: "Regenerate…", attr: { "aria-label": "Let the LLM sort and link tasks, and describe wins" } });
@@ -2304,31 +2444,68 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       const r = this.canvas.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
+    const nodeAt = ({ x, y }) => [...this.visibleNodes()].reverse().find((n) => {
+      const p = this.onScreen(n.id);
+      return p && Math.hypot(p.x - x, p.y - y) <= 16;
+    });
     this.canvas.addEventListener("pointerdown", (e) => {
-      const { x, y } = toCanvas(e);
-      const hit = [...this.visibleNodes()].reverse().find((n) => {
-        const p = this.pos.get(n.id);
-        return p && Math.hypot(p.x - x, p.y - y) <= 16;
-      });
+      this.pointers.set(e.pointerId, toCanvas(e));
+      this.dragNode = null;
+      const hit = this.pointers.size === 1 && nodeAt(toCanvas(e));
       if (!hit) return;
       this.dragNode = hit;
       this.selectedId = hit.id;
       this.renderInspector(hit);
-      this.kick();
+      this.kick(0);
     });
     this.registerDomEvent(window, "pointermove", (e) => {
-      const p = this.dragNode && this.pos.get(this.dragNode.id);
-      if (!p) return;
-      Object.assign(p, toCanvas(e));
-      this.kick();
+      const from = this.pointers.get(e.pointerId);
+      if (!from) return;
+      const to = toCanvas(e);
+      this.pointers.set(e.pointerId, to);
+      const { view } = this;
+      if (this.dragNode) {
+        const p = this.pos.get(this.dragNode.id);
+        if (p) Object.assign(p, { x: (to.x - view.x) / view.k, y: (to.y - view.y) / view.k });
+        return this.kick(0.5);
+      }
+      const other = [...this.pointers].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) this.zoom(other, Math.hypot(to.x - other.x, to.y - other.y) / (Math.hypot(from.x - other.x, from.y - other.y) || 1));
+      else {
+        view.x += to.x - from.x;
+        view.y += to.y - from.y;
+      }
+      this.kick(0);
     });
-    this.registerDomEvent(window, "pointerup", () => {
+    for (const type of ["pointerup", "pointercancel"]) this.registerDomEvent(window, type, (e) => {
+      this.pointers.delete(e.pointerId);
       this.dragNode = null;
     });
+    this.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      this.zoom(toCanvas(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 2e-3)));
+      this.kick(0);
+    }, { passive: false });
+    this.canvas.addEventListener("dblclick", (e) => this.openNote(nodeAt(toCanvas(e))));
+  }
+  // Zooms around a point of the canvas. Nodes and labels keep their size, so zooming in spreads them out.
+  zoom({ x, y }, factor) {
+    const { view } = this;
+    const k = Math.max(0.3, Math.min(8, view.k * factor));
+    view.x = x - (x - view.x) * k / view.k;
+    view.y = y - (y - view.y) * k / view.k;
+    view.k = k;
+  }
+  onScreen(id) {
+    const p = this.pos.get(id), { x, y, k } = this.view;
+    return p && { x: p.x * k + x, y: p.y * k + y };
+  }
+  openNote(node) {
+    if (node?.meta?.path) return this.plugin.app.workspace.openLinkText(node.meta.path, "", "tab");
   }
   regenMenu() {
-    if (!this.plugin.llm.enabled) return new import_obsidian12.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
-    const menu = new import_obsidian12.Menu();
+    if (!this.plugin.llm.enabled) return new import_obsidian13.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    const menu = new import_obsidian13.Menu();
     for (const [title, icon, options] of [
       ["Fill in what's missing", "sparkles", { tags: true, wins: true }],
       ["Redo tags and links", "tags", { tags: true, all: true }],
@@ -2343,7 +2520,7 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
     menu.showAtPosition({ x: left, y: bottom }, this.regenEl.ownerDocument);
   }
   async regenerate(options) {
-    if (this.plugin.regenerating) return new import_obsidian12.Notice("Already regenerating.");
+    if (this.plugin.regenerating) return new import_obsidian13.Notice("Already regenerating.");
     this.regenEl.disabled = true;
     try {
       await this.plugin.regenerate(options, (done, all) => this.regenEl.setText(`Regenerating ${done}/${all}`));
@@ -2365,7 +2542,10 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
     }
     this.renderInsights();
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
-    this.kick();
+    const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
+    this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1);
+    this.shape = shape;
+    this.canvasWidth = w;
   }
   // A small wiki page: what the node is, and everything linked to it. Links open the page of the other node.
   renderInspector(node) {
@@ -2398,11 +2578,11 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
           e.preventDefault();
           this.selectedId = id;
           this.renderInspector(byId.get(id));
-          this.kick();
+          this.kick(0);
         });
       });
     }
-    const buttons = this.actions(node);
+    const buttons = [...m.path ? [["Open note", () => this.openNote(node)]] : [], ...this.actions(node)];
     if (!buttons.length) return;
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
@@ -2475,9 +2655,9 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       `Tasks ${i.totals.tasks} · done ${i.totals.done} · dropped ${i.totals.dropped} · open ${i.totals.open}`
     ].forEach((text) => el.createDiv({ cls: "rp-ins", text }));
   }
-  // Restarts the loop (filters, drag, refresh); the loop stops itself once the layout has settled.
-  kick() {
-    this.still = 0;
+  // Redraws, and warms the layout up to `heat` first (0 = draw once). The loop stops by itself when it has cooled down.
+  kick(heat) {
+    this.heat = Math.max(this.heat, heat);
     if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
   }
   tick() {
@@ -2506,7 +2686,10 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       b.vx -= f.x;
       b.vy -= f.y;
     };
-    for (let i = 0; i < vis.length; i++) {
+    this.heat *= 0.985;
+    const moving = this.heat > 0.01;
+    if (!moving) this.heat = 0;
+    for (let i = 0; moving && i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
         const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5;
@@ -2514,14 +2697,13 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
         pull(a, b, { x: dx / d * f, y: dy / d * f });
       }
     }
-    for (const e of edges) {
+    for (const e of moving ? edges : []) {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
       pull(a, b, { x: dx / d * f, y: dy / d * f });
     }
-    let energy = 0;
-    for (const n of vis) {
+    for (const n of moving ? vis : []) {
       const p = P(n.id);
       if (this.dragNode?.id === n.id) {
         p.vx = 0;
@@ -2530,13 +2712,12 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       }
       p.vx = (p.vx + (cw / 2 - p.x) * 25e-4) * 0.84;
       p.vy = (p.vy + (ch / 2 - p.y) * 25e-4) * 0.84;
-      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx));
-      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy));
-      energy += Math.abs(p.vx) + Math.abs(p.vy);
+      p.x = Math.max(24, Math.min(cw - 24, p.x + p.vx * this.heat));
+      p.y = Math.max(24, Math.min(ch - 24, p.y + p.vy * this.heat));
     }
     ctx.clearRect(0, 0, cw, ch);
     for (const e of edges) {
-      const a = P(e.source), b = P(e.target);
+      const a = this.onScreen(e.source), b = this.onScreen(e.target);
       const related = e.type === "RELATED_TO";
       ctx.strokeStyle = related ? typeColor.Task : edgeColor;
       ctx.lineWidth = related ? 1.5 : 1;
@@ -2546,7 +2727,7 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       ctx.stroke();
     }
     for (const n of vis) {
-      const p = P(n.id);
+      const p = this.onScreen(n.id);
       const r = n.meta?.group === "Area" ? 11 : n.type === "Category" ? 8.5 : 7;
       const dead = n.meta?.status === "dropped" || n.meta?.status === "cancelled";
       ctx.beginPath();
@@ -2562,9 +2743,7 @@ var SelfStudyGraphView = class extends import_obsidian12.ItemView {
       ctx.fillStyle = labelColor;
       ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, p.x + r + 5, p.y + 3);
     }
-    const settled = !this.dragNode && energy / Math.max(vis.length, 1) < 0.05;
-    this.still = settled ? this.still + 1 : 0;
-    if (this.still < 300) this.raf = requestAnimationFrame(() => this.tick());
+    if (moving) this.raf = requestAnimationFrame(() => this.tick());
   }
 };
 
@@ -2670,22 +2849,42 @@ var withTagEdits = (Base) => class extends Base {
 };
 
 // src/settings.js
-var import_obsidian13 = require("obsidian");
-var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
+var import_obsidian14 = require("obsidian");
+var RolloverSettingTab = class extends import_obsidian14.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.typed = {};
+  }
+  // Saved once typing pauses, not per letter: half a path must not be used as a path.
+  saveLater(key, value) {
+    this.typed[key] = value;
+    clearTimeout(this.typedTimer);
+    this.typedTimer = setTimeout(() => void this.saveTyped(), 800);
+  }
+  async saveTyped() {
+    clearTimeout(this.typedTimer);
+    if (!Object.keys(this.typed).length) return;
+    Object.assign(this.plugin.settings, this.typed);
+    this.typed = {};
+    await this.plugin.save();
+    this.plugin.refresh();
+  }
+  hide() {
+    void this.saveTyped();
+    super.hide?.();
   }
   async templateHeadings() {
     const { template } = this.plugin.dailyConfig();
     if (!template) return [];
-    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian13.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
-    if (!(file instanceof import_obsidian13.TFile)) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian14.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof import_obsidian14.TFile)) return [];
     const { lines } = splitLines(await this.app.vault.read(file));
     const levels = headingLevels(lines);
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
   }
   async display() {
+    await this.saveTyped();
     const headings = await this.templateHeadings();
     const s = this.plugin.settings;
     const el = this.containerEl;
@@ -2696,9 +2895,12 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
       this.plugin.syncRibbon();
       this.plugin.refresh();
     };
-    const toggle = (key, name, desc) => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
-    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
-    const dropdown = (key, name, desc, options, then) => new import_obsidian13.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
+    const toggle = (key, name, desc) => new import_obsidian14.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian14.Setting(el).setName(name).setDesc(desc).addText((t) => {
+      t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => this.saveLater(key, parse(v)));
+      t.inputEl.addEventListener("change", () => void this.saveTyped());
+    });
+    const dropdown = (key, name, desc, options, then) => new import_obsidian14.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
       await save(key, v);
       await then?.(v);
     }));
@@ -2744,7 +2946,7 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
     toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
-    new import_obsidian13.Setting(el).setHeading().setName("Typing");
+    new import_obsidian14.Setting(el).setHeading().setName("Typing");
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
@@ -2786,7 +2988,7 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
       "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
     );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
-    new import_obsidian13.Setting(el).setHeading().setName("Queue block");
+    new import_obsidian14.Setting(el).setHeading().setName("Queue block");
     text(
       "taskFile",
       "Task file",
@@ -2812,12 +3014,12 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
     toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
     dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
     if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
-    new import_obsidian13.Setting(el).setHeading().setName("Event log");
+    new import_obsidian14.Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
     toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
     this.clearLogButton(el);
-    new import_obsidian13.Setting(el).setHeading().setName("LLM");
+    new import_obsidian14.Setting(el).setHeading().setName("LLM");
     toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and sorts and links tasks in the graph. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown(
       "llmProvider",
@@ -2831,10 +3033,12 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
         await this.display();
       }
     );
-    const rules = new import_obsidian13.Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.").addTextArea((t) => {
+    const rules = new import_obsidian14.Setting(el).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate in the graph to apply it to older tasks.").addTextArea((t) => {
       t.inputEl.rows = 10;
-      t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => save("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+      t.setValue(s.graphPrompt || GRAPH_PROMPT).onChange((v) => this.saveLater("graphPrompt", v.trim() === GRAPH_PROMPT ? "" : v.trim()));
+      t.inputEl.addEventListener("change", () => void this.saveTyped());
     }).addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => {
+      await this.saveTyped();
       await save("graphPrompt", "");
       await this.display();
     }));
@@ -2856,7 +3060,7 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
     }
     text("llmEndpoint", "Address", "", void 0, provider.endpoint);
     text("llmModel", "Model", "", void 0, provider.model);
-    new import_obsidian13.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
+    new import_obsidian14.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
       t.inputEl.type = "password";
       t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
     });
@@ -2864,7 +3068,7 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new import_obsidian13.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
+    new import_obsidian14.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
       const reset = () => {
         armed = null;
         b.setButtonText("Clear");
@@ -2881,7 +3085,7 @@ var RolloverSettingTab = class extends import_obsidian13.PluginSettingTab {
 };
 
 // src/plugin.js
-var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian14.Plugin))))))))) {
+var RolloverPlusNextPlugin = class extends withQuickCapture(withRegenerate(withTagEdits(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian15.Plugin)))))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
@@ -2901,7 +3105,7 @@ var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph
       for (const type of ["mousedown", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
       const entry = { el, fn: () => this.renderQueue(el, limit) };
       this.renderers.add(entry);
-      await entry.fn();
+      await this.renderQueue(el, limit, true);
     });
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       void this.autoRollover(file);
@@ -2918,7 +3122,7 @@ var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph
       this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian14.moment)())?.path && file.path !== this.taskFilePath()) return;
+      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian15.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.refresh(), 300);
     }));
@@ -2947,6 +3151,7 @@ var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph
       }
     });
     this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
+    this.registerQuickCapture();
     this.registerGraph();
   }
   onunload() {
@@ -2955,13 +3160,13 @@ var RolloverPlusNextPlugin = class extends withRegenerate(withTagEdits(withGraph
   }
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new import_obsidian14.Notice("Rollover Plus Next is already moving tasks.");
+    if (this.busy) return new import_obsidian15.Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try {
       return await fn();
     } catch (error) {
       console.error(`Rollover Plus Next: ${name} failed`, error);
-      new import_obsidian14.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
+      new import_obsidian15.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
     } finally {
       this.busy = false;
     }
@@ -2986,7 +3191,8 @@ RolloverPlusNextPlugin.helpers = {
   PROVIDERS,
   mergeState,
   short,
-  blockGuard
+  blockGuard,
+  takeBack
 };
 var plugin_default = RolloverPlusNextPlugin;
 module.exports = module.exports.default;

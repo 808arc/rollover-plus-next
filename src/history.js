@@ -2,6 +2,7 @@
 import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, LOG_CAP } from "./defaults";
 import { parseTasks, flatTasks } from "./markdown";
+import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
 import { winKey } from "./sync";
 
@@ -21,13 +22,22 @@ export const withHistory = (Base) => class extends Base {
     return (notice = new Notice(frag, 8000));
   }
 
+  // changes: [{file, content: before, after}]. Only these changes are taken back; later edits stay.
   async undo(changes) {
-    for (const { file, content } of [...changes].reverse()) await this.app.vault.modify(file, content);
-    // Drop today's wins whose task is no longer done after the restore.
+    const texts = new Map(); // file → {now, next}
+    for (const { file, content, after } of [...changes].reverse()) {
+      const { now, next } = texts.get(file) || {};
+      const text = next ?? await this.app.vault.read(file);
+      const back = takeBack(content, after ?? text, text);
+      if (back === null) return new Notice("Rollover Plus Next: those lines were edited since. Nothing was undone.");
+      texts.set(file, { now: now ?? text, next: back });
+    }
     const day = isoOf();
-    for (const { file, content } of changes) {
-      const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
-      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && !done.has(x.key))) this.dropWin(file, w);
+    const done = (text, key) => flatTasks(parseTasks(text, this.settings.doneStatusMarkers)).filter((t) => t.status === "done" && t.key === key).length;
+    for (const [file, { now, next }] of texts) {
+      if (!(await this.writeIfUnchanged(file, now, next))) return new Notice(`Rollover Plus Next: ${file.path} changed meanwhile and was left as it is.`);
+      // Today's wins go if their task is open again.
+      for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && done(next, x.key) < done(now, x.key))) this.dropWin(file, w);
     }
     await this.save();
     this.refresh();
