@@ -252,6 +252,7 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 - **Show the block** [on]: off leaves the code blocks empty.
 - **Wins panel**, **Edit in the queue**, **Later button**, **Swipe for later**, **Drop button**, **Finish the parent with its last subtask** [all on]: turn off the parts you don't want.
 - **Keep earlier wins** [on]: wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as `×3`. Off shows only today's wins.
+- Each win shows a tag and the finished task under its phrase: `Shelter secured`, then `Shelter` and `pay rent completed`. The tag is the task's first `#tag`, or else its category in the [self-study graph](#self-study-graph).
 - **Win phrases** [on]: wins show the task's `%%fx: ...%%` outcome. Off shows the task text.
 - **Stock phrase for other wins** [off]: wins without an outcome show a fixed phrase, such as `Open loop closed`.
 - **Win tone** [Clinical / minimal]: the style of stock phrases and of LLM phrases.

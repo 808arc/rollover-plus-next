@@ -813,6 +813,13 @@ function classify(text) {
   }
   return { categories: categories.length ? categories : ["General"], parentCategory };
 }
+function tagOf(win, links = {}) {
+  const own = win.title.match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1];
+  const link = Object.hasOwn(links, win.key) ? links[win.key].categories : [];
+  const pick = (list) => list.find((c) => c !== "Expenses") || list[0];
+  const guess = pick(classify(win.title).categories);
+  return own || pick(link) || win.tag || (guess === "General" ? null : guess);
+}
 var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var DAY_EDGE = {
@@ -1091,17 +1098,17 @@ ${user}` }] }],
     const effect = phrase(j?.effect);
     return priority || effect ? { priority, effect } : null;
   }
-  // [{outcome, buff}] in the order of `titles`, or null
-  async describeWins(titles) {
+  // tasks: [{title, tag}] → [{outcome, buff, tag}] in the same order, or null
+  async describeWins(tasks) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. outcome = concrete positive outcome, 2-4 words, at most 30 characters. buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(titles)
+      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"tag":string,"outcome":string,"buff":string}]}, one entry per task. tag = the area of life the task belongs to: repeat the one given in brackets, or if there is none choose from ${CATEGORIES.join(", ")}. outcome = concrete positive outcome, 2-4 words, at most 30 characters, about that area rather than the chore itself (e.g. "pay rent [Shelter]" -> "Shelter secured"; "оплатить аренду [Shelter]" -> "Жильё оплачено"). buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => t.tag ? `${t.title} [${t.tag}]` : t.title))
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return titles.map((_, i) => ({ outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return tasks.map((_, i) => ({ tag: clean(byNumber.get(i + 1)?.tag, 20), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
   // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
   async connect(titles, from, size) {
@@ -1141,8 +1148,8 @@ function described(first, w) {
   const a = age(first), b = age(w);
   const i = a.findIndex((v, k) => v !== b[k]);
   if (i < 0 || a[i] > b[i]) return first;
-  const { outcome = first.outcome, buff, describedAt } = w;
-  return { ...first, outcome, ...buff && { buff }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
+  const { outcome = first.outcome, buff, tag, describedAt } = w;
+  return { ...first, outcome, ...buff && { buff }, ...tag && { tag }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
 }
 function mergeState(a = {}, b = {}) {
   const cleared = Math.max(a.cleared || 0, b.cleared || 0);
@@ -1286,7 +1293,7 @@ var withHistory = (Base) => class extends Base {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, tag: before.tag, describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -1448,6 +1455,13 @@ var withQueue = (Base) => class extends Base {
       (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
       text.createDiv({ cls: "rp-phrase", text: w.outcome });
+      const tag = tagOf(w, this.state.links);
+      const phrased = w.outcome !== w.title;
+      if (tag || phrased) {
+        const origin = text.createDiv({ cls: "rp-origin" });
+        if (tag) origin.createSpan({ cls: "rp-tag", text: tag });
+        if (phrased) origin.createSpan({ text: `${w.title} completed` });
+      }
       if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
       const note = [w.count > 1 && `×${w.count}`, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · ");
       if (note) row.createSpan({ cls: "rp-when", text: note });
@@ -2252,15 +2266,16 @@ var withRegenerate = (Base) => class extends Base {
   // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
   async describeWins(wins) {
     const { cleared } = this.state;
-    const answers = await this.llm.describeWins(wins.map((w) => w.title));
+    const answers = await this.llm.describeWins(wins.map((w) => ({ title: w.title, tag: tagOf(w, this.state.links) })));
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff } = answers[i] || {};
+      const { outcome, buff, tag } = answers[i] || {};
       if (!outcome && !buff) return;
       for (const w of this.state.wins) {
         if (w.key !== key || w.buff) continue;
         if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
         if (buff) w.buff = buff;
+        if (tag) w.tag = tag;
         w.describedAt = Date.now();
       }
     });
@@ -2289,14 +2304,15 @@ var withRegenerate = (Base) => class extends Base {
     try {
       const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
       const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
-      const jobs = [
-        ...chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length)),
-        ...this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : []
-      ];
-      if (!jobs.length) return new import_obsidian11.Notice("Nothing to regenerate yet.");
-      onProgress?.(0, jobs.length);
-      const failed = (await runParallel(jobs, AT_ONCE, onProgress)).filter((ok) => !ok).length;
-      new import_obsidian11.Notice(failed ? `Regenerated, but ${failed} of ${jobs.length} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
+      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length));
+      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : [];
+      const all = connect.length + describe.length;
+      if (!all) return new import_obsidian11.Notice("Nothing to regenerate yet.");
+      onProgress?.(0, all);
+      const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
+      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
+      const failed = results.filter((ok) => !ok).length;
+      new import_obsidian11.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
     } finally {
       this.regenerating = false;
     }

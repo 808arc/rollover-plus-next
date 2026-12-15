@@ -3,6 +3,7 @@ import { Notice, moment, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
 import { parseTokens } from "./dates";
+import { tagOf } from "./graph-data";
 import { finishWithTasks } from "./tasks-plugin";
 
 const EDITING = "[contenteditable='true']";
@@ -53,6 +54,13 @@ export const withQueue = (Base) => class extends Base {
       setIcon(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
       text.createDiv({ cls: "rp-phrase", text: w.outcome }); // one line; the full task is in the tooltip
+      const tag = tagOf(w, this.state.links);
+      const phrased = w.outcome !== w.title;
+      if (tag || phrased) {
+        const origin = text.createDiv({ cls: "rp-origin" });
+        if (tag) origin.createSpan({ cls: "rp-tag", text: tag });
+        if (phrased) origin.createSpan({ text: `${w.title} completed` });
+      }
       if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
       const note = [w.count > 1 && `×${w.count}`, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · ");
       if (note) row.createSpan({ cls: "rp-when", text: note });

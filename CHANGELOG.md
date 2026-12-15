@@ -11,6 +11,7 @@
 
 - Buffs: with the LLM on, each win gets a short line about what finishing it keeps giving you.
 - A task finished several times shows once in Wins, as `×3`.
+- Each win shows its tag and the task behind it, such as `Shelter` and `pay rent completed` under `Shelter secured`. The tag is the task's own `#tag`, or else its category, and the LLM bases the phrase on it.
 - Win phrases stay short: at most 4 words from the LLM (8 for a buff), and always one line in the panel.
 - **Regenerate connections** in the self-study graph: the LLM sorts your tasks into categories, links related ones, and describes past wins that have no buff yet. Up to five requests run at the same time.
 

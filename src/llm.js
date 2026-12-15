@@ -133,21 +133,23 @@ export class LLM {
     return priority || effect ? { priority, effect } : null;
   }
 
-  // [{outcome, buff}] in the order of `titles`, or null
-  async describeWins(titles) {
+  // tasks: [{title, tag}] → [{outcome, buff, tag}] in the same order, or null
+  async describeWins(tasks) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. '
-      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters. "
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"tag":string,"outcome":string,"buff":string}]}, one entry per task. '
+      + `tag = the area of life the task belongs to: repeat the one given in brackets, or if there is none choose from ${CATEGORIES.join(", ")}. `
+      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters, about that area rather than the chore itself "
+      + '(e.g. "pay rent [Shelter]" -> "Shelter secured"; "оплатить аренду [Shelter]" -> "Жильё оплачено"). '
       + "buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters "
       + '(e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
-      + `Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(titles),
+      + `Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => (t.tag ? `${t.title} [${t.tag}]` : t.title))),
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return titles.map((_, i) => ({ outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return tasks.map((_, i) => ({ tag: clean(byNumber.get(i + 1)?.tag, 20), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
 
   // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null

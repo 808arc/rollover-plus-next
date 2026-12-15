@@ -681,10 +681,26 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
     const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
-    assert.deepStrictEqual(rows(), ["run×2", `rentSafe home${obsidian.moment().add(-1, "day").format("D MMM")}`]);
+    assert.deepStrictEqual(rows(), ["runHealth×2", `rentShelterSafe home${obsidian.moment().add(-1, "day").format("D MMM")}`]);
     plugin.settings.keepWins = false;
     plugin.refresh(); await tick();
-    assert.deepStrictEqual(rows(), ["run"]);
+    assert.deepStrictEqual(rows(), ["runHealth"]);
+  });
+  await t("wins: the tag and the finished task stand under the phrase; the LLM gets the tag", async () => {
+    const w = (title, ts, extra) => ({ id: `w${ts}`, day: TODAY, key: title.toLowerCase(), title, outcome: title, path: TF, ts, ...extra });
+    const { plugin, el } = await setup(undefined, { llm: true, llmProvider: "anthropic", _state: {
+      wins: [w("Pay rent", 4, { outcome: "Shelter secured", buff: "b" }), w("zzz #Garden", 3, { tag: "Work" }), w("yyy", 2, { tag: "Work" }), w("xxx", 1)],
+      links: { yyy: { categories: ["Expenses", "Home"], related: [], at: 1 } },
+    } });
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => [...r.querySelectorAll(".rp-text > div")].map((d) => d.textContent)),
+      [["Shelter secured", "ShelterPay rent completed", "b"], ["zzz #Garden", "Garden"], ["yyy", "Home"], ["xxx"]]);
+    const seen = [];
+    obsidian.requestUrl = async (req) => { seen.push(JSON.parse(req.body).messages[0].content); return { status: 200, json: claude({ wins: [{ n: 1, tag: "Errands", outcome: "All clear", buff: "Free evening" }] }) }; };
+    plugin.addWin({ path: TF }, { key: "pay rent 2", title: "pay rent 2" });
+    plugin.addWin({ path: TF }, { key: "qqq", title: "qqq" });
+    await tick();
+    assert.deepStrictEqual(seen, ["1. pay rent 2 [Shelter]", "1. qqq"]);
+    assert.deepStrictEqual([plugin.state.wins.at(-1).tag, plugin.state.wins.at(-1).outcome], ["Errands", "All clear"]);
   });
   // Answers both regeneration prompts from the numbered list, after a delay.
   const llmServer = (opts = {}) => {

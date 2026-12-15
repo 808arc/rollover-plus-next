@@ -1,6 +1,6 @@
 // LLM work over the whole log: buffs for wins, categories and links for tasks. Requests run side by side.
 import { Notice } from "obsidian";
-import { buildGraph } from "./graph-data";
+import { buildGraph, tagOf } from "./graph-data";
 import { tonePhrase } from "./llm";
 
 const AT_ONCE = 5; // requests in flight
@@ -30,15 +30,16 @@ export const withRegenerate = (Base) => class extends Base {
   // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
   async describeWins(wins) {
     const { cleared } = this.state;
-    const answers = await this.llm.describeWins(wins.map((w) => w.title));
+    const answers = await this.llm.describeWins(wins.map((w) => ({ title: w.title, tag: tagOf(w, this.state.links) })));
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff } = answers[i] || {};
+      const { outcome, buff, tag } = answers[i] || {};
       if (!outcome && !buff) return;
       for (const w of this.state.wins) { // looked up again: a merge may have replaced the objects
         if (w.key !== key || w.buff) continue;
         if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
         if (buff) w.buff = buff;
+        if (tag) w.tag = tag;
         w.describedAt = Date.now();
       }
     });
@@ -70,14 +71,15 @@ export const withRegenerate = (Base) => class extends Base {
       const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
       const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task")
         .map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
-      const jobs = [
-        ...chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length)),
-        ...(this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : []),
-      ];
-      if (!jobs.length) return new Notice("Nothing to regenerate yet.");
-      onProgress?.(0, jobs.length);
-      const failed = (await runParallel(jobs, AT_ONCE, onProgress)).filter((ok) => !ok).length;
-      new Notice(failed ? `Regenerated, but ${failed} of ${jobs.length} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
+      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length));
+      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : [];
+      const all = connect.length + describe.length;
+      if (!all) return new Notice("Nothing to regenerate yet.");
+      onProgress?.(0, all);
+      const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
+      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all))); // second: phrases follow the new categories
+      const failed = results.filter((ok) => !ok).length;
+      new Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
     } finally { this.regenerating = false; }
   }
 };

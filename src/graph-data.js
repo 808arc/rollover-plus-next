@@ -32,6 +32,15 @@ export function classify(text) {
   return { categories: categories.length ? categories : ["General"], parentCategory };
 }
 
+// The tag a win shows: the task's own #tag, else its category from the graph, the LLM or its words. null = none.
+export function tagOf(win, links = {}) {
+  const own = win.title.match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1];
+  const link = Object.hasOwn(links, win.key) ? links[win.key].categories : [];
+  const pick = (list) => list.find((c) => c !== "Expenses") || list[0];
+  const guess = pick(classify(win.title).categories);
+  return own || pick(link) || win.tag || (guess === "General" ? null : guess);
+}
+
 const EXPENSE_SUBS = new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY_EDGE = {
