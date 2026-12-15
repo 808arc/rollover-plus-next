@@ -294,11 +294,12 @@ export const withQueue = (Base) => class extends Base {
     }
     if (onReroll) {
       const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
-      setIcon(b, "rotate-cw");
+      setIcon(b, "skip-forward"); // not the rotate-cw of Later for one task
       b.onclick = onReroll;
     }
-    if (hidden > 0) {
-      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": "Show all" } }).onclick = () => this.openFullList(label);
+    if (hidden > 0) { // the only count in a head: it brings up the ones not shown
+      const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
+      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }).onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
