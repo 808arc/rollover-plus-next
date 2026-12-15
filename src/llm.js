@@ -1,5 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
+import { resolveCommand } from "./device";
 import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
 
 export const PROVIDERS = {
@@ -86,8 +87,9 @@ function within(ms, promise) {
 }
 
 export class LLM {
-  constructor(settings) {
+  constructor(settings, allowProgram = async () => false) {
     this.settings = settings; // () => current settings
+    this.allowProgram = allowProgram; // (full path) => whether it may run on this device
     this.warnedAt = 0;
     this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
@@ -156,12 +158,15 @@ export class LLM {
     }
   }
 
-  runCli(s, preset, prompt) {
+  async runCli(s, preset, prompt) {
     if (!Platform.isDesktopApp) throw new Error("The CLI runner works on desktop only");
+    const file = resolveCommand(s.llmCliCommand || preset.cli);
+    if (!file) throw new Error("CLI not found");
+    if (!(await this.allowProgram(file))) throw new Error("CLI not allowed on this device");
     const { execFile } = require("child_process"); // loaded only here: mobile has no Node
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: this.timeout }, (error, stdout) =>
+      execFile(file, args, { timeout: this.timeout }, (error, stdout) =>
         // error.message would repeat the prompt, and with it the task text
         (error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)));
     });

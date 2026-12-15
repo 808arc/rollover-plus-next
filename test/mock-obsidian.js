@@ -75,8 +75,11 @@ class Vault { static recurseChildren(root, cb) { cb(root); (root.children || [])
 function makeApp(dailyFolder = "Journal") {
   const vault = makeVault();
   const wsHandlers = {};
+  const local = new Map(); // this device's storage, per vault (App.loadLocalStorage)
   const app = {
     vault,
+    loadLocalStorage: (k) => (local.has(k) ? JSON.parse(local.get(k)) : null),
+    saveLocalStorage: (k, v) => { if (v == null) local.delete(k); else local.set(k, JSON.stringify(v)); },
     metadataCache: { getFirstLinkpathDest: () => null },
     workspace: {
       on(ev, cb) { (wsHandlers[ev] ||= []).push(cb); return { ev, cb }; },

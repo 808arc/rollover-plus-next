@@ -14,6 +14,7 @@ import { withNotes } from "./notes";
 import { withRollover } from "./rollover";
 import { withHistory, winId } from "./history";
 import { withSync, mergeState } from "./sync";
+import { withDevice } from "./device";
 import { blockGuard, leaveBlock } from "./block-guard";
 import { withQueue } from "./queue";
 import { withFullList } from "./full-list";
@@ -33,7 +34,7 @@ import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))))))) {
+class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withDevice(withRollover(withNotes(Plugin))))))))))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     const { rotateWins } = saved; // 5.5.0: minutes
@@ -43,9 +44,10 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
+    this.loadDevice(saved); // the LLM command, address and key: this device's own, not data.json's
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings);
+    this.llm = new LLM(() => this.settings, (file) => this.allowProgram(file));
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;

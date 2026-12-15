@@ -1,5 +1,6 @@
 // Several devices, one vault: data.json is merged with what another device saved, never just replaced.
 import { LOG_CAP } from "./defaults";
+import { DEVICE_ONLY, withoutDevice } from "./device";
 
 const LOCAL_KEY = "rollover-plus-next-log"; // this device's own copy, outside the synced files
 const LOCAL_EVENTS = 1000;
@@ -88,8 +89,8 @@ export const withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
   absorb(data) {
     const { _state, features, ...saved } = data || {};
-    // A setting changed elsewhere is taken over, unless it was also changed here.
-    for (const [k, v] of Object.entries(saved)) if (same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
+    // A setting changed elsewhere is taken over, unless it was also changed here. What runs on this device is never taken over.
+    for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
     this.savedSettings = structuredClone(this.settings);
     Object.assign(this.state, mergeState(_state, this.state));
     return !same(mergeState(_state), mergeState(this.state));
@@ -113,9 +114,10 @@ export const withSync = (Base) => class extends Base {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
+    this.keepDevice();
     const write = async () => {
       this.absorb(await this.readData());
-      await this.saveData({ ...this.settings, _state: this.state });
+      await this.saveData({ ...(this.deviceStore() ? withoutDevice(this.settings) : this.settings), _state: this.state });
       this.keepLocal();
     };
     const run = (this.saving || Promise.resolve()).then(write);
