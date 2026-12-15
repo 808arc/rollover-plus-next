@@ -1,47 +1,7 @@
 // Self-study graph data, built from the event log and wins. Pure: no Obsidian, no plugin.
 
-// [pattern, category, parent]. Word-start matching; short stems (pr, gas, bus, ...) must be whole words.
-const CATEGORY_RULES = [
-  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
-  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
-  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
-  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
-  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
-  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
-  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
-  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
-  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
-  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
-  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null],
-];
+import { categorize } from "./categories";
 
-export const CATEGORIES = CATEGORY_RULES.map(([, name]) => name);
-
-export function classify(text) {
-  const src = String(text || "");
-  const categories = [];
-  let parentCategory = null;
-  for (const [re, cat, parent] of CATEGORY_RULES) {
-    if (!re.test(src)) continue;
-    if (!categories.includes(cat)) categories.push(cat);
-    if (parent && !parentCategory) parentCategory = parent;
-  }
-  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
-    parentCategory = "Expenses";
-  }
-  return { categories: categories.length ? categories : ["General"], parentCategory };
-}
-
-// The tag a win shows: the task's own #tag, else its category from the graph, the LLM or its words. null = none.
-export function tagOf(win, links = {}) {
-  const own = win.title.match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1];
-  const link = Object.hasOwn(links, win.key) ? links[win.key].categories : [];
-  const pick = (list) => list.find((c) => c !== "Expenses") || list[0];
-  const guess = pick(classify(win.title).categories);
-  return own || pick(link) || win.tag || (guess === "General" ? null : guess);
-}
-
-const EXPENSE_SUBS = new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY_EDGE = {
   created: "CREATED_ON", completed: "DONE_ON", dropped: "DROPPED_ON", cancelled: "CANCELLED_ON", rolled: "ROLLED_ON", skipped: "SKIPPED_ON",
@@ -79,7 +39,7 @@ function taskRecords(events) {
   return { tasks, steps };
 }
 
-// `links` = what the LLM found per task key; tasks without an entry are classified by words.
+// `links` = what the LLM found per task key; tasks without an entry are sorted by their words.
 // {exportedAt, nodes, edges, insights}
 export function buildGraph({ events = [], wins = [], links = {} } = {}) {
   const byTime = (list) => [...list].sort((a, b) => a.ts - b.ts);
@@ -102,19 +62,22 @@ export function buildGraph({ events = [], wins = [], links = {} } = {}) {
   }
 
   for (const r of tasks.values()) {
-    const link = Object.hasOwn(links, r.key) ? links[r.key] : null;
-    const { categories, parentCategory } = link ? { categories: link.categories, parentCategory: link.categories.includes("Expenses") ? "Expenses" : null } : classify(r.title);
-    Object.assign(r, { categories, parentCategory });
+    const { path: categories, area, spends, own } = categorize(r.title, r.key, links);
+    Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
-      path: r.path, source: r.source, heading: r.heading, categories, parentCategory,
+      path: r.path, source: r.source, heading: r.heading, categories,
     });
-    for (const cat of categories) {
-      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
-      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
-      addEdge(id, catId, "BELONGS_TO");
-      if (parentCategory && EXPENSE_SUBS.has(cat)) {
-        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
+    if (own) { // the user's own tree; ids are whole paths, so it cannot mix with the areas or loop
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Tag" : "Parent Hub" }));
+      ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
+      addEdge(id, ids.at(-1), "BELONGS_TO");
+    } else {
+      if (area || !spends) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (spends) {
+        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Parent Hub" });
+        addEdge(id, expenses, "BELONGS_TO");
+        addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
       }
     }
     if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
@@ -144,12 +107,10 @@ function insights(tasks) {
   const doneByCategory = {};
   const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
   for (const t of tasks) {
-    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
-      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
-      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
-    }
+    const area = t.area || "General";
+    if (t.spends) expensesBySub[area] = (expensesBySub[area] || 0) + 1;
     if (t.status !== "completed") continue;
-    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
+    doneByCategory[area] = (doneByCategory[area] || 0) + 1;
     weekdayDone[WEEKDAYS[(new Date(`${t.completed}T00:00:00`).getDay() + 6) % 7]]++;
   }
   const delays = (t) => t.rolled + t.skipped;

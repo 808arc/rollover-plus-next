@@ -25,8 +25,8 @@ function described(first, w) {
   const a = age(first), b = age(w);
   const i = a.findIndex((v, k) => v !== b[k]);
   if (i < 0 || a[i] > b[i]) return first;
-  const { outcome = first.outcome, buff, tag, describedAt } = w;
-  return { ...first, outcome, ...(buff && { buff }), ...(tag && { tag }), ...(describedAt && { describedAt }), ...(w.phrased && { phrased: true }) };
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...(buff && { buff }), ...(describedAt && { describedAt }), ...(w.phrased && { phrased: true }) };
 }
 
 // Order does not matter: merge(a, b) equals merge(b, a), so devices settle on the same log.

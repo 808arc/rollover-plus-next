@@ -11,7 +11,8 @@
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
 .rp-buff, .rp-when, .rp-origin { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .rp-tag { margin-right: var(--size-4-1); padding: 0 var(--size-4-1); border-radius: var(--radius-s); background: var(--background-modifier-hover); color: var(--text-muted); }
-.rp-phrase, .rp-origin { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-origin { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .rp-when { white-space: nowrap; }
 .rp-check { color: var(--color-green); }
 .rp-sub { padding-left: var(--size-4-6); }

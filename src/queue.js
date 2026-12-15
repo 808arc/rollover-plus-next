@@ -3,7 +3,7 @@ import { Notice, moment, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
 import { parseTokens } from "./dates";
-import { tagOf } from "./graph-data";
+import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 
 const EDITING = "[contenteditable='true']";
@@ -54,7 +54,7 @@ export const withQueue = (Base) => class extends Base {
       setIcon(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
       text.createDiv({ cls: "rp-phrase", text: w.outcome }); // one line; the full task is in the tooltip
-      const tag = tagOf(w, this.state.links);
+      const tag = categorize(w.title, w.key, this.state.links).path.join(" › ");
       const phrased = w.outcome !== w.title;
       if (tag || phrased) {
         const origin = text.createDiv({ cls: "rp-origin" });

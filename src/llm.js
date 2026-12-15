@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { CATEGORIES } from "./graph-data";
+import { AREA_PROMPT, checkArea } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -133,30 +133,31 @@ export class LLM {
     return priority || effect ? { priority, effect } : null;
   }
 
-  // tasks: [{title, tag}] → [{outcome, buff, tag}] in the same order, or null
+  // tasks: [{title, path}] → [{outcome, buff, area, spends}] in the same order, or null. path = known tags, general to specific
   async describeWins(tasks) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"tag":string,"outcome":string,"buff":string}]}, one entry per task. '
-      + `tag = the area of life the task belongs to: repeat the one given in brackets, or if there is none choose from ${CATEGORIES.join(", ")}. `
-      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters, about that area rather than the chore itself "
-      + '(e.g. "pay rent [Shelter]" -> "Shelter secured"; "оплатить аренду [Shelter]" -> "Жильё оплачено"). '
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"outcome":string,"buff":string}]}, one entry per task. '
+      + AREA_PROMPT
+      + "outcome = concrete positive outcome, 2-4 words, at most 30 characters, about the area rather than the chore itself. Tags in brackets run from general to specific: "
+      + "the outcome must fit the last one, and may play it against the broader ones with dry humour "
+      + '(e.g. "pay rent [Finances > Expenses > Shelter]" -> "Shelter secured, wallet survived"; "cook dinner [Food]" -> "Hunger defeated"; "оплатить аренду" -> "Жильё спасено"). '
       + "buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters "
       + '(e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
       + `Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(tasks.map((t) => (t.tag ? `${t.title} [${t.tag}]` : t.title))),
+      numbered(tasks.map((t) => (t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))),
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return tasks.map((_, i) => ({ tag: clean(byNumber.get(i + 1)?.tag, 20), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return tasks.map((_, i) => ({ ...checkArea(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
 
-  // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
+  // Area, spending and related tasks for titles[from … from + size - 1]: [{area, spends, related: [index]} | null], or null
   async connect(titles, from, size) {
     const j = await this.callJSON(
-      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"categories":[string],"related":[number]}]} for tasks ${from + 1} to ${from + size} only. `
-      + `categories = 1-2 of: ${CATEGORIES.join(", ")}. Invent a one-word English category only if none fits. Add Expenses when the task costs money. `
+      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"related":[number]}]} for tasks ${from + 1} to ${from + size} only. `
+      + AREA_PROMPT
       + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
       numbered(titles),
     );
@@ -164,10 +165,9 @@ export class LLM {
     const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
     return Array.from({ length: size }, (_, i) => {
       const t = byNumber.get(from + i + 1);
-      const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
-      const categories = [...new Set(list(t?.categories, 2).map((c) => clean(c, 20)).filter(Boolean))];
-      const related = [...new Set(list(t?.related, 3).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
-      return categories.length ? { categories, related } : null;
+      if (!t) return null;
+      const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return { ...checkArea(t), related };
     });
   }
 }

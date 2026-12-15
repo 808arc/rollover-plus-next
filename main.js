@@ -210,7 +210,7 @@ function build(languages) {
       if (!/\d/.test(word)) add(words2.offsets, [word], { n, unit });
     }
     for (const [key, list] of Object.entries(extra.offsets || {})) add(words2.offsets, split(list), { n: parseInt(key, 10), unit: key.split(" ")[1] });
-    for (const [rule, list] of Object.entries(extra.phrases || {})) add(words2.repeats, split(list), rule);
+    for (const [rule2, list] of Object.entries(extra.phrases || {})) add(words2.repeats, split(list), rule2);
     (extra.habit || []).forEach((word, d) => {
       habits.push(normWord(word));
       add(words2.repeats, [word], `every ${DAY_NAMES[d]}`);
@@ -784,184 +784,42 @@ var import_obsidian6 = require("obsidian");
 // src/llm.js
 var import_obsidian5 = require("obsidian");
 
-// src/graph-data.js
-var CATEGORY_RULES = [
-  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
-  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
-  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
-  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
-  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
-  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
-  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
-  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
-  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
-  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
-  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null]
+// src/categories.js
+var START2 = "(?:^|[^\\p{L}])";
+var END2 = "(?=[^\\p{L}]|$)";
+var rule = (stems, whole = "") => new RegExp(`${START2}(?:${stems}${whole && `|(?:${whole})${END2}`})`, "iu");
+var AREA_RULES = [
+  ["Shelter", rule("mortgage|apartment|landlord|аренд|оренд|квартплат|czynsz|alquiler|miete", "rent|lease|flat")],
+  ["Utilities", rule("utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|prąd")],
+  ["Food", rule("grocer|supermarket|breakfast|lunch|dinner|cook|jedzenie|zakupy|продукт|обед|ужин|завтрак", "food|milk|bread|еда|еду|market")],
+  ["Commute", rule("subway|transit|taxi|parking|commute|проезд|метро|бензин|такси", "metro|uber|fuel|train|bus|gas")],
+  ["Treats", rule("coffee|matcha|dessert|concert|кофе|десерт|подарок|кино", "kawa|treat|cake|movie|game|gift")],
+  ["Finances", rule("budget|invest|savings|налог|бюджет|вклад", "bank|tax|taxes|банк")],
+  ["Work", rule("architecture|client|career|portfolio|review|deploy|oauth|slide|invoice|report|inbox|клиент|отчёт|отчет", "deck|code|pr|api")],
+  ["Home", rule("plant|monstera|clean|laundry|полить|монстер|уборк|убрать", "dishes")],
+  ["Health", rule("stretch|hydration|dentist|doctor|workout|siłown|лікар|врач|зуб|трениров", "gym|run|walk|water|sleep|спать|уснуть")],
+  ["Learning", rule("learn|study|course|учить|выучить|курс|лекци", "book|read")],
+  ["Personal", rule("family|friend|hiking|passport|маме|позвон|друз", "call|mom|dad")]
 ];
-var CATEGORIES = CATEGORY_RULES.map(([, name]) => name);
+var AREAS = AREA_RULES.map(([name]) => name);
+var SPENDS = new RegExp(`${START2}(?:(?:pay|buy|purchase|renew|subscribe)${END2}(?! attention)|grocer|supermarket|оплат|заплат|купи|покуп|сплат|придбат|zapłac|kupić|zakupy|comprar|pagar|kaufen|bezahl|acheter|payer${END2})`, "iu");
 function classify(text) {
   const src = String(text || "");
-  const categories = [];
-  let parentCategory = null;
-  for (const [re, cat, parent] of CATEGORY_RULES) {
-    if (!re.test(src)) continue;
-    if (!categories.includes(cat)) categories.push(cat);
-    if (parent && !parentCategory) parentCategory = parent;
-  }
-  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
-    parentCategory = "Expenses";
-  }
-  return { categories: categories.length ? categories : ["General"], parentCategory };
+  return { area: AREA_RULES.find(([, re]) => re.test(src))?.[0] || null, spends: SPENDS.test(src) };
 }
-function tagOf(win, links = {}) {
-  const own = win.title.match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1];
-  const link = Object.hasOwn(links, win.key) ? links[win.key].categories : [];
-  const pick = (list) => list.find((c) => c !== "Expenses") || list[0];
-  const guess = pick(classify(win.title).categories);
-  return own || pick(link) || win.tag || (guess === "General" ? null : guess);
-}
-var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
-var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-var DAY_EDGE = {
-  created: "CREATED_ON",
-  completed: "DONE_ON",
-  dropped: "DROPPED_ON",
-  cancelled: "CANCELLED_ON",
-  rolled: "ROLLED_ON",
-  skipped: "SKIPPED_ON"
-};
-function taskRecords(events) {
-  const tasks = /* @__PURE__ */ new Map();
-  const steps = [];
-  for (const ev of events) {
-    if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
-      const renamed = tasks.get(ev.was);
-      tasks.delete(ev.was);
-      renamed.key = ev.key;
-      tasks.set(ev.key, renamed);
-    }
-    if (!tasks.has(ev.key)) {
-      tasks.set(ev.key, {
-        key: ev.key,
-        title: ev.title,
-        status: "open",
-        firstSeen: ev.day,
-        created: null,
-        completed: null,
-        rolled: 0,
-        skipped: 0,
-        path: null,
-        source: ev.from || ev.path || null,
-        heading: null,
-        parent: null
-      });
-    }
-    const r = tasks.get(ev.key);
-    if (ev.title) r.title = ev.title;
-    if (ev.path) r.path = ev.path;
-    if (ev.heading) r.heading ||= ev.heading;
-    if (ev.parent) r.parent = ev.parent;
-    if (ev.type === "created") {
-      r.created ||= ev.day;
-      r.status = "open";
-    } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
-    else if (ev.type === "completed") {
-      r.status = "completed";
-      r.completed = ev.day;
-    } else if (ev.type === "reopened") {
-      r.status = "open";
-      r.completed = null;
-    } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
-    steps.push({ ev, record: r });
-  }
-  return { tasks, steps };
-}
-function buildGraph({ events = [], wins = [], links = {} } = {}) {
-  const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
-  const nodes = /* @__PURE__ */ new Map();
-  const edges = /* @__PURE__ */ new Map();
-  const addNode = (id, type, label, meta = {}) => {
-    if (!nodes.has(id)) nodes.set(id, { id, type, label, meta });
-    return id;
-  };
-  const addEdge = (source, target, type, extra = {}) => {
-    const id = `${source}|${target}|${type}`;
-    if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
-    return edges.get(id);
-  };
-  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
-  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
-  for (const { ev, record } of steps) {
-    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
-    if (!DAY_EDGE[ev.type]) continue;
-    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
-    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
-  }
-  for (const r of tasks.values()) {
-    const link = Object.hasOwn(links, r.key) ? links[r.key] : null;
-    const { categories, parentCategory } = link ? { categories: link.categories, parentCategory: link.categories.includes("Expenses") ? "Expenses" : null } : classify(r.title);
-    Object.assign(r, { categories, parentCategory });
-    const id = addNode(`task:${r.key}`, "Task", r.title, {
-      status: r.status,
-      firstSeen: r.firstSeen,
-      created: r.created,
-      completed: r.completed,
-      rolled: r.rolled,
-      skipped: r.skipped,
-      path: r.path,
-      source: r.source,
-      heading: r.heading,
-      categories,
-      parentCategory
-    });
-    for (const cat of categories) {
-      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
-      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
-      addEdge(id, catId, "BELONGS_TO");
-      if (parentCategory && EXPENSE_SUBS.has(cat)) {
-        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
-      }
-    }
-    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
-    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
-  }
-  for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
-  for (const [key, { related }] of Object.entries(links)) {
-    if (!tasks.has(key)) continue;
-    for (const other of related) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
-  }
-  const lastWin = /* @__PURE__ */ new Map();
-  byTime2(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
-    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
-    if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
-    lastWin.set(w.day, id);
-  });
-  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
-}
-function insights(tasks) {
-  const count = (status) => tasks.filter((t) => t.status === status).length;
-  const expensesBySub = {};
-  const doneByCategory = {};
-  const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
-  for (const t of tasks) {
-    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
-      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
-      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
-    }
-    if (t.status !== "completed") continue;
-    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
-    weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
-  }
-  const delays = (t) => t.rolled + t.skipped;
-  const hotspots = tasks.filter((t) => t.status === "open" && delays(t) >= 3).sort((a, b) => delays(b) - delays(a)).slice(0, 10).map(({ title, key, rolled, skipped }) => ({ title, key, rolled, skipped }));
-  return {
-    expensesBySub,
-    doneByCategory,
-    hotspots,
-    weekdayDone,
-    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
-  };
+var AREA_PROMPT = `area = the ONE part of life the task is about, from this list only: ${AREAS.join(", ")}; "none" if unsure. spends = true only if doing the task itself pays for or buys something (pay rent, buy milk, renew a domain); false if it only involves things that cost money (clean the apartment, cook dinner, plan the budget, send an invoice). `;
+var checkArea = (answer) => ({
+  area: AREAS.find((a) => a.toLowerCase() === String(answer?.area ?? "").trim().toLowerCase()) || null,
+  spends: answer?.spends === true
+});
+var ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
+var linkOf = (links, key) => links && Object.hasOwn(links, key) && links[key].area !== void 0 ? links[key] : null;
+function categorize(title, key, links) {
+  const own = ownTag(title);
+  if (own) return { path: own, area: own.at(-1), spends: own.some((p) => /^expenses?$/iu.test(p)), own: true };
+  const { area, spends } = linkOf(links, key) || classify(title);
+  const money = spends ? ["Finances", "Expenses"] : [];
+  return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : []], area, spends, own: false };
 }
 
 // src/llm.js
@@ -1098,32 +956,31 @@ ${user}` }] }],
     const effect = phrase(j?.effect);
     return priority || effect ? { priority, effect } : null;
   }
-  // tasks: [{title, tag}] → [{outcome, buff, tag}] in the same order, or null
+  // tasks: [{title, path}] → [{outcome, buff, area, spends}] in the same order, or null. path = known tags, general to specific
   async describeWins(tasks) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"tag":string,"outcome":string,"buff":string}]}, one entry per task. tag = the area of life the task belongs to: repeat the one given in brackets, or if there is none choose from ${CATEGORIES.join(", ")}. outcome = concrete positive outcome, 2-4 words, at most 30 characters, about that area rather than the chore itself (e.g. "pay rent [Shelter]" -> "Shelter secured"; "оплатить аренду [Shelter]" -> "Жильё оплачено"). buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
-      numbered(tasks.map((t) => t.tag ? `${t.title} [${t.tag}]` : t.title))
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"area":string,"spends":boolean,"outcome":string,"buff":string}]}, one entry per task. ' + AREA_PROMPT + `outcome = concrete positive outcome, 2-4 words, at most 30 characters, about the area rather than the chore itself. Tags in brackets run from general to specific: the outcome must fit the last one, and may play it against the broader ones with dry humour (e.g. "pay rent [Finances > Expenses > Shelter]" -> "Shelter secured, wallet survived"; "cook dinner [Food]" -> "Hunger defeated"; "оплатить аренду" -> "Жильё спасено"). buff = what finishing it keeps giving the person, written like a buff description in a game, 3-8 words, at most 60 characters (e.g. "pay rent" -> "No housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Write outcome and buff in the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(tasks.map((t) => t.path?.length ? `${t.title} [${t.path.join(" > ")}]` : t.title))
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    return tasks.map((_, i) => ({ tag: clean(byNumber.get(i + 1)?.tag, 20), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    return tasks.map((_, i) => ({ ...checkArea(byNumber.get(i + 1)), outcome: phrase(byNumber.get(i + 1)?.outcome), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
   }
-  // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
+  // Area, spending and related tasks for titles[from … from + size - 1]: [{area, spends, related: [index]} | null], or null
   async connect(titles, from, size) {
     const j = await this.callJSON(
-      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"categories":[string],"related":[number]}]} for tasks ${from + 1} to ${from + size} only. categories = 1-2 of: ${CATEGORIES.join(", ")}. Invent a one-word English category only if none fits. Add Expenses when the task costs money. related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.`,
+      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"area":string,"spends":boolean,"related":[number]}]} for tasks ${from + 1} to ${from + size} only. ` + AREA_PROMPT + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
       numbered(titles)
     );
     if (!Array.isArray(j?.tasks)) return null;
     const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
     return Array.from({ length: size }, (_, i) => {
       const t = byNumber.get(from + i + 1);
-      const list = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
-      const categories = [...new Set(list(t?.categories, 2).map((c) => clean(c, 20)).filter(Boolean))];
-      const related = [...new Set(list(t?.related, 3).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
-      return categories.length ? { categories, related } : null;
+      if (!t) return null;
+      const related = [...new Set((Array.isArray(t.related) ? t.related.slice(0, 3) : []).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return { ...checkArea(t), related };
     });
   }
 };
@@ -1148,8 +1005,8 @@ function described(first, w) {
   const a = age(first), b = age(w);
   const i = a.findIndex((v, k) => v !== b[k]);
   if (i < 0 || a[i] > b[i]) return first;
-  const { outcome = first.outcome, buff, tag, describedAt } = w;
-  return { ...first, outcome, ...buff && { buff }, ...tag && { tag }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...buff && { buff }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
 }
 function mergeState(a = {}, b = {}) {
   const cleared = Math.max(a.cleared || 0, b.cleared || 0);
@@ -1293,7 +1150,7 @@ var withHistory = (Base) => class extends Base {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, tag: before.tag, describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -1455,7 +1312,7 @@ var withQueue = (Base) => class extends Base {
       (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
       const text = row.createDiv({ cls: "rp-text" });
       text.createDiv({ cls: "rp-phrase", text: w.outcome });
-      const tag = tagOf(w, this.state.links);
+      const tag = categorize(w.title, w.key, this.state.links).path.join(" › ");
       const phrased = w.outcome !== w.title;
       if (tag || phrased) {
         const origin = text.createDiv({ cls: "rp-origin" });
@@ -1968,6 +1825,152 @@ var withCapture = (Base) => class extends Base {
 
 // src/graph-view.js
 var import_obsidian10 = require("obsidian");
+
+// src/graph-data.js
+var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+var DAY_EDGE = {
+  created: "CREATED_ON",
+  completed: "DONE_ON",
+  dropped: "DROPPED_ON",
+  cancelled: "CANCELLED_ON",
+  rolled: "ROLLED_ON",
+  skipped: "SKIPPED_ON"
+};
+function taskRecords(events) {
+  const tasks = /* @__PURE__ */ new Map();
+  const steps = [];
+  for (const ev of events) {
+    if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
+      const renamed = tasks.get(ev.was);
+      tasks.delete(ev.was);
+      renamed.key = ev.key;
+      tasks.set(ev.key, renamed);
+    }
+    if (!tasks.has(ev.key)) {
+      tasks.set(ev.key, {
+        key: ev.key,
+        title: ev.title,
+        status: "open",
+        firstSeen: ev.day,
+        created: null,
+        completed: null,
+        rolled: 0,
+        skipped: 0,
+        path: null,
+        source: ev.from || ev.path || null,
+        heading: null,
+        parent: null
+      });
+    }
+    const r = tasks.get(ev.key);
+    if (ev.title) r.title = ev.title;
+    if (ev.path) r.path = ev.path;
+    if (ev.heading) r.heading ||= ev.heading;
+    if (ev.parent) r.parent = ev.parent;
+    if (ev.type === "created") {
+      r.created ||= ev.day;
+      r.status = "open";
+    } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
+    else if (ev.type === "completed") {
+      r.status = "completed";
+      r.completed = ev.day;
+    } else if (ev.type === "reopened") {
+      r.status = "open";
+      r.completed = null;
+    } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
+    steps.push({ ev, record: r });
+  }
+  return { tasks, steps };
+}
+function buildGraph({ events = [], wins = [], links = {} } = {}) {
+  const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
+  const nodes = /* @__PURE__ */ new Map();
+  const edges = /* @__PURE__ */ new Map();
+  const addNode = (id, type, label, meta = {}) => {
+    if (!nodes.has(id)) nodes.set(id, { id, type, label, meta });
+    return id;
+  };
+  const addEdge = (source, target, type, extra = {}) => {
+    const id = `${source}|${target}|${type}`;
+    if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
+    return edges.get(id);
+  };
+  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
+  for (const { ev, record } of steps) {
+    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
+    if (!DAY_EDGE[ev.type]) continue;
+    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
+    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
+  }
+  for (const r of tasks.values()) {
+    const { path: categories, area, spends, own } = categorize(r.title, r.key, links);
+    Object.assign(r, { area, spends });
+    const id = addNode(`task:${r.key}`, "Task", r.title, {
+      status: r.status,
+      firstSeen: r.firstSeen,
+      created: r.created,
+      completed: r.completed,
+      rolled: r.rolled,
+      skipped: r.skipped,
+      path: r.path,
+      source: r.source,
+      heading: r.heading,
+      categories
+    });
+    if (own) {
+      const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Tag" : "Parent Hub" }));
+      ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
+      addEdge(id, ids.at(-1), "BELONGS_TO");
+    } else {
+      if (area || !spends) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (spends) {
+        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Parent Hub" });
+        addEdge(id, expenses, "BELONGS_TO");
+        addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
+      }
+    }
+    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
+    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
+  }
+  for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
+  for (const [key, { related }] of Object.entries(links)) {
+    if (!tasks.has(key)) continue;
+    for (const other of related) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
+  }
+  const lastWin = /* @__PURE__ */ new Map();
+  byTime2(wins).forEach((w, i) => {
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
+    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
+    if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
+    lastWin.set(w.day, id);
+  });
+  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+}
+function insights(tasks) {
+  const count = (status) => tasks.filter((t) => t.status === status).length;
+  const expensesBySub = {};
+  const doneByCategory = {};
+  const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
+  for (const t of tasks) {
+    const area = t.area || "General";
+    if (t.spends) expensesBySub[area] = (expensesBySub[area] || 0) + 1;
+    if (t.status !== "completed") continue;
+    doneByCategory[area] = (doneByCategory[area] || 0) + 1;
+    weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
+  }
+  const delays = (t) => t.rolled + t.skipped;
+  const hotspots = tasks.filter((t) => t.status === "open" && delays(t) >= 3).sort((a, b) => delays(b) - delays(a)).slice(0, 10).map(({ title, key, rolled, skipped }) => ({ title, key, rolled, skipped }));
+  return {
+    expensesBySub,
+    doneByCategory,
+    hotspots,
+    weekdayDone,
+    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
+  };
+}
+
+// src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
 var SelfStudyGraphView = class extends import_obsidian10.ItemView {
   constructor(leaf, plugin) {
@@ -2266,16 +2269,17 @@ var withRegenerate = (Base) => class extends Base {
   // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
   async describeWins(wins) {
     const { cleared } = this.state;
-    const answers = await this.llm.describeWins(wins.map((w) => ({ title: w.title, tag: tagOf(w, this.state.links) })));
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(this.state.links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, this.state.links).path : [] })));
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff, tag } = answers[i] || {};
+      const { outcome, buff, area, spends } = answers[i] || {};
       if (!outcome && !buff) return;
+      if (!known[i] && !linkOf(this.state.links, key)) this.state.links[key] = { area, spends, related: [], at: Date.now() };
       for (const w of this.state.wins) {
         if (w.key !== key || w.buff) continue;
         if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
         if (buff) w.buff = buff;
-        if (tag) w.tag = tag;
         w.describedAt = Date.now();
       }
     });
@@ -2291,7 +2295,7 @@ var withRegenerate = (Base) => class extends Base {
       if (!a) return;
       const { key } = tasks[from + i];
       const related = a.related.map((n) => tasks[n].key).filter((k) => k !== key);
-      this.state.links[key] = { categories: a.categories, related, at: Date.now() };
+      this.state.links[key] = { area: a.area, spends: a.spends, related, at: Date.now() };
     });
     this.saveSoon();
     this.refresh();
@@ -2621,6 +2625,7 @@ RolloverPlusNextPlugin.helpers = {
   matchTask,
   buildGraph,
   classify,
+  categorize,
   PROVIDERS,
   mergeState,
   short,

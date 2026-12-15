@@ -5,13 +5,15 @@
 ### Changes to existing behaviour
 
 - The Wins panel also shows wins from earlier days, with their date. Turn off **Keep earlier wins** to see only today's.
+- Graph categories are stricter. A task has one area from a fixed list, and counts as an expense only if doing it pays for something: `pay rent` does, `clean the apartment` does not. Expenses sits under Finances, areas no longer sit under Expenses, and the Valuable category is gone.
+- A task's own `#tag/subtag` replaces its guessed category.
 - With the LLM on, every finished task is sent to your provider for a description, including tasks that already have an outcome. Turn off **Win phrases** to stop this.
 
 ### Added
 
 - Buffs: with the LLM on, each win gets a short line about what finishing it keeps giving you.
 - A task finished several times shows once in Wins, as `×3`.
-- Each win shows its tag and the task behind it, such as `Shelter` and `pay rent completed` under `Shelter secured`. The tag is the task's own `#tag`, or else its category, and the LLM bases the phrase on it.
+- Each win shows its tags and the task behind it, such as `Finances › Expenses › Shelter` and `pay rent completed` under `Shelter secured`. The LLM bases the phrase on the tags.
 - Win phrases stay short: at most 4 words from the LLM (8 for a buff), and always one line in the panel.
 - **Regenerate connections** in the self-study graph: the LLM sorts your tasks into categories, links related ones, and describes past wins that have no buff yet. Up to five requests run at the same time.
 

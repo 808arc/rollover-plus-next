@@ -1,6 +1,7 @@
 // LLM work over the whole log: buffs for wins, categories and links for tasks. Requests run side by side.
 import { Notice } from "obsidian";
-import { buildGraph, tagOf } from "./graph-data";
+import { categorize, linkOf, ownTag } from "./categories";
+import { buildGraph } from "./graph-data";
 import { tonePhrase } from "./llm";
 
 const AT_ONCE = 5; // requests in flight
@@ -30,16 +31,17 @@ export const withRegenerate = (Base) => class extends Base {
   // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
   async describeWins(wins) {
     const { cleared } = this.state;
-    const answers = await this.llm.describeWins(wins.map((w) => ({ title: w.title, tag: tagOf(w, this.state.links) })));
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(this.state.links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, this.state.links).path : [] })));
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
-      const { outcome, buff, tag } = answers[i] || {};
+      const { outcome, buff, area, spends } = answers[i] || {};
       if (!outcome && !buff) return;
+      if (!known[i] && !linkOf(this.state.links, key)) this.state.links[key] = { area, spends, related: [], at: Date.now() };
       for (const w of this.state.wins) { // looked up again: a merge may have replaced the objects
         if (w.key !== key || w.buff) continue;
         if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
         if (buff) w.buff = buff;
-        if (tag) w.tag = tag;
         w.describedAt = Date.now();
       }
     });
@@ -56,7 +58,7 @@ export const withRegenerate = (Base) => class extends Base {
       if (!a) return;
       const { key } = tasks[from + i];
       const related = a.related.map((n) => tasks[n].key).filter((k) => k !== key);
-      this.state.links[key] = { categories: a.categories, related, at: Date.now() };
+      this.state.links[key] = { area: a.area, spends: a.spends, related, at: Date.now() };
     });
     this.saveSoon();
     this.refresh();
