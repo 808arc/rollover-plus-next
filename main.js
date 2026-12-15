@@ -1613,6 +1613,7 @@ function sandTimer(parent) {
 var MIN_WINS = 4;
 var SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
 var ICONS = { newest: "arrow-down", oldest: "arrow-up" };
+var TITLES = { Queue: "Inbox" };
 var ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first" };
 var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
@@ -1806,16 +1807,16 @@ var withQueue = (Base) => class extends Base {
   panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const order = sort && this.settings[sort];
-    const sorted2 = order !== SORTS[sort]?.[0] && ICONS[order];
-    const head = panel.createDiv({ cls: "rp-head", text: label });
+    const head = panel.createDiv({ cls: "rp-head", text: TITLES[label] || label });
     const ago = Date.now() - (this.sortedAt[sort] || 0);
     if (ago < SAID) {
       const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
       said.style.animationDelay = `${-ago}ms`;
     }
     if (sort) {
-      const b = head.createEl("button", { cls: sorted2 ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
-      (0, import_obsidian9.setIcon)(b, sorted2 || "arrow-up-down");
+      const b = head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      if (ICONS[order]) (0, import_obsidian9.setIcon)(b, ICONS[order]);
+      else b.setText("!");
       b.onclick = () => this.nextSort(sort);
     }
     if (timer) {
@@ -2056,7 +2057,7 @@ var ListModal = class extends import_obsidian10.Modal {
     Object.assign(this, { plugin, label });
   }
   onOpen() {
-    this.titleEl?.setText(this.label);
+    this.titleEl?.setText(TITLES[this.label] || this.label);
     this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label) };
     this.plugin.renderers.add(this.entry);
     void this.entry.fn();

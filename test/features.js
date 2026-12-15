@@ -1109,7 +1109,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(await press(), "becda", "newest: typed, then dated, then by line");
     assert.ok(/newest first/i.test(el.querySelector(".rp-head").textContent));
     plugin.sortedAt.queueSort -= 3000; plugin.refresh(); await tick();
-    assert.ok(!/first/i.test(el.querySelector(".rp-head").textContent) && el.querySelector(".rp-sort.is-sorted"), "the words go away, the arrow stays");
+    assert.ok(!/first/i.test(el.querySelector(".rp-head").textContent), "the words go away");
     assert.strictEqual(await press(), "adceb", "oldest is the exact reverse");
     assert.strictEqual((await plugin.loadData()).queueSort, "oldest", "remembered");
     plugin.state.skips = { [TODAY]: { a: 1 } };

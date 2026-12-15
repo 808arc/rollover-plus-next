@@ -1,12 +1,12 @@
 // All tasks or all wins in a window: what the number at the top of a list opens.
 import { Modal } from "obsidian";
 import { count } from "./defaults";
-import { EDITING } from "./queue";
+import { EDITING, TITLES } from "./queue";
 
 class ListModal extends Modal {
   constructor(app, plugin, label) { super(app); Object.assign(this, { plugin, label }); }
   onOpen() {
-    this.titleEl?.setText(this.label);
+    this.titleEl?.setText(TITLES[this.label] || this.label);
     this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label) };
     this.plugin.renderers.add(this.entry); // redrawn together with the blocks
     void this.entry.fn();

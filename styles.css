@@ -31,7 +31,8 @@
 .rp-item { touch-action: pan-y; }
 .rp-head button:first-of-type { margin-left: auto; }
 .rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
-.rp-dash .rp-sort.is-sorted { opacity: 1; color: var(--interactive-accent); }
+.rp-dash .rp-sort { font-size: var(--font-ui-medium); font-weight: var(--font-bold); }
+.rp-dash .rp-sort:hover, .rp-dash .rp-sort:focus-visible { color: var(--text-normal); }
 .rp-said { white-space: pre; color: var(--interactive-accent); animation: rp-said 2.5s ease-in forwards; }
 @keyframes rp-said { 0%, 45% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { @keyframes rp-said { 0%, 45% { opacity: 1; } 100% { opacity: 0; } } }

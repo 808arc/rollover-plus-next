@@ -11,6 +11,7 @@ const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
 // The orders each sort button goes through, its setting first. The usual order has no mark.
 const SORTS = { queueSort: ["priority", "newest", "oldest"], winSort: ["newest", "oldest"] };
 const ICONS = { newest: "arrow-down", oldest: "arrow-up" };
+export const TITLES = { Queue: "Inbox" }; // what the block calls it
 const ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first" };
 const SAID = 2500; // ms the new order is shown for
 const CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/; // written by the Tasks plugin
@@ -209,16 +210,16 @@ export const withQueue = (Base) => class extends Base {
   panel(grid, label, { hidden = 0, sort, timer, onReroll } = {}) {
     const panel = grid.createDiv({ cls: "rp-panel" });
     const order = sort && this.settings[sort];
-    const sorted = order !== SORTS[sort]?.[0] && ICONS[order]; // not the usual order: the arrow stays coloured
-    const head = panel.createDiv({ cls: "rp-head", text: label });
+    const head = panel.createDiv({ cls: "rp-head", text: TITLES[label] || label });
     const ago = Date.now() - (this.sortedAt[sort] || 0);
     if (ago < SAID) { // says the new order, then fades; a redraw meanwhile goes on where it was
       const said = head.createSpan({ cls: "rp-said", text: ` · ${ORDERS[order] || ORDERS.priority}` });
       said.style.animationDelay = `${-ago}ms`;
     }
     if (sort) {
-      const b = head.createEl("button", { cls: sorted ? "clickable-icon rp-sort is-sorted" : "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
-      setIcon(b, sorted || "arrow-up-down");
+      const b = head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      if (ICONS[order]) setIcon(b, ICONS[order]);
+      else b.setText("!"); // by priority, as it is typed
       b.onclick = () => this.nextSort(sort);
     }
     if (timer) {
