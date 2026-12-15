@@ -29,8 +29,7 @@ export async function runParallel(jobs, limit, onDone = () => {}) {
 
 export const withRegenerate = (Base) => class extends Base {
   // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
-  async describeWins(wins) {
-    const { cleared } = this.state;
+  async describeWins(wins, cleared = this.state.cleared) {
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(this.state.links, w.key)));
     const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, this.state.links).path : [] })));
     if (!answers || this.state.cleared !== cleared) return false;
@@ -50,8 +49,7 @@ export const withRegenerate = (Base) => class extends Base {
     return true;
   }
 
-  async connectTasks(tasks, from, size) {
-    const { cleared } = this.state;
+  async connectTasks(tasks, from, size, cleared) {
     const answers = await this.llm.connect(tasks.map((t) => t.title), from, size);
     if (!answers || this.state.cleared !== cleared) return false;
     answers.forEach((a, i) => {
@@ -73,8 +71,9 @@ export const withRegenerate = (Base) => class extends Base {
       const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
       const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task")
         .map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
-      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length));
-      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : [];
+      const { cleared } = this.state; // nothing is written if the log is cleared meanwhile
+      const connect = chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length, cleared));
+      const describe = this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared)) : [];
       const all = connect.length + describe.length;
       if (!all) return new Notice("Nothing to regenerate yet.");
       onProgress?.(0, all);
