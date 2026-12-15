@@ -43,6 +43,7 @@ export const DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  keepWins: true, // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,
   llm: false, // off = no network requests at all

@@ -15,6 +15,8 @@ const CATEGORY_RULES = [
   [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null],
 ];
 
+export const CATEGORIES = CATEGORY_RULES.map(([, name]) => name);
+
 export function classify(text) {
   const src = String(text || "");
   const categories = [];
@@ -68,8 +70,9 @@ function taskRecords(events) {
   return { tasks, steps };
 }
 
+// `links` = what the LLM found per task key; tasks without an entry are classified by words.
 // {exportedAt, nodes, edges, insights}
-export function buildGraph({ events = [], wins = [] } = {}) {
+export function buildGraph({ events = [], wins = [], links = {} } = {}) {
   const byTime = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = new Map();
   const edges = new Map();
@@ -90,7 +93,8 @@ export function buildGraph({ events = [], wins = [] } = {}) {
   }
 
   for (const r of tasks.values()) {
-    const { categories, parentCategory } = classify(r.title);
+    const link = Object.hasOwn(links, r.key) ? links[r.key] : null;
+    const { categories, parentCategory } = link ? { categories: link.categories, parentCategory: link.categories.includes("Expenses") ? "Expenses" : null } : classify(r.title);
     Object.assign(r, { categories, parentCategory });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
@@ -109,9 +113,14 @@ export function buildGraph({ events = [], wins = [] } = {}) {
   }
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
 
+  for (const [key, { related }] of Object.entries(links)) {
+    if (!tasks.has(key)) continue;
+    for (const other of related) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
+  }
+
   const lastWin = new Map();
   byTime(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome });
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome, ...(w.buff ? { buff: w.buff } : {}) });
     if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);

@@ -57,28 +57,18 @@ export const withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.saveSoon();
     this.refresh();
-    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
-  }
-
-  // The win is already listed; the LLM phrase replaces its text when it arrives.
-  async phraseWin(win) {
-    const outcome = await this.llm.winOutcome(win.title);
-    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win)); // a merge may have replaced it
-    if (!now) return;
-    now.outcome = outcome;
-    now.phrased = true;
-    this.saveSoon();
-    this.refresh();
+    if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]); // added when it arrives
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }

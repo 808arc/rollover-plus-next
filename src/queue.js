@@ -1,5 +1,5 @@
 // The ```rollover-plus``` Queue/Wins block.
-import { Notice, setIcon } from "obsidian";
+import { Notice, moment, setIcon } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody } from "./markdown";
 import { parseTokens } from "./dates";
@@ -31,7 +31,13 @@ export const withQueue = (Base) => class extends Base {
       .filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today))
       .sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority)
         || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today)
+    const stacks = new Map(); // one row per task: its latest win and how often it was won
+    for (const w of this.state.wins) {
+      if (w.day !== today && !s.keepWins) continue;
+      const old = stacks.get(w.key);
+      stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
+    }
+    const wins = [...stacks.values()]
       .sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
 
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
@@ -45,7 +51,11 @@ export const withQueue = (Base) => class extends Base {
     for (const w of wins.slice(0, limit)) {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
       setIcon(row.createSpan({ cls: "rp-check" }), "check");
-      row.createSpan({ cls: "rp-text", text: w.outcome });
+      const text = row.createDiv({ cls: "rp-text" });
+      text.createDiv({ text: w.outcome });
+      if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
+      const note = [w.count > 1 && `×${w.count}`, w.day !== today && moment(w.day).format("D MMM")].filter(Boolean).join(" · ");
+      if (note) row.createSpan({ cls: "rp-when", text: note });
       if (wins.length > limit) row.onclick = () => this.reviewWin(w);
     }
   }

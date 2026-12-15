@@ -4,6 +4,7 @@ import { LOG_CAP } from "./defaults";
 const LOCAL_KEY = "rollover-plus-next-log"; // this device's own copy, outside the synced files
 const LOCAL_EVENTS = 1000;
 const GONE_CAP = 500;
+const LINKS_CAP = 1000;
 
 // The same task finished on the same day in the same note is one win, whichever device recorded it.
 export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
@@ -16,6 +17,16 @@ function mergeCounts(a = {}, b = {}) {
   if (!day) return {};
   const x = a[day] || {}, y = b[day] || {};
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+
+// Of two versions of one win, the description written last.
+function described(first, w) {
+  const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""]; // phrased: 5.3
+  const a = age(first), b = age(w);
+  const i = a.findIndex((v, k) => v !== b[k]);
+  if (i < 0 || a[i] > b[i]) return first;
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...(buff && { buff }), ...(describedAt && { describedAt }), ...(w.phrased && { phrased: true }) };
 }
 
 // Order does not matter: merge(a, b) equals merge(b, a), so devices settle on the same log.
@@ -35,13 +46,20 @@ export function mergeState(a = {}, b = {}) {
     if (!kept(w) || (gone.has(k) && (w.ts || 0) <= gone.get(k))) continue;
     const first = wins.get(k);
     if (!first) wins.set(k, w);
-    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+    else wins.set(k, described(first, w));
   }
 
   const events = new Map();
   for (const e of [...(a.events || []), ...(b.events || [])]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
 
+  const links = new Map();
+  for (const [k, l] of [...Object.entries(a.links || {}), ...Object.entries(b.links || {})]) {
+    const old = links.get(k);
+    if (l.at > cleared && (!old || l.at > old.at || (l.at === old.at && JSON.stringify(l) > JSON.stringify(old)))) links.set(k, l);
+  }
+
   return {
+    links: sorted([...links].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP)),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),

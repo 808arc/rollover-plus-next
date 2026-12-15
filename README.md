@@ -251,6 +251,7 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 - **Visible tasks** [4]: how many tasks each list in the block shows by default. A `limit:` line in the block overrides it. Allowed values are 1 to 99.
 - **Show the block** [on]: off leaves the code blocks empty.
 - **Wins panel**, **Edit in the queue**, **Later button**, **Swipe for later**, **Drop button**, **Finish the parent with its last subtask** [all on]: turn off the parts you don't want.
+- **Keep earlier wins** [on]: wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as `×3`. Off shows only today's wins.
 - **Win phrases** [on]: wins show the task's `%%fx: ...%%` outcome. Off shows the task text.
 - **Stock phrase for other wins** [off]: wins without an outcome show a fixed phrase, such as `Open loop closed`.
 - **Win tone** [Clinical / minimal]: the style of stock phrases and of LLM phrases.
@@ -280,7 +281,8 @@ Run **Export event log (JSON)** from the command palette to save them as `rollov
 
 - Click a node to see its details, or drag it. The buttons at the top show or hide each kind of node.
 - **Insights** lists expenses by type, finished tasks by category and weekday, and hotspots: open tasks that were postponed or rolled over three times or more.
-- Categories such as Shelter, Food, Work or Health are guessed from words in the task text, mostly English, with some Russian, Ukrainian and Polish.
+- **Regenerate connections** asks the LLM to sort your tasks into categories and link related ones, shown as coloured lines. It also describes past wins that have no buff yet. It covers the 300 newest tasks and runs up to five requests at once. If some fail, the rest are kept, and you can press it again. It needs the [LLM](#llm-optional) to be on.
+- Until you regenerate, categories such as Shelter, Food, Work or Health are guessed from words in the task text, mostly English, with some Russian, Ukrainian and Polish.
 
 **Export self-study graph (JSON)** saves it as `self-study-graph-YYYY-MM-DD.json` in the export folder.
 
@@ -291,7 +293,8 @@ This is off by default, and while it is off the plugin sends nothing over the ne
 When it is on:
 
 - a task you type gets a suggested priority and outcome, unless it already has them;
-- a win without an outcome gets a short phrase in the **Win tone**.
+- a win gets a buff, one line about what finishing it keeps giving you, and a short phrase if it has no outcome. Both use the **Win tone**. A repeated task keeps the buff it already has;
+- **Regenerate connections** in the [self-study graph](#self-study-graph) sends the text of your 300 newest tasks and of wins without a buff.
 
 Tasks are saved first and the suggestion is added when it arrives, so a slow or failed request changes nothing.
 

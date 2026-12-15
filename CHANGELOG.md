@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.4.0
+
+### Changes to existing behaviour
+
+- The Wins panel also shows wins from earlier days, with their date. Turn off **Keep earlier wins** to see only today's.
+- With the LLM on, every finished task is sent to your provider for a description, including tasks that already have an outcome. Turn off **Win phrases** to stop this.
+
+### Added
+
+- Buffs: with the LLM on, each win gets a short line about what finishing it keeps giving you.
+- A task finished several times shows once in Wins, as `×3`.
+- **Regenerate connections** in the self-study graph: the LLM sorts your tasks into categories, links related ones, and describes past wins that have no buff yet. Up to five requests run at the same time.
+
+### Fixed
+
+- The self-study graph pushed connected nodes into the corners instead of pulling them together.
+
 ## 5.3.0
 
 The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next`. Obsidian treats it as a different plugin: copy `data.json` from the old folder to keep your settings, and set your hotkeys again. See **Moving from Rollover Plus** in the README.

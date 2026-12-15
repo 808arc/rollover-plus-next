@@ -656,10 +656,105 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   });
   await t("LLM on: win phrase replaces the title; gemini key stays out of the URL", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] lunch\n", { llm: true, llmProvider: "gemini", llmApiKey: "secret" });
-    reply({ candidates: [{ content: { parts: [{ text: '{"outcome":"Well fed"}' }] } }] });
+    reply({ candidates: [{ content: { parts: [{ text: '{"wins":[{"n":1,"outcome":"Well fed","buff":"Energy for the whole afternoon"}]}' }] } }] });
     await tickBox(el.querySelector(".rp-row input"));
     assert.strictEqual(plugin.state.wins[0].outcome, "Well fed");
     assert.ok(el.querySelector(".rp-win").textContent.includes("Well fed") && !reply.calls[0].url.includes("secret"));
+  });
+  await t("wins: earlier days stay, repeats stack, buffs show; off shows today only", async () => {
+    const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
+    const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
+    const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
+    assert.deepStrictEqual(rows(), ["run×2", `rentSafe home${obsidian.moment().add(-1, "day").format("D MMM")}`]);
+    plugin.settings.keepWins = false;
+    plugin.refresh(); await tick();
+    assert.deepStrictEqual(rows(), ["run"]);
+  });
+  // Answers both regeneration prompts from the numbered list, after a delay.
+  const llmServer = (opts = {}) => {
+    const seen = { now: 0, most: 0, bodies: [] };
+    obsidian.requestUrl = async (req) => {
+      seen.bodies.push(JSON.parse(req.body));
+      seen.most = Math.max(seen.most, ++seen.now);
+      await tick(15);
+      seen.now--;
+      const { system, messages } = seen.bodies.at(-1) && JSON.parse(req.body);
+      if (opts.fail?.(system)) return { status: 500, json: null };
+      const range = system.match(/for tasks (\d+) to (\d+) only/);
+      const count = messages[0].content.split("\n").length;
+      const json = range
+        ? { tasks: Array.from({ length: range[2] - range[1] + 1 }, (_, i) => ({ n: +range[1] + i, categories: ["Garden"], related: [1, 999, +range[1] + i] })) }
+        : { wins: Array.from({ length: count }, (_, i) => ({ n: i + 1, outcome: `O${i}`, buff: `B${i}` })) };
+      return { status: 200, json: claude(json) };
+    };
+    return seen;
+  };
+  const past = () => {
+    const events = [], wins = [];
+    for (let i = 0; i < 45; i++) {
+      events.push({ ts: i + 1, day: D(-1), type: "completed", key: `t${i}`, title: `t${i}`, path: TF });
+      wins.push({ id: `w${i}`, day: D(-1), key: `t${i}`, title: `t${i}`, outcome: i ? `t${i}` : "own effect", path: TF, ts: i + 1 });
+    }
+    return { llm: true, llmProvider: "anthropic", llmApiKey: "k", _state: { events, wins } };
+  };
+  await t("graph: linked nodes settle near each other, inside the canvas", async () => {
+    const { plugin } = await setup(undefined, past());
+    const view = plugin.views["rollover-plus-graph"]({});
+    await view.onOpen();
+    Object.defineProperty(view.canvas, "isConnected", { value: true });
+    const real = window.requestAnimationFrame, frame = global.requestAnimationFrame;
+    const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+    view.canvas.getContext = () => ctx;
+    global.requestAnimationFrame = window.requestAnimationFrame = () => 1;
+    const keep = { status: "open" };
+    view.graph = { nodes: ["a", "b", "c"].map((id) => ({ id, type: "Task", label: id, meta: keep })), edges: [{ source: "a", target: "b", type: "RELATED_TO" }], insights: view.graph.insights };
+    view.pos = new Map([["a", { x: 40, y: 40, vx: 0, vy: 0 }], ["b", { x: 600, y: 400, vx: 0, vy: 0 }], ["c", { x: 40, y: 40, vx: 0, vy: 0 }]]);
+    for (let i = 0; i < 600; i++) view.tick();
+    global.requestAnimationFrame = frame; window.requestAnimationFrame = real;
+    const gap = (p, q) => Math.hypot(view.pos.get(p).x - view.pos.get(q).x, view.pos.get(p).y - view.pos.get(q).y);
+    assert.ok(gap("a", "b") > 40 && gap("a", "b") < 220, `a-b ${gap("a", "b")}`);
+    assert.ok(gap("a", "c") > 40, `a-c ${gap("a", "c")}`);
+  });
+  await t("regenerate: requests run in parallel and fill buffs, categories and links", async () => {
+    const { plugin } = await setup(undefined, past());
+    const seen = llmServer(), steps = [];
+    await Promise.all([plugin.regenerate((n, all) => steps.push(`${n}/${all}`)), plugin.regenerate()]); // a second press does nothing
+    assert.strictEqual(seen.bodies.length, 3 + 5);
+    assert.strictEqual(seen.most, 5);
+    assert.strictEqual(steps.at(-1), "8/8");
+    assert.ok(plugin.state.wins.every((w) => /^B\d$/.test(w.buff)));
+    assert.deepStrictEqual([plugin.state.wins[0].outcome, plugin.state.wins[1].outcome], ["own effect", "O1"]);
+    const g = buildGraph(plugin.state);
+    assert.ok(g.nodes.some((n) => n.id === "cat:Garden") && !g.nodes.some((n) => n.id === "cat:General"));
+    assert.strictEqual(g.edges.filter((e) => e.type === "RELATED_TO").length, 44); // to t0; unknown numbers and itself ignored
+    plugin.addWin({ path: TF }, { key: "t3", title: "t3" }); // won again: no new request
+    assert.strictEqual(plugin.state.wins.at(-1).buff, "B3");
+    assert.strictEqual(seen.bodies.length, 8);
+  });
+  await t("regenerate: a failed request keeps the rest; clearing meanwhile brings nothing back; off sends nothing", async () => {
+    const a = await setup(undefined, past());
+    llmServer({ fail: (system) => /tasks 21 to 40/.test(system) });
+    await a.plugin.regenerate();
+    assert.strictEqual(Object.keys(a.plugin.state.links).length, 25);
+    assert.ok(notices.some((n) => String(n?.message ?? n).includes("1 of 8")), "says what failed");
+    const b = await setup(undefined, past());
+    llmServer();
+    const run = b.plugin.regenerate();
+    await b.plugin.clearLog(); await run;
+    assert.deepStrictEqual([b.plugin.state.links, b.plugin.state.wins], [{}, []]);
+    const c = await setup(undefined, { ...past(), llm: false });
+    const seen = llmServer();
+    await c.plugin.regenerate();
+    assert.strictEqual(seen.bodies.length, 0);
+  });
+  await t("sync: buffs and links merge the same from both sides", () => {
+    const w = { id: "w1", day: TODAY, key: "a", title: "a", outcome: "a", path: TF, ts: 5 };
+    const x = { wins: [{ ...w, buff: "old", describedAt: 10 }], links: { a: { categories: ["Home"], related: [], at: 10 } } };
+    const y = { wins: [{ ...w, outcome: "New", buff: "new", describedAt: 20 }], links: { a: { categories: ["Work"], related: [], at: 20 }, b: { categories: ["Food"], related: ["a"], at: 1 } } };
+    const m = mergeState(x, y);
+    assert.deepStrictEqual(m, mergeState(y, x));
+    assert.deepStrictEqual([m.wins[0].buff, m.wins[0].outcome, m.links.a.categories[0], Object.keys(m.links).length], ["new", "New", "Work", 2]);
+    assert.strictEqual(mergeState(x, { wins: [w] }).wins[0].buff, "old");
   });
   await t("LLM down or refusing: task and win are kept as typed", async () => {
     for (const fake of [() => reply(null, 500), () => reply({ content: [], stop_reason: "refusal" }), () => { obsidian.requestUrl = async () => { throw new Error("offline"); }; }]) {

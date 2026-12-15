@@ -23,7 +23,7 @@ __export(plugin_exports, {
   default: () => plugin_default
 });
 module.exports = __toCommonJS(plugin_exports);
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/defaults.js
 var import_obsidian = require("obsidian");
@@ -293,6 +293,8 @@ var DEFAULTS = {
   dropTasks: true,
   completeParent: true,
   winPhrases: true,
+  keepWins: true,
+  // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,
   llm: false,
@@ -781,6 +783,181 @@ var import_obsidian6 = require("obsidian");
 
 // src/llm.js
 var import_obsidian5 = require("obsidian");
+
+// src/graph-data.js
+var CATEGORY_RULES = [
+  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
+  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
+  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
+  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
+  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
+  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
+  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
+  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
+  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
+  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
+  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null]
+];
+var CATEGORIES = CATEGORY_RULES.map(([, name]) => name);
+function classify(text) {
+  const src = String(text || "");
+  const categories = [];
+  let parentCategory = null;
+  for (const [re, cat, parent] of CATEGORY_RULES) {
+    if (!re.test(src)) continue;
+    if (!categories.includes(cat)) categories.push(cat);
+    if (parent && !parentCategory) parentCategory = parent;
+  }
+  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
+    parentCategory = "Expenses";
+  }
+  return { categories: categories.length ? categories : ["General"], parentCategory };
+}
+var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
+var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+var DAY_EDGE = {
+  created: "CREATED_ON",
+  completed: "DONE_ON",
+  dropped: "DROPPED_ON",
+  cancelled: "CANCELLED_ON",
+  rolled: "ROLLED_ON",
+  skipped: "SKIPPED_ON"
+};
+function taskRecords(events) {
+  const tasks = /* @__PURE__ */ new Map();
+  const steps = [];
+  for (const ev of events) {
+    if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
+      const renamed = tasks.get(ev.was);
+      tasks.delete(ev.was);
+      renamed.key = ev.key;
+      tasks.set(ev.key, renamed);
+    }
+    if (!tasks.has(ev.key)) {
+      tasks.set(ev.key, {
+        key: ev.key,
+        title: ev.title,
+        status: "open",
+        firstSeen: ev.day,
+        created: null,
+        completed: null,
+        rolled: 0,
+        skipped: 0,
+        path: null,
+        source: ev.from || ev.path || null,
+        heading: null,
+        parent: null
+      });
+    }
+    const r = tasks.get(ev.key);
+    if (ev.title) r.title = ev.title;
+    if (ev.path) r.path = ev.path;
+    if (ev.heading) r.heading ||= ev.heading;
+    if (ev.parent) r.parent = ev.parent;
+    if (ev.type === "created") {
+      r.created ||= ev.day;
+      r.status = "open";
+    } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
+    else if (ev.type === "completed") {
+      r.status = "completed";
+      r.completed = ev.day;
+    } else if (ev.type === "reopened") {
+      r.status = "open";
+      r.completed = null;
+    } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
+    steps.push({ ev, record: r });
+  }
+  return { tasks, steps };
+}
+function buildGraph({ events = [], wins = [], links = {} } = {}) {
+  const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
+  const nodes = /* @__PURE__ */ new Map();
+  const edges = /* @__PURE__ */ new Map();
+  const addNode = (id, type, label, meta = {}) => {
+    if (!nodes.has(id)) nodes.set(id, { id, type, label, meta });
+    return id;
+  };
+  const addEdge = (source, target, type, extra = {}) => {
+    const id = `${source}|${target}|${type}`;
+    if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
+    return edges.get(id);
+  };
+  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
+  for (const { ev, record } of steps) {
+    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
+    if (!DAY_EDGE[ev.type]) continue;
+    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
+    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
+  }
+  for (const r of tasks.values()) {
+    const link = Object.hasOwn(links, r.key) ? links[r.key] : null;
+    const { categories, parentCategory } = link ? { categories: link.categories, parentCategory: link.categories.includes("Expenses") ? "Expenses" : null } : classify(r.title);
+    Object.assign(r, { categories, parentCategory });
+    const id = addNode(`task:${r.key}`, "Task", r.title, {
+      status: r.status,
+      firstSeen: r.firstSeen,
+      created: r.created,
+      completed: r.completed,
+      rolled: r.rolled,
+      skipped: r.skipped,
+      path: r.path,
+      source: r.source,
+      heading: r.heading,
+      categories,
+      parentCategory
+    });
+    for (const cat of categories) {
+      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
+      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
+      addEdge(id, catId, "BELONGS_TO");
+      if (parentCategory && EXPENSE_SUBS.has(cat)) {
+        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
+      }
+    }
+    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
+    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
+  }
+  for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
+  for (const [key, { related }] of Object.entries(links)) {
+    if (!tasks.has(key)) continue;
+    for (const other of related) if (tasks.has(other)) addEdge(...[`task:${key}`, `task:${other}`].sort(), "RELATED_TO");
+  }
+  const lastWin = /* @__PURE__ */ new Map();
+  byTime2(wins).forEach((w, i) => {
+    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome, ...w.buff ? { buff: w.buff } : {} });
+    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
+    if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
+    lastWin.set(w.day, id);
+  });
+  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+}
+function insights(tasks) {
+  const count = (status) => tasks.filter((t) => t.status === status).length;
+  const expensesBySub = {};
+  const doneByCategory = {};
+  const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
+  for (const t of tasks) {
+    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
+      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
+      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
+    }
+    if (t.status !== "completed") continue;
+    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
+    weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
+  }
+  const delays = (t) => t.rolled + t.skipped;
+  const hotspots = tasks.filter((t) => t.status === "open" && delays(t) >= 3).sort((a, b) => delays(b) - delays(a)).slice(0, 10).map(({ title, key, rolled, skipped }) => ({ title, key, rolled, skipped }));
+  return {
+    expensesBySub,
+    doneByCategory,
+    hotspots,
+    weekdayDone,
+    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
+  };
+}
+
+// src/llm.js
 var PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
   anthropic: { label: "Anthropic Claude API", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-haiku-5-5" },
@@ -799,7 +976,7 @@ var TONE_STYLE = {
   warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')"
 };
 var PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-var MAX_TOKENS = 2048;
+var MAX_TOKENS = 4096;
 function tonePhrase(title, tone) {
   const ru = /[а-яё]/iu.test(title);
   if (tone === "rpg") return ru ? "+20 XP · Квест закрыт" : "+20 XP · Quest Cleared";
@@ -813,7 +990,8 @@ function parseJSON(text) {
     return null;
   }
 }
-var clean = (value) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || null;
+var clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 var LLM = class {
   constructor(settings) {
     this.settings = settings;
@@ -880,7 +1058,7 @@ ${user}` }] }],
     const { execFile } = require("child_process");
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 3e4 }, (error, stdout) => (
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: 12e4 }, (error, stdout) => (
         // error.message would repeat the prompt, and with it the task text
         error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)
       ));
@@ -896,14 +1074,33 @@ ${user}` }] }],
     const effect = clean(j?.effect);
     return priority || effect ? { priority, effect } : null;
   }
-  async winOutcome(title) {
+  // [{outcome, buff}] in the order of `titles`, or null
+  async describeWins(titles) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `Return ONLY JSON {"outcome":"..."} with a 2-4 word concrete positive outcome in the EXACT SAME LANGUAGE as the task. Style: ${style}`,
-      `Completed task: ${title}`
+      `The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. outcome = 2-4 word concrete positive outcome. buff = what finishing it keeps giving the person, written like a buff description in a game, 4-10 words (e.g. "pay rent" -> "A safe home, no housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(titles)
     );
-    return clean(j?.outcome);
+    if (!Array.isArray(j?.wins)) return null;
+    const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
+    return titles.map((_, i) => ({ outcome: clean(byNumber.get(i + 1)?.outcome), buff: clean(byNumber.get(i + 1)?.buff, 90) }));
+  }
+  // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
+  async connect(titles, from, size) {
+    const j = await this.callJSON(
+      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"categories":[string],"related":[number]}]} for tasks ${from + 1} to ${from + size} only. categories = 1-2 of: ${CATEGORIES.join(", ")}. Invent a one-word English category only if none fits. Add Expenses when the task costs money. related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.`,
+      numbered(titles)
+    );
+    if (!Array.isArray(j?.tasks)) return null;
+    const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
+    return Array.from({ length: size }, (_, i) => {
+      const t = byNumber.get(from + i + 1);
+      const list = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
+      const categories = [...new Set(list(t?.categories, 2).map((c) => clean(c, 20)).filter(Boolean))];
+      const related = [...new Set(list(t?.related, 3).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return categories.length ? { categories, related } : null;
+    });
   }
 };
 
@@ -911,6 +1108,7 @@ ${user}` }] }],
 var LOCAL_KEY = "rollover-plus-next-log";
 var LOCAL_EVENTS = 1e3;
 var GONE_CAP = 500;
+var LINKS_CAP = 1e3;
 var winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 var eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
 var byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
@@ -920,6 +1118,14 @@ function mergeCounts(a = {}, b = {}) {
   if (!day) return {};
   const x = a[day] || {}, y = b[day] || {};
   return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+function described(first, w) {
+  const age = (x) => [x.describedAt || 0, x.phrased ? 1 : 0, x.buff || "", x.outcome || ""];
+  const a = age(first), b = age(w);
+  const i = a.findIndex((v, k) => v !== b[k]);
+  if (i < 0 || a[i] > b[i]) return first;
+  const { outcome = first.outcome, buff, describedAt } = w;
+  return { ...first, outcome, ...buff && { buff }, ...describedAt && { describedAt }, ...w.phrased && { phrased: true } };
 }
 function mergeState(a = {}, b = {}) {
   const cleared = Math.max(a.cleared || 0, b.cleared || 0);
@@ -935,11 +1141,17 @@ function mergeState(a = {}, b = {}) {
     if (!kept(w) || gone.has(k) && (w.ts || 0) <= gone.get(k)) continue;
     const first = wins.get(k);
     if (!first) wins.set(k, w);
-    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+    else wins.set(k, described(first, w));
   }
   const events = /* @__PURE__ */ new Map();
   for (const e of [...a.events || [], ...b.events || []]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
+  const links = /* @__PURE__ */ new Map();
+  for (const [k, l] of [...Object.entries(a.links || {}), ...Object.entries(b.links || {})]) {
+    const old = links.get(k);
+    if (l.at > cleared && (!old || l.at > old.at || l.at === old.at && JSON.stringify(l) > JSON.stringify(old))) links.set(k, l);
+  }
   return {
+    links: sorted([...links].sort((x, y) => x[1].at - y[1].at).slice(-LINKS_CAP)),
     skips: mergeCounts(a.skips, b.skips),
     winReviews: mergeCounts(a.winReviews, b.winReviews),
     wins: [...wins.values()].slice(-LOG_CAP),
@@ -1056,26 +1268,17 @@ var withHistory = (Base) => class extends Base {
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: this.winText(task), path: file.path, ts: Date.now() };
+    const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...before ? { buff: before.buff, describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
     this.saveSoon();
     this.refresh();
-    if (this.settings.winPhrases && !task.effect && this.llm.enabled) void this.phraseWin(win);
-  }
-  // The win is already listed; the LLM phrase replaces its text when it arrives.
-  async phraseWin(win) {
-    const outcome = await this.llm.winOutcome(win.title);
-    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win));
-    if (!now) return;
-    now.outcome = outcome;
-    now.phrased = true;
-    this.saveSoon();
-    this.refresh();
+    if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]);
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }
@@ -1209,7 +1412,13 @@ var withQueue = (Base) => class extends Base {
     const skips = s.queueRotation && this.state.skips[today] || {};
     const reviews = this.state.winReviews[today] || {};
     const queue = parseTasks(content, s.doneStatusMarkers).filter((t) => t.status === "todo" && t.title && !(s.holdScheduled && t.scheduled > today)).sort((a, b) => (skips[a.key] || 0) - (skips[b.key] || 0) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line);
-    const wins = this.state.wins.filter((w) => w.day === today).sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
+    const stacks = /* @__PURE__ */ new Map();
+    for (const w of this.state.wins) {
+      if (w.day !== today && !s.keepWins) continue;
+      const old = stacks.get(w.key);
+      stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
+    }
+    const wins = [...stacks.values()].sort((a, b) => (reviews[a.id] || 0) - (reviews[b.id] || 0) || b.ts - a.ts);
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash" : "rp-dash rp-single" });
     const qList = this.panel(grid, "Queue", queue.length - limit, s.queueRotation && (() => this.later(file, queue[0])));
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
@@ -1220,7 +1429,11 @@ var withQueue = (Base) => class extends Base {
     for (const w of wins.slice(0, limit)) {
       const row = wList.createDiv({ cls: "rp-item rp-win", attr: { title: w.title } });
       (0, import_obsidian8.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
-      row.createSpan({ cls: "rp-text", text: w.outcome });
+      const text = row.createDiv({ cls: "rp-text" });
+      text.createDiv({ text: w.outcome });
+      if (w.buff) text.createDiv({ cls: "rp-buff", text: w.buff });
+      const note = [w.count > 1 && `×${w.count}`, w.day !== today && (0, import_obsidian8.moment)(w.day).format("D MMM")].filter(Boolean).join(" · ");
+      if (note) row.createSpan({ cls: "rp-when", text: note });
       if (wins.length > limit) row.onclick = () => this.reviewWin(w);
     }
   }
@@ -1724,175 +1937,6 @@ var withCapture = (Base) => class extends Base {
 
 // src/graph-view.js
 var import_obsidian10 = require("obsidian");
-
-// src/graph-data.js
-var CATEGORY_RULES = [
-  [/(?:^|[^\p{L}])(?:rent|mortgage|lease|apartment|landlord|аренд|оренд|квартплат|czynsz)/iu, "Shelter", "Expenses"],
-  [/(?:^|[^\p{L}])(?:utilit|electric|water bill|gas bill|internet|wifi|phone bill|электрич|интернет|коммунал|счета|prąd)/iu, "Utilities", "Expenses"],
-  [/(?:^|[^\p{L}])(?:grocer|supermarket|breakfast|lunch|dinner|cook|food|milk|jedzenie|zakupy|продукт|еда|market(?=[^\p{L}]|$))/iu, "Food", null],
-  [/(?:^|[^\p{L}])(?:metro|subway|transit|uber|taxi|fuel|parking|commute|проезд|метро|бензин|train(?=[^\p{L}]|$)|bus(?=[^\p{L}]|$)|gas(?=[^\p{L}]|$))/iu, "Commute", "Expenses"],
-  [/(?:^|[^\p{L}])(?:coffee|kawa|matcha|treat|dessert|cake|concert|movie|game|gift|кофе|десерт|подарок)/iu, "Treats", "Expenses"],
-  [/(?:^|[^\p{L}])(?:pay|bill|invoice|bank|rachunek|оплат|налог|tax(?=[^\p{L}]|$)|fee(?=[^\p{L}]|$))/iu, "Expenses", null],
-  [/(?:^|[^\p{L}])(?:architecture|strategy|client|invoice|career|invest|portfolio|skill|valuable|review|deploy|oauth|deck|pr(?=[^\p{L}]|$))/iu, "Valuable", null],
-  [/(?:^|[^\p{L}])(?:review|slide|architecture|deploy|code|deck|report|client|inbox|api(?=[^\p{L}]|$)|pr(?=[^\p{L}]|$))/iu, "Work", null],
-  [/(?:^|[^\p{L}])(?:stretch|hydration|water|dentist|gym|run|walk|workout|siłown|лікар)/iu, "Health", null],
-  [/(?:^|[^\p{L}])(?:plant|monstera|clean|downloads|laundry|полить|монстер|уборк)/iu, "Home", null],
-  [/(?:^|[^\p{L}])(?:call|family|friend|hiking|passport|маме|позвон|mom(?=[^\p{L}]|$))/iu, "Personal", null]
-];
-function classify(text) {
-  const src = String(text || "");
-  const categories = [];
-  let parentCategory = null;
-  for (const [re, cat, parent] of CATEGORY_RULES) {
-    if (!re.test(src)) continue;
-    if (!categories.includes(cat)) categories.push(cat);
-    if (parent && !parentCategory) parentCategory = parent;
-  }
-  if (categories.includes("Food") && /(?:^|[^\p{L}])(?:grocer|buy|supermarket|order|продукт|купить|zakupy|market(?=[^\p{L}]|$))/iu.test(src)) {
-    parentCategory = "Expenses";
-  }
-  return { categories: categories.length ? categories : ["General"], parentCategory };
-}
-var EXPENSE_SUBS = /* @__PURE__ */ new Set(["Shelter", "Utilities", "Food", "Commute", "Treats"]);
-var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-var DAY_EDGE = {
-  created: "CREATED_ON",
-  completed: "DONE_ON",
-  dropped: "DROPPED_ON",
-  cancelled: "CANCELLED_ON",
-  rolled: "ROLLED_ON",
-  skipped: "SKIPPED_ON"
-};
-function taskRecords(events) {
-  const tasks = /* @__PURE__ */ new Map();
-  const steps = [];
-  for (const ev of events) {
-    if (ev.type === "edited" && ev.was && ev.was !== ev.key && tasks.has(ev.was) && !tasks.has(ev.key)) {
-      const renamed = tasks.get(ev.was);
-      tasks.delete(ev.was);
-      renamed.key = ev.key;
-      tasks.set(ev.key, renamed);
-    }
-    if (!tasks.has(ev.key)) {
-      tasks.set(ev.key, {
-        key: ev.key,
-        title: ev.title,
-        status: "open",
-        firstSeen: ev.day,
-        created: null,
-        completed: null,
-        rolled: 0,
-        skipped: 0,
-        path: null,
-        source: ev.from || ev.path || null,
-        heading: null,
-        parent: null
-      });
-    }
-    const r = tasks.get(ev.key);
-    if (ev.title) r.title = ev.title;
-    if (ev.path) r.path = ev.path;
-    if (ev.heading) r.heading ||= ev.heading;
-    if (ev.parent) r.parent = ev.parent;
-    if (ev.type === "created") {
-      r.created ||= ev.day;
-      r.status = "open";
-    } else if (ev.type === "rolled" || ev.type === "skipped") r[ev.type]++;
-    else if (ev.type === "completed") {
-      r.status = "completed";
-      r.completed = ev.day;
-    } else if (ev.type === "reopened") {
-      r.status = "open";
-      r.completed = null;
-    } else if (ev.type === "dropped" || ev.type === "cancelled") r.status = ev.type;
-    steps.push({ ev, record: r });
-  }
-  return { tasks, steps };
-}
-function buildGraph({ events = [], wins = [] } = {}) {
-  const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
-  const nodes = /* @__PURE__ */ new Map();
-  const edges = /* @__PURE__ */ new Map();
-  const addNode = (id, type, label, meta = {}) => {
-    if (!nodes.has(id)) nodes.set(id, { id, type, label, meta });
-    return id;
-  };
-  const addEdge = (source, target, type, extra = {}) => {
-    const id = `${source}|${target}|${type}`;
-    if (!edges.has(id)) edges.set(id, { source, target, type, ...extra });
-    return edges.get(id);
-  };
-  const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
-  const { tasks, steps } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
-  for (const { ev, record } of steps) {
-    const day = addNode(`day:${ev.day}`, "Day", ev.day, { date: ev.day });
-    if (!DAY_EDGE[ev.type]) continue;
-    const edge = addEdge(`task:${record.key}`, day, DAY_EDGE[ev.type]);
-    if (ev.type === "rolled" || ev.type === "skipped") edge.count = (edge.count || 0) + 1;
-  }
-  for (const r of tasks.values()) {
-    const { categories, parentCategory } = classify(r.title);
-    Object.assign(r, { categories, parentCategory });
-    const id = addNode(`task:${r.key}`, "Task", r.title, {
-      status: r.status,
-      firstSeen: r.firstSeen,
-      created: r.created,
-      completed: r.completed,
-      rolled: r.rolled,
-      skipped: r.skipped,
-      path: r.path,
-      source: r.source,
-      heading: r.heading,
-      categories,
-      parentCategory
-    });
-    for (const cat of categories) {
-      const group = EXPENSE_SUBS.has(cat) ? "Expenses" : cat === "Expenses" ? "Parent Hub" : "Top-Level";
-      const catId = addNode(`cat:${cat}`, "Category", cat, { group });
-      addEdge(id, catId, "BELONGS_TO");
-      if (parentCategory && EXPENSE_SUBS.has(cat)) {
-        addEdge(catId, addNode(`cat:${parentCategory}`, "Category", parentCategory, { group: "Parent Hub" }), "SUBCATEGORY_OF");
-      }
-    }
-    if (r.path) addEdge(id, noteId(r.path), "IN_NOTE");
-    if (r.source && r.source !== r.path) addEdge(id, noteId(r.source), "CREATED_IN", { heading: r.heading });
-  }
-  for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
-  const lastWin = /* @__PURE__ */ new Map();
-  byTime2(wins).forEach((w, i) => {
-    const id = addNode(`win:${w.id || `${w.ts}-${i}`}`, "Win", w.outcome || w.title, { from: w.title, day: w.day, outcome: w.outcome });
-    if (tasks.has(w.key)) addEdge(`task:${w.key}`, id, "YIELDED");
-    if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
-    lastWin.set(w.day, id);
-  });
-  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
-}
-function insights(tasks) {
-  const count = (status) => tasks.filter((t) => t.status === status).length;
-  const expensesBySub = {};
-  const doneByCategory = {};
-  const weekdayDone = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
-  for (const t of tasks) {
-    if (t.parentCategory === "Expenses" || t.categories.includes("Expenses")) {
-      const sub = t.categories.find((c) => EXPENSE_SUBS.has(c)) || "Expenses";
-      expensesBySub[sub] = (expensesBySub[sub] || 0) + 1;
-    }
-    if (t.status !== "completed") continue;
-    for (const c of t.categories) doneByCategory[c] = (doneByCategory[c] || 0) + 1;
-    weekdayDone[WEEKDAYS[((/* @__PURE__ */ new Date(`${t.completed}T00:00:00`)).getDay() + 6) % 7]]++;
-  }
-  const delays = (t) => t.rolled + t.skipped;
-  const hotspots = tasks.filter((t) => t.status === "open" && delays(t) >= 3).sort((a, b) => delays(b) - delays(a)).slice(0, 10).map(({ title, key, rolled, skipped }) => ({ title, key, rolled, skipped }));
-  return {
-    expensesBySub,
-    doneByCategory,
-    hotspots,
-    weekdayDone,
-    totals: { tasks: tasks.length, done: count("completed"), dropped: count("dropped") + count("cancelled"), open: count("open") }
-  };
-}
-
-// src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
 var SelfStudyGraphView = class extends import_obsidian10.ItemView {
   constructor(leaf, plugin) {
@@ -1941,6 +1985,16 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => {
       this.pos.clear();
       this.refresh();
+    });
+    const regen = bar.createEl("button", { text: "Regenerate connections", attr: { "aria-label": "Sort and link tasks, and describe past wins, with the LLM" } });
+    regen.addEventListener("click", async () => {
+      regen.disabled = true;
+      try {
+        await this.plugin.regenerate((done, all) => regen.setText(`Regenerating ${done}/${all}`));
+      } finally {
+        regen.disabled = false;
+        regen.setText("Regenerate connections");
+      }
     });
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
     const body = root.createDiv({ cls: "rp-graph-body" });
@@ -2052,7 +2106,8 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
     for (let i = 0; i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
-        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5;
+        const d2 = dx * dx + dy * dy, d = Math.sqrt(d2), f = 1500 / Math.max(d2, 400);
         pull(a, b, { x: dx / d * f, y: dy / d * f });
       }
     }
@@ -2060,7 +2115,7 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
-      pull(a, b, { x: -dx / d * f, y: -dy / d * f });
+      pull(a, b, { x: dx / d * f, y: dy / d * f });
     }
     let energy = 0;
     for (const n of vis) {
@@ -2077,10 +2132,11 @@ var SelfStudyGraphView = class extends import_obsidian10.ItemView {
       energy += Math.abs(p.vx) + Math.abs(p.vy);
     }
     ctx.clearRect(0, 0, cw, ch);
-    ctx.strokeStyle = edgeColor;
-    ctx.lineWidth = 1;
     for (const e of edges) {
       const a = P(e.source), b = P(e.target);
+      const related = e.type === "RELATED_TO";
+      ctx.strokeStyle = related ? typeColor.Task : edgeColor;
+      ctx.lineWidth = related ? 1.5 : 1;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -2150,9 +2206,89 @@ var withGraph = (Base) => class extends Base {
   }
 };
 
-// src/settings.js
+// src/regenerate.js
 var import_obsidian11 = require("obsidian");
-var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
+var AT_ONCE = 5;
+var WINS_PER_REQUEST = 10;
+var TASKS_PER_REQUEST = 20;
+var MAX_TASKS = 300;
+var chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+async function runParallel(jobs, limit, onDone = () => {
+}) {
+  const results = new Array(jobs.length).fill(false);
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      try {
+        results[i] = await jobs[i]();
+      } catch (error) {
+        console.error("Rollover Plus Next: regeneration step failed", error);
+      }
+      onDone(++done, jobs.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return results;
+}
+var withRegenerate = (Base) => class extends Base {
+  // Adds a buff, and a phrase where the win still shows plain text. `wins` have different keys.
+  async describeWins(wins) {
+    const { cleared } = this.state;
+    const answers = await this.llm.describeWins(wins.map((w) => w.title));
+    if (!answers || this.state.cleared !== cleared) return false;
+    wins.forEach(({ key }, i) => {
+      const { outcome, buff } = answers[i] || {};
+      if (!outcome && !buff) return;
+      for (const w of this.state.wins) {
+        if (w.key !== key || w.buff) continue;
+        if (outcome && [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome)) w.outcome = outcome;
+        if (buff) w.buff = buff;
+        w.describedAt = Date.now();
+      }
+    });
+    this.saveSoon();
+    this.refresh();
+    return true;
+  }
+  async connectTasks(tasks, from, size) {
+    const { cleared } = this.state;
+    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size);
+    if (!answers || this.state.cleared !== cleared) return false;
+    answers.forEach((a, i) => {
+      if (!a) return;
+      const { key } = tasks[from + i];
+      const related = a.related.map((n) => tasks[n].key).filter((k) => k !== key);
+      this.state.links[key] = { categories: a.categories, related, at: Date.now() };
+    });
+    this.saveSoon();
+    this.refresh();
+    return true;
+  }
+  async regenerate(onProgress) {
+    if (!this.llm.enabled) return new import_obsidian11.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate connections.");
+    if (this.regenerating) return;
+    this.regenerating = true;
+    try {
+      const bare = new Map(this.state.wins.filter((w) => !w.buff).map((w) => [w.key, w]));
+      const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label })).slice(-MAX_TASKS);
+      const jobs = [
+        ...chunks(tasks, TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(tasks, i * TASKS_PER_REQUEST, c.length)),
+        ...this.settings.winPhrases ? chunks([...bare.values()], WINS_PER_REQUEST).map((c) => () => this.describeWins(c)) : []
+      ];
+      if (!jobs.length) return new import_obsidian11.Notice("Nothing to regenerate yet.");
+      onProgress?.(0, jobs.length);
+      const failed = (await runParallel(jobs, AT_ONCE, onProgress)).filter((ok) => !ok).length;
+      new import_obsidian11.Notice(failed ? `Regenerated, but ${failed} of ${jobs.length} requests failed. What they cover was left as it was.` : "Connections and win descriptions regenerated.");
+    } finally {
+      this.regenerating = false;
+    }
+  }
+};
+
+// src/settings.js
+var import_obsidian12 = require("obsidian");
+var RolloverSettingTab = class extends import_obsidian12.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -2160,8 +2296,8 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
   async templateHeadings() {
     const { template } = this.plugin.dailyConfig();
     if (!template) return [];
-    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian11.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
-    if (!(file instanceof import_obsidian11.TFile)) return [];
+    const file = this.app.metadataCache.getFirstLinkpathDest(template, "") || this.app.vault.getAbstractFileByPath((0, import_obsidian12.normalizePath)(template.endsWith(".md") ? template : `${template}.md`));
+    if (!(file instanceof import_obsidian12.TFile)) return [];
     const { lines } = splitLines(await this.app.vault.read(file));
     const levels = headingLevels(lines);
     return [...new Set(lines.filter((_, i) => levels[i]).map((l) => l.trim()))];
@@ -2177,9 +2313,9 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       this.plugin.syncRibbon();
       this.plugin.refresh();
     };
-    const toggle = (key, name, desc) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
-    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
-    const dropdown = (key, name, desc, options, then) => new import_obsidian11.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
+    const toggle = (key, name, desc) => new import_obsidian12.Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(Boolean(s[key])).onChange((v) => save(key, v)));
+    const text = (key, name, desc, parse = (v) => v.trim(), placeholder = "") => new import_obsidian12.Setting(el).setName(name).setDesc(desc).addText((t) => t.setPlaceholder(placeholder).setValue(String(s[key] ?? "")).onChange((v) => save(key, parse(v))));
+    const dropdown = (key, name, desc, options, then) => new import_obsidian12.Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOptions(options).setValue(s[key]).onChange(async (v) => {
       await save(key, v);
       await then?.(v);
     }));
@@ -2225,7 +2361,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
-    new import_obsidian11.Setting(el).setHeading().setName("Typing");
+    new import_obsidian12.Setting(el).setHeading().setName("Typing");
     toggle(
       "typeToSchedule",
       "Dates and priority in typed tasks",
@@ -2267,7 +2403,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
     );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
-    new import_obsidian11.Setting(el).setHeading().setName("Queue block");
+    new import_obsidian12.Setting(el).setHeading().setName("Queue block");
     text(
       "taskFile",
       "Task file",
@@ -2282,7 +2418,8 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4))
     );
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
-    toggle("winsPanel", "Wins panel", "Show today's finished tasks beside the queue.");
+    toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
+    toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -2292,13 +2429,13 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
     dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
     if (s.winTone === "custom") text("customWinPrompt", "Custom win prompt", "Describes the style to the LLM.");
-    new import_obsidian11.Setting(el).setHeading().setName("Event log");
+    new import_obsidian12.Setting(el).setHeading().setName("Event log");
     toggle("eventLog", "Record events", "Created, rolled, skipped, completed, dropped and moved tasks, kept in plugin data.");
     text("exportFolder", "Export folder", "Where the export commands write their JSON.", (v) => v.trim() || "RolloverPlus");
     toggle("graphView", "Self-study graph", "A tab that draws your tasks, categories, wins, days and notes from the event log, with a ribbon icon and commands.");
     this.clearLogButton(el);
-    new import_obsidian11.Setting(el).setHeading().setName("LLM");
-    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, and phrases for wins. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    new import_obsidian12.Setting(el).setHeading().setName("LLM");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and links tasks in the graph when you press Regenerate connections there. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown(
       "llmProvider",
       "Provider",
@@ -2328,7 +2465,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
     }
     text("llmEndpoint", "Address", "", void 0, provider.endpoint);
     text("llmModel", "Model", "", void 0, provider.model);
-    new import_obsidian11.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
+    new import_obsidian12.Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.").addText((t) => {
       t.inputEl.type = "password";
       t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
     });
@@ -2336,7 +2473,7 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new import_obsidian11.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
+    new import_obsidian12.Setting(el).setName("Clear event log").setDesc("Removes all recorded events and wins. This cannot be undone.").addButton((b) => b.setButtonText("Clear").onClick(async () => {
       const reset = () => {
         armed = null;
         b.setButtonText("Clear");
@@ -2353,12 +2490,12 @@ var RolloverSettingTab = class extends import_obsidian11.PluginSettingTab {
 };
 
 // src/plugin.js
-var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian12.Plugin))))))) {
+var RolloverPlusNextPlugin = class extends withRegenerate(withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(import_obsidian13.Plugin)))))))) {
   async onload() {
     const { _state, features, ...saved } = await this.loadData() || {};
     this.settings = { ...DEFAULTS, ...saved };
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
+    this.state = { skips: {}, winReviews: {}, wins: [], events: [], links: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
@@ -2390,7 +2527,7 @@ var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withH
       this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian12.moment)())?.path && file.path !== this.taskFilePath()) return;
+      if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian13.moment)())?.path && file.path !== this.taskFilePath()) return;
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.refresh(), 300);
     }));
@@ -2427,13 +2564,13 @@ var RolloverPlusNextPlugin = class extends withGraph(withCapture(withQueue(withH
   }
   // One rollover-type operation at a time; failures end in a notice.
   async run(name, fn) {
-    if (this.busy) return new import_obsidian12.Notice("Rollover Plus Next is already moving tasks.");
+    if (this.busy) return new import_obsidian13.Notice("Rollover Plus Next is already moving tasks.");
     this.busy = true;
     try {
       return await fn();
     } catch (error) {
       console.error(`Rollover Plus Next: ${name} failed`, error);
-      new import_obsidian12.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
+      new import_obsidian13.Notice(`Rollover Plus Next: ${name} failed. Source tasks were kept unless the destination was already saved.`, 8e3);
     } finally {
       this.busy = false;
     }

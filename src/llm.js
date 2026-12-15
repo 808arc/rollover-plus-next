@@ -1,5 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
+import { CATEGORIES } from "./graph-data";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -20,7 +21,7 @@ const TONE_STYLE = {
   warm: "Warm/Encouraging (e.g. 'Future you is grateful', 'Steady progress made')",
 };
 const PRIORITIES = ["highest", "high", "medium", "low", "lowest"];
-const MAX_TOKENS = 2048; // thinking models spend part of this before the short JSON answer
+const MAX_TOKENS = 4096; // thinking models spend part of this before the short JSON answer
 
 // A fixed phrase per tone, for wins without an effect when no LLM is used.
 export function tonePhrase(title, tone) {
@@ -34,7 +35,8 @@ export function parseJSON(text) {
   try { return JSON.parse(String(text || "").match(/\{[\s\S]*\}/)?.[0] || "null"); } catch { return null; }
 }
 // Text that is safe inside a task line: no field, comment or line break characters.
-const clean = (value) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).trim() || null;
+const clean = (value, max = 40) => String(value ?? "").replace(/[%[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim() || null;
+const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
 export class LLM {
   constructor(settings) {
@@ -94,7 +96,7 @@ export class LLM {
     const { execFile } = require("child_process"); // loaded only here: mobile has no Node
     const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
     return new Promise((resolve, reject) => {
-      execFile(s.llmCliCommand || preset.cli, args, { timeout: 30000 }, (error, stdout) =>
+      execFile(s.llmCliCommand || preset.cli, args, { timeout: 120000 }, (error, stdout) =>
         // error.message would repeat the prompt, and with it the task text
         (error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)));
     });
@@ -113,13 +115,39 @@ export class LLM {
     return priority || effect ? { priority, effect } : null;
   }
 
-  async winOutcome(title) {
+  // [{outcome, buff}] in the order of `titles`, or null
+  async describeWins(titles) {
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.callJSON(
-      `Return ONLY JSON {"outcome":"..."} with a 2-4 word concrete positive outcome in the EXACT SAME LANGUAGE as the task. Style: ${style}`,
-      `Completed task: ${title}`,
+      'The user finished these tasks. Return ONLY JSON {"wins":[{"n":number,"outcome":string,"buff":string}]}, one entry per task. '
+      + "outcome = 2-4 word concrete positive outcome. "
+      + "buff = what finishing it keeps giving the person, written like a buff description in a game, 4-10 words "
+      + '(e.g. "pay rent" -> "A safe home, no housing worries this month"; "уснуть пораньше" -> "Ясная голова и больше сил с утра"). '
+      + `Only claim what follows from the task. Use the EXACT SAME LANGUAGE as each task. Style: ${style}`,
+      numbered(titles),
     );
-    return clean(j?.outcome);
+    if (!Array.isArray(j?.wins)) return null;
+    const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
+    return titles.map((_, i) => ({ outcome: clean(byNumber.get(i + 1)?.outcome), buff: clean(byNumber.get(i + 1)?.buff, 90) }));
+  }
+
+  // Categories and related tasks for titles[from … from + size - 1]: [{categories, related: [index]} | null], or null
+  async connect(titles, from, size) {
+    const j = await this.callJSON(
+      `You organise a person's tasks into a graph. Return ONLY JSON {"tasks":[{"n":number,"categories":[string],"related":[number]}]} for tasks ${from + 1} to ${from + size} only. `
+      + `categories = 1-2 of: ${CATEGORIES.join(", ")}. Invent a one-word English category only if none fits. Add Expenses when the task costs money. `
+      + "related = up to 3 numbers from the whole list with a real link: same project, person, goal, or one leads to the other. Use [] if there is none.",
+      numbered(titles),
+    );
+    if (!Array.isArray(j?.tasks)) return null;
+    const byNumber = new Map(j.tasks.map((t) => [Number(t?.n), t]));
+    return Array.from({ length: size }, (_, i) => {
+      const t = byNumber.get(from + i + 1);
+      const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+      const categories = [...new Set(list(t?.categories, 2).map((c) => clean(c, 20)).filter(Boolean))];
+      const related = [...new Set(list(t?.related, 3).map((n) => Number(n) - 1))].filter((n) => n in titles && n !== from + i);
+      return categories.length ? { categories, related } : null;
+    });
   }
 }

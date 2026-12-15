@@ -94,7 +94,8 @@ export class RolloverSettingTab extends PluginSettingTab {
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4)));
 
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
-    toggle("winsPanel", "Wins panel", "Show today's finished tasks beside the queue.");
+    toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
+    toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
@@ -112,7 +113,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     this.clearLogButton(el);
 
     new Setting(el).setHeading().setName("LLM");
-    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, and phrases for wins. The text of those tasks is sent to the provider below. Off = nothing is sent.");
+    toggle("llm", "Use an LLM", "Suggests priority and outcome for typed tasks, describes wins, and links tasks in the graph when you press Regenerate connections there. The text of those tasks is sent to the provider below. Off = nothing is sent.");
     dropdown("llmProvider", "Provider", "Choosing one fills in its address and model.",
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];

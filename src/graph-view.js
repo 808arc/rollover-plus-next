@@ -40,6 +40,12 @@ export class SelfStudyGraphView extends ItemView {
       });
     }
     bar.createEl("button", { text: "Reset layout" }).addEventListener("click", () => { this.pos.clear(); this.refresh(); });
+    const regen = bar.createEl("button", { text: "Regenerate connections", attr: { "aria-label": "Sort and link tasks, and describe past wins, with the LLM" } });
+    regen.addEventListener("click", async () => {
+      regen.disabled = true;
+      try { await this.plugin.regenerate((done, all) => regen.setText(`Regenerating ${done}/${all}`)); }
+      finally { regen.disabled = false; regen.setText("Regenerate connections"); }
+    });
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
 
     const body = root.createDiv({ cls: "rp-graph-body" });
@@ -145,7 +151,8 @@ export class SelfStudyGraphView extends ItemView {
     for (let i = 0; i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = P(vis[i].id), b = P(vis[j].id);
-        const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2), f = 1500 / d2;
+        const dx = a.x - b.x || Math.random() - 0.5, dy = a.y - b.y || Math.random() - 0.5; // never exactly on top of each other
+        const d2 = dx * dx + dy * dy, d = Math.sqrt(d2), f = 1500 / Math.max(d2, 400); // capped, or close nodes shoot to the edges
         pull(a, b, { x: (dx / d) * f, y: (dy / d) * f });
       }
     }
@@ -153,7 +160,7 @@ export class SelfStudyGraphView extends ItemView {
       const a = P(e.source), b = P(e.target);
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
       const f = (d - (e.type === "SUBCATEGORY_OF" ? 68 : 92)) * 0.015;
-      pull(a, b, { x: (-dx / d) * f, y: (-dy / d) * f });
+      pull(a, b, { x: (dx / d) * f, y: (dy / d) * f }); // towards each other when further apart than the rest length
     }
     let energy = 0;
     for (const n of vis) {
@@ -167,10 +174,11 @@ export class SelfStudyGraphView extends ItemView {
     }
 
     ctx.clearRect(0, 0, cw, ch);
-    ctx.strokeStyle = edgeColor;
-    ctx.lineWidth = 1;
     for (const e of edges) {
       const a = P(e.source), b = P(e.target);
+      const related = e.type === "RELATED_TO";
+      ctx.strokeStyle = related ? typeColor.Task : edgeColor;
+      ctx.lineWidth = related ? 1.5 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     for (const n of vis) {
