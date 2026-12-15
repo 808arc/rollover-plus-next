@@ -54,15 +54,12 @@ class RolloverPlusNextPlugin extends withQuickCapture(withRegenerate(withTagEdit
       await this.renderQueue(el, limit, true);
     });
 
-    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+    const opened = (file) => {
       void this.autoRollover(file);
       void this.snapshotDone(file);
-    }));
-    this.app.workspace.onLayoutReady(() => {
-      const file = this.app.workspace.getActiveFile();
-      void this.autoRollover(file);
-      void this.snapshotDone(file);
-    });
+    };
+    this.registerEvent(this.app.workspace.on("file-open", opened));
+    this.app.workspace.onLayoutReady(() => opened(this.app.workspace.getActiveFile()));
     this.registerCapture();
     this.registerEditorExtension?.(blockGuard());
     for (const event of ["file-open", "layout-change"]) {
