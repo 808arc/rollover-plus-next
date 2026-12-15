@@ -26,6 +26,9 @@ const DEFAULTS = {
   doneStatusMarkers: "xX-",
   holdScheduled: true,
   prioritySort: true,
+  typeToSchedule: true,
+  moveToQueue: true,
+  captureFolders: "",
   recurringTasks: true,
   eventLog: true,
   queueLimit: 4,
@@ -253,6 +256,7 @@ class RolloverPlusPlugin extends Plugin {
     for (const k of Object.keys(features || {})) if (k in DEFAULTS && !(k in saved)) this.settings[k] = features[k]; // 4.0 data
     this.state = { skips: {}, wins: [], events: [], ..._state };
     this.renderers = new Set();
+    this.lineCounts = new WeakMap();
     this.busy = false;
 
     this.addSettingTab(new RolloverSettingTab(this.app, this));
@@ -270,6 +274,7 @@ class RolloverPlusPlugin extends Plugin {
       const file = this.app.workspace.getActiveFile();
       void this.autoRollover(file);
     });
+    this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || (file.path !== this.dailyNote(moment())?.path && file.path !== this.taskFilePath())) return;
       clearTimeout(this.refreshTimer);
@@ -384,6 +389,17 @@ class RolloverPlusPlugin extends Plugin {
   taskFilePath() { return null; } // step 9
 
   async queueFile() { return this.dailyNote(moment()); } // step 9
+
+  // Blank = daily notes folder, "/" = whole vault, else a comma list of folders. The task file always counts.
+  isCaptureFile(path) {
+    if (!path.endsWith(".md")) return false;
+    if (path === this.taskFilePath()) return true;
+    const scope = this.settings.captureFolders.trim();
+    if (scope === "/") return true;
+    const { folder } = this.dailyConfig();
+    const folders = scope ? scope.split(",").map((f) => f.trim().replace(/^\/+|\/+$/g, "")) : [folder];
+    return folders.some((f) => f === "" || path.startsWith(`${f}/`)) || this.noteDate({ path, extension: "md" }) !== null;
+  }
 
   // ------------------------------------------------------- headings & pipeline
   // Heading index by exact/normalized name; with `taskFallback`, the first heading containing "task(s)".
@@ -771,12 +787,77 @@ class RolloverPlusPlugin extends Plugin {
   }
 
   // ------------------------------------------------------------------- typing in notes
+  // Runs an editor write without re-triggering capture.
+  editorWrite(editor, fn) {
+    this.writing = true;
+    try { fn(); } finally {
+      this.writing = false;
+      this.lineCounts.set(editor, editor.lineCount());
+    }
+  }
+
   editorReplace(editor, before, after) {
     let a = 0;
     while (a < before.length && a < after.length && before[a] === after[a]) a++;
     let b = before.length, c = after.length;
     while (b > a && c > a && before[b - 1] === after[c - 1]) { b--; c--; }
     editor.replaceRange(after.slice(a, c), editor.offsetToPos(a), editor.offsetToPos(b));
+  }
+
+  onEditorChange(editor, info) {
+    const file = info?.file;
+    if (this.writing || !(file instanceof TFile) || !this.isCaptureFile(file.path)) return;
+    const count = editor.lineCount();
+    const prev = this.lineCounts.get(editor);
+    this.lineCounts.set(editor, count);
+    const cursor = editor.getCursor();
+    if (prev !== undefined && count === prev + 1 && cursor.line > 0) void this.capture(editor, file, cursor.line - 1);
+  }
+
+  // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
+  async capture(editor, file, n) {
+    if (!markdownMask(editor.getValue().split("\n"))[n]) return;
+    const task = parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    if (!task || task.status !== "todo" || !task.title) return;
+    const today = isoOf();
+    const p = this.settings.typeToSchedule ? parseTokens(task.title, today) : { title: task.title, changed: false };
+    const parts = null; // step 10
+    const title = parts ? parts[0] : p.title;
+    let block = [task.raw];
+    if (p.changed || parts) {
+      const subs = (parts || []).slice(1).map((x) => `${task.indent}    ${task.bullet} [ ] ${x}`);
+      block = [formatLine(task, task.mark, rebuildBody(task.body, title, p)), ...subs];
+      this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
+      if (p.scheduled > today) new Notice(`Held until ${p.scheduled}: ${title}`);
+    }
+    const info = { key: title.toLowerCase(), title };
+    this.log("created", info, file, p.changed ? { scheduled: p.scheduled, priority: p.priority, repeat: p.repeat } : {});
+    if (this.settings.moveToQueue && !task.indent) await this.moveToQueue(editor, file, n, block, info);
+  }
+
+  // Moves a typed task (block = its line plus any split subtasks) to the queue.
+  async moveToQueue(editor, file, n, block, info) {
+    const before = editor.getValue();
+    const { lines } = splitLines(before);
+    if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) return;
+    const target = await this.queueFile();
+    if (target?.path === file.path) {
+      const section = this.taskSection(lines);
+      if (!section || (n > section.start && n < section.end)) return; // no heading, or already under it
+      lines.splice(n, block.length);
+      const after = this.insertTasks(lines.join("\n"), block).content;
+      return this.editorWrite(editor, () => this.editorReplace(editor, before, after));
+    }
+    const dest = target || (await this.ensureDailyNote(moment()));
+    let old = null;
+    await this.app.vault.process(dest, (c) => ((old = c), this.insertTasks(c, block).content));
+    const { lines: now } = splitLines(editor.getValue());
+    if (now.slice(n, n + block.length).join("\n") === block.join("\n")) {
+      now.splice(n, block.length);
+      this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), now.join("\n")));
+    }
+    this.log("moved", info, dest, { from: file.path });
+    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${info.title}`, [{ file: dest, content: old }, { file, content: before }]);
   }
 }
 
