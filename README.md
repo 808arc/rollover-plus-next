@@ -199,6 +199,8 @@ The `limit: 4` line is optional. It sets how many tasks each list shows, from 1 
 
 Each Queue task has a checkbox (finish it), a **Later** button (move it down for today), and a **Drop** button (mark it dropped). Swiping a task sideways on a phone or tablet does the same as **Later**. Subtasks have their own checkboxes, and ticking the last open one also finishes the task above it.
 
+In Live Preview the block is protected: the cursor skips it and typing cannot change it. To change its `limit` or remove it, switch the note to Source mode.
+
 Click a task's text to edit it. Enter saves and Escape cancels. Typed dates and `!` work here too. An edit can raise a task's priority but not lower it.
 
 Finishing a task from the Queue or from the note adds `[completion:: ...]`, adds the next occurrence if the task repeats, and records a win. Ticking a task with `-` in the note drops it.
@@ -266,6 +268,8 @@ See [LLM](#llm-optional).
 ## Exporting the event log
 
 When **Record events** is on, Rollover Plus Next keeps a record of what happened to tasks: created, edited, scheduled, rolled over, moved, skipped (postponed), completed, reopened by undo, dropped and cancelled. It also keeps the list of wins. Both are stored in the plugin's data file, and each keeps the most recent 5,000 entries.
+
+**Several devices:** the log, wins and settings are kept in the plugin's `data.json`. When a sync brings in another device's copy, the two are merged, so wins from both stay. Each device also keeps its own copy of the log in case a sync replaces the file. Your sync has to include plugin settings, and every device needs version 5.3.0 or later, because older versions still overwrite the file.
 
 Run **Export event log (JSON)** from the command palette to save them as `rollover-plus-log-YYYY-MM-DD.json` in the export folder. Running it again on the same day replaces that day's file.
 

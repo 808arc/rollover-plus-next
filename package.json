@@ -13,6 +13,7 @@
     "check": "npm run build && git diff --exit-code -- main.js && npm test"
   },
   "devDependencies": {
+    "@codemirror/state": "^6.5.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.9.1",
     "eslint-plugin-obsidianmd": "^0.4.2",

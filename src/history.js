@@ -3,6 +3,7 @@ import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, LOG_CAP } from "./defaults";
 import { parseTasks, flatTasks } from "./markdown";
 import { tonePhrase } from "./llm";
+import { winKey } from "./sync";
 
 export const winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -28,6 +29,7 @@ export const withHistory = (Base) => class extends Base {
       const done = new Set(flatTasks(parseTasks(content, this.settings.doneStatusMarkers)).filter((t) => t.status === "done").map((t) => t.key));
       this.state.wins = this.state.wins.filter((w) => {
         if (w.day !== day || w.path !== file.path || done.has(w.key)) return true;
+        (this.state.gone ||= {})[winKey(w)] = Date.now(); // other devices drop it too
         this.log("reopened", w, file);
         return false;
       });
@@ -67,15 +69,16 @@ export const withHistory = (Base) => class extends Base {
   // The win is already listed; the LLM phrase replaces its text when it arrives.
   async phraseWin(win) {
     const outcome = await this.llm.winOutcome(win.title);
-    if (!outcome || !this.state.wins.includes(win)) return;
-    win.outcome = outcome;
+    const now = outcome && this.state.wins.find((w) => winKey(w) === winKey(win)); // a merge may have replaced it
+    if (!now) return;
+    now.outcome = outcome;
+    now.phrased = true;
     this.saveSoon();
     this.refresh();
   }
 
   async clearLog() {
-    this.state.events = [];
-    this.state.wins = [];
+    Object.assign(this.state, { events: [], wins: [], gone: {}, cleared: Date.now() });
     await this.save();
     this.refresh();
   }

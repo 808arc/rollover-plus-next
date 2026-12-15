@@ -1,0 +1,113 @@
+// Several devices, one vault: data.json is merged with what another device saved, never just replaced.
+import { LOG_CAP } from "./defaults";
+
+const LOCAL_KEY = "rollover-plus-next-log"; // this device's own copy, outside the synced files
+const LOCAL_EVENTS = 1000;
+const GONE_CAP = 500;
+
+// The same task finished on the same day in the same note is one win, whichever device recorded it.
+export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
+const eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
+const byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
+const sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+function mergeCounts(a = {}, b = {}) {
+  const day = [...Object.keys(a), ...Object.keys(b)].sort().pop(); // only the newest day is used
+  if (!day) return {};
+  const x = a[day] || {}, y = b[day] || {};
+  return { [day]: sorted(Object.keys({ ...x, ...y }).map((k) => [k, Math.max(x[k] || 0, y[k] || 0)])) };
+}
+
+// Order does not matter: merge(a, b) equals merge(b, a), so devices settle on the same log.
+// `gone` = when a win was undone, `cleared` = when the log was cleared; older entries stay away.
+export function mergeState(a = {}, b = {}) {
+  const cleared = Math.max(a.cleared || 0, b.cleared || 0);
+  const gone = new Map();
+  for (const [k, ts] of [...Object.entries(a.gone || {}), ...Object.entries(b.gone || {})]) {
+    if (ts > cleared) gone.set(k, Math.max(ts, gone.get(k) || 0));
+  }
+  const kept = (x) => !cleared || (x.ts || 0) > cleared;
+
+  const wins = new Map();
+  const all = [...(a.wins || []), ...(b.wins || [])].sort((x, y) => byTime(x, y) || String(x.id).localeCompare(String(y.id)));
+  for (const w of all) {
+    const k = winKey(w);
+    if (!kept(w) || (gone.has(k) && (w.ts || 0) <= gone.get(k))) continue;
+    const first = wins.get(k);
+    if (!first) wins.set(k, w);
+    else if (w.phrased && !first.phrased) wins.set(k, { ...first, outcome: w.outcome, phrased: true });
+  }
+
+  const events = new Map();
+  for (const e of [...(a.events || []), ...(b.events || [])]) if (kept(e) && !events.has(eventKey(e))) events.set(eventKey(e), e);
+
+  return {
+    skips: mergeCounts(a.skips, b.skips),
+    winReviews: mergeCounts(a.winReviews, b.winReviews),
+    wins: [...wins.values()].slice(-LOG_CAP),
+    events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
+    gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
+    cleared,
+  };
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const withSync = (Base) => class extends Base {
+  // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
+  absorb(data) {
+    const { _state, features, ...saved } = data || {};
+    // A setting changed elsewhere is taken over, unless it was also changed here.
+    for (const [k, v] of Object.entries(saved)) if (same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
+    this.savedSettings = structuredClone(this.settings);
+    Object.assign(this.state, mergeState(_state, this.state));
+    return !same(mergeState(_state), mergeState(this.state));
+  }
+
+  // Brings wins back if a sync replaced data.json while Obsidian was closed.
+  restoreLocal() {
+    const local = this.app.loadLocalStorage?.(LOCAL_KEY);
+    if (!local) return;
+    const before = mergeState(this.state);
+    Object.assign(this.state, mergeState(this.state, local));
+    if (!same(before, mergeState(this.state))) this.saveSoon();
+  }
+
+  keepLocal() {
+    try { this.app.saveLocalStorage?.(LOCAL_KEY, { ...this.state, events: this.state.events.slice(-LOCAL_EVENTS) }); }
+    catch (error) { console.warn("Rollover Plus Next: no local copy of the log", error); } // storage full
+  }
+
+  save() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.keepLocal();
+    const write = async () => {
+      this.absorb(await this.readData());
+      await this.saveData({ ...this.settings, _state: this.state });
+      this.keepLocal();
+    };
+    const run = (this.saving || Promise.resolve()).then(write);
+    this.saving = run.catch(() => {}); // a failed save must not block the next one
+    return run;
+  }
+
+  async readData() {
+    try { return await this.loadData(); }
+    catch (error) { console.warn("Rollover Plus Next: data.json could not be read", error); return null; } // half-synced file
+  }
+
+  saveSoon() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.save(), 1000);
+  }
+
+  // Obsidian calls this when a sync changed data.json.
+  async onExternalSettingsChange() {
+    const data = await this.readData();
+    if (!data) return;
+    if (this.absorb(data)) this.saveSoon();
+    this.keepLocal();
+    this.refresh();
+  }
+};

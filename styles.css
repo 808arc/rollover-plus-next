@@ -68,3 +68,6 @@
 }
 .rp-side-box h4 { margin: 0 0 var(--size-2-2); }
 .rp-ins, .rp-muted { color: var(--text-muted); }
+
+/* Live Preview: no "edit this block" button on the Queue/Wins block */
+.cm-embed-block.cm-lang-rollover-plus .edit-block-button { display: none; }

@@ -13,6 +13,8 @@ import { nextOccurrence, parseTokens } from "./dates";
 import { withNotes } from "./notes";
 import { withRollover } from "./rollover";
 import { withHistory, winId } from "./history";
+import { withSync, mergeState } from "./sync";
+import { blockGuard, leaveBlock } from "./block-guard";
 import { withQueue } from "./queue";
 import { withCapture } from "./capture";
 import { withGraph } from "./graph";
@@ -21,7 +23,7 @@ import { detectCommand, matchTask } from "./commands";
 import { LLM, PROVIDERS } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory(withRollover(withNotes(Plugin)))))) {
+class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory(withSync(withRollover(withNotes(Plugin))))))) {
   async onload() {
     const { _state, features, ...saved } = (await this.loadData()) || {};
     this.settings = { ...DEFAULTS, ...saved };
@@ -29,6 +31,8 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
     this.state = { skips: {}, winReviews: {}, wins: [], events: [], ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
+    this.savedSettings = structuredClone(this.settings);
+    this.restoreLocal();
     this.llm = new LLM(() => this.settings);
     this.renderers = new Set();
     this.lineCounts = new WeakMap();
@@ -38,6 +42,8 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
     this.addSettingTab(new RolloverSettingTab(this.app, this));
     this.registerMarkdownCodeBlockProcessor("rollover-plus", async (src, el) => {
       const limit = Math.min(99, Math.max(1, Number(src.match(/limit:\s*(\d+)/i)?.[1] || this.settings.queueLimit)));
+      // A press on the block works the Queue; the editor must not put its cursor here.
+      for (const type of ["mousedown", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
       const entry = { el, fn: () => this.renderQueue(el, limit) };
       this.renderers.add(entry);
       await entry.fn();
@@ -53,6 +59,10 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
       void this.snapshotDone(file);
     });
     this.registerCapture();
+    this.registerEditorExtension?.(blockGuard());
+    for (const event of ["file-open", "layout-change"]) {
+      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
+    }
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || (file.path !== this.dailyNote(moment())?.path && file.path !== this.taskFilePath())) return;
       clearTimeout(this.refreshTimer);
@@ -88,18 +98,7 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
 
   onunload() {
     clearTimeout(this.refreshTimer);
-    if (this.saveTimer) { clearTimeout(this.saveTimer); void this.save(); }
-  }
-
-  async save() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    await this.saveData({ ...this.settings, _state: this.state });
-  }
-
-  saveSoon() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.save(), 1000);
+    if (this.saveTimer) void this.save();
   }
 
   // One rollover-type operation at a time; failures end in a notice.
@@ -116,6 +115,6 @@ class RolloverPlusNextPlugin extends withGraph(withCapture(withQueue(withHistory
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, classify, PROVIDERS,
+  detectCommand, matchTask, buildGraph, classify, PROVIDERS, mergeState, blockGuard,
 };
 export default RolloverPlusNextPlugin;

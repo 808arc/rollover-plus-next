@@ -411,6 +411,108 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.ok(!x.lines.includes("- [ ] one") && x.tasks().includes("one"));
   });
 
+  // ---- several devices, one data.json
+  const { mergeState } = Plugin.helpers;
+  const win = (key, ts, extra = {}) => ({ id: `w-${key}-${ts}`, day: TODAY, key, title: key, outcome: key, path: TF, ts, ...extra });
+  const keys = (s) => s.wins.map((w) => w.key).join();
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  await t("sync: merging is the same from both sides and settles", () => {
+    const a = { wins: [win("a", 1), win("same", 5)], events: [{ ts: 1, type: "completed", key: "a" }], skips: { [TODAY]: { x: 2 } } };
+    const b = { wins: [win("b", 2), win("same", 4, { outcome: "Done", phrased: true })], events: [{ ts: 2, type: "completed", key: "b" }], skips: { [D(-1)]: { y: 1 }, [TODAY]: { x: 1, z: 1 } } };
+    const m = mergeState(a, b);
+    assert.deepStrictEqual(m, mergeState(b, a));
+    assert.deepStrictEqual(m, mergeState(m, a));
+    assert.strictEqual(keys(m), "a,b,same");
+    assert.strictEqual(m.events.length, 2);
+    assert.deepStrictEqual(m.skips, { [TODAY]: { x: 2, z: 1 } });
+  });
+  await t("sync: undone and cleared wins do not come back, a later one does", () => {
+    const old = { wins: [win("a", 10), win("b", 11)], events: [{ ts: 10, type: "completed", key: "a" }] };
+    const undone = { wins: [win("b", 11)], gone: { [`${TODAY}|a|${TF}`]: 20 } };
+    assert.strictEqual(keys(mergeState(old, undone)), "b");
+    assert.strictEqual(keys(mergeState(old, { ...undone, wins: [win("a", 30)] })), "b,a");
+    const cleared = mergeState(old, { cleared: 15, wins: [win("c", 16)] });
+    assert.strictEqual(keys(cleared), "c");
+    assert.strictEqual(cleared.events.length, 0);
+  });
+  await t("sync: two devices saving in turn keep both wins", async () => {
+    const A = await setup(), B = await setup();
+    const file = { path: TF };
+    A.plugin.addWin(file, { key: "one", title: "one" });
+    await A.plugin.save();
+    B.plugin.addWin(file, { key: "two", title: "two" }); // B has not seen A's win yet
+    B.plugin._data = copy(A.plugin._data);
+    await B.plugin.save();
+    assert.strictEqual(keys(B.plugin._data._state), "one,two");
+    A.plugin._data = copy(B.plugin._data);
+    await A.plugin.onExternalSettingsChange();
+    assert.strictEqual(keys(A.plugin.state), "one,two");
+    assert.ok(!A.plugin.saveTimer, "nothing to write back");
+  });
+  await t("sync: a device that overwrote data.json gets the missing win back", async () => {
+    const A = await setup();
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    await A.plugin.save();
+    A.plugin._data = { ...copy(A.plugin._data), _state: { wins: [win("two", Date.now() + 5)], events: [] } };
+    await A.plugin.onExternalSettingsChange();
+    assert.ok(A.plugin.saveTimer, "writes the merged log");
+    await A.plugin.save();
+    assert.strictEqual(keys(A.plugin._data._state), "one,two");
+  });
+  await t("sync: the local copy restores wins lost while closed; clearing clears it", async () => {
+    const A = await setup(), store = {};
+    Object.assign(A.app, { loadLocalStorage: (k) => (store[k] ? JSON.parse(store[k]) : null), saveLocalStorage: (k, v) => { store[k] = JSON.stringify(v); } });
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    await A.plugin.save();
+    const again = async () => { const p = new Plugin(A.app, { id: "x" }); p._data = { _state: { wins: [win("two", Date.now() + 5)] } }; await p.onload(); clearTimeout(p.saveTimer); return p; };
+    assert.strictEqual(keys((await again()).state), "one,two");
+    await A.plugin.clearLog();
+    assert.ok(!keys((await again()).state).includes("one"));
+  });
+  await t("sync: a setting changed elsewhere is kept, one changed here wins", async () => {
+    const A = await setup();
+    await A.plugin.save();
+    A.plugin._data.queueLimit = 9; A.plugin._data.taskFile = "Other.md";
+    A.plugin.settings.taskFile = "Mine.md";
+    await A.plugin.save();
+    assert.strictEqual(A.plugin._data.queueLimit, 9);
+    assert.strictEqual(A.plugin._data.taskFile, "Mine.md");
+  });
+  await t("sync: an unreadable data.json does not lose the log", async () => {
+    const A = await setup();
+    A.plugin.addWin({ path: TF }, { key: "one", title: "one" });
+    A.plugin.loadData = async () => { throw new SyntaxError("half a file"); };
+    await A.plugin.save();
+    assert.strictEqual(keys(A.plugin._data._state), "one");
+  });
+
+  // ---- the block cannot be edited by accident
+  await t("block guard: cursor skips the block, edits bounce off, whole removal and source mode work", () => {
+    const { EditorState } = require("@codemirror/state");
+    const B = "```rollover-plus\nlimit: 4\n```";
+    const make = (doc, pos, live = true) => EditorState.create({ doc, selection: { anchor: pos }, extensions: Plugin.helpers.blockGuard(() => live) });
+    const doc = `top\n${B}\nend`, from = 4, to = 4 + B.length;
+    const head = (s, spec) => s.update(spec).state.selection.main.head;
+    const after = (s, changes, userEvent = "input.type") => s.update({ changes, userEvent }).state.doc.toString();
+    assert.strictEqual(head(make(doc, 0), { selection: { anchor: from + 5 } }), to + 1);
+    assert.strictEqual(head(make(doc, to + 2), { selection: { anchor: to } }), from - 1);
+    assert.strictEqual(head(make(doc, 0, false), { selection: { anchor: from + 5 } }), from + 5);
+    const s = make(doc, 0);
+    assert.strictEqual(after(s, { from: from + 5, insert: "x" }), doc);
+    assert.strictEqual(after(s, { from: to, to: to + 1 }, "delete.backward"), doc);
+    assert.strictEqual(after(s, { from: from - 1, to: from }, "delete.forward"), doc);
+    assert.strictEqual(after(s, { from, to }, "delete.selection"), "top\n\nend");
+    assert.strictEqual(after(s, { from: 0, insert: "x" }), "x" + doc);
+    assert.strictEqual(after(s, { from: to + 1, insert: "x" }), doc.replace("end", "xend"));
+    assert.strictEqual(after(make(doc, 0, false), { from: from + 5, insert: "x" }).length, doc.length + 1);
+    assert.strictEqual(s.update({ changes: { from: from + 5, insert: "x" } }).state.doc.length, doc.length + 1, "plugins and sync may write");
+    const last = make(`top\n${B}`, 0).update({ selection: { anchor: from + 2 }, userEvent: "select" }).state;
+    assert.strictEqual(last.doc.toString(), `top\n${B}\n`, "a way to write below a block that ends the note");
+    assert.strictEqual(last.selection.main.head, last.doc.length);
+    const other = "```rollover-plus\ncode\n```";
+    assert.strictEqual(head(make(`a\n${other}`, 0), { selection: { anchor: 8 } }), 8, "an opening fence above other text is not a block");
+  });
+
   await t("graph: categories", () => {
     assert.deepStrictEqual(classify("Pay rent"), { categories: ["Shelter", "Expenses"], parentCategory: "Expenses" });
     assert.ok(classify("Оплатить интернет").categories.includes("Utilities"));

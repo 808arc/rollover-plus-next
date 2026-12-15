@@ -10,6 +10,7 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 - A new checkbox such as `cancel dentist` or `move dentist to friday` changes a matching held task. Turn off **Typed commands for held tasks** to stop this.
 - Spanish, German and French date words are read by default. Shorten **Languages for date words** if they match text you didn't mean as a date.
 - A ribbon icon opens the self-study graph. Turn off **Self-study graph** to remove it.
+- In Live Preview the Queue/Wins block can no longer be edited as text. Use Source mode to change or remove it.
 
 ### Added
 
@@ -30,6 +31,7 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 - A repeating task is not added twice when the Tasks plugin has already added it.
 - Unticking a subtask and ticking it again straight away works.
 - A new checkbox also moves to the Queue when you leave its line without pressing Enter, or when you turn existing text into a checkbox. Before, it stayed in the note.
+- Wins, the event log and settings no longer overwrite each other when two devices sync one vault. Every device needs 5.3.0.
 - Tasks typed quickly one after another all move, and `- []` is read as a checkbox.
 
 ## 5.2.0
