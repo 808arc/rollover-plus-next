@@ -1,0 +1,66 @@
+# Queue and Wins
+
+[Back to the README](../../README.md)
+
+- [Add the block](#add-the-block)
+- [Queue](#queue)
+- [Wins](#wins)
+
+![A daily note in the dark theme, with Queue and Wins side by side](../images/dashboard-dark.png)
+
+*The pictures show made-up example data.*
+
+## Add the block
+
+Put this in your daily note template, or in any note:
+
+````markdown
+```rollover-plus
+limit: 4
+```
+````
+
+`limit` is how many tasks to show, from 1 to 99. You can leave the line out. Then the **Visible tasks** setting is used (4 by default).
+
+The two lists are side by side. In a narrow window or on a phone, one is above the other:
+
+<img src="../images/phone-dashboard.png" alt="The Queue above the Wins at phone size" width="300">
+
+In Live Preview the block is protected, so you cannot change it by mistake. To change `limit` or remove the block, switch the note to Source mode.
+
+## Queue
+
+The Queue shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
+
+1. Tasks you put off today come last.
+2. Then by priority. `high` and `highest` are in bold.
+3. Then by date.
+4. Then by their place in the note.
+
+![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
+
+| To do this | Do that |
+|---|---|
+| Finish a task | Tick its checkbox |
+| Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
+| Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
+| Put off all tasks shown | Press the round arrow at the top of the Queue. It is there only when more tasks are waiting. |
+| Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
+| Change the text | Click it. Enter saves, Escape cancels. |
+
+`+N` at the top is the number of tasks that do not fit. Click it to put off the first task and see the next one.
+
+When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
+
+When you finish a task, the plugin adds the finish date, adds the next one if the task repeats, and records a win. If you use the Tasks plugin, it [finishes the task instead](settings.md#typing), with its own rules.
+
+## Wins
+
+Wins are your finished tasks, the newest first. Each takes one line: the text and when you finished it. This is the time for today, and the date for earlier days. A task you finished several times is shown once, with a number such as `×3`.
+
+- **Click a win** to see its task, date, tags and second line, if it has one. The second line is written by the [LLM](llm.md).
+- **The text** is the task itself, or the result you wrote in `%%fx: ...%%`.
+- **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
+- **If not all fit**, the next ones are shown every five minutes. This waits while a win is open. `+N` shows them at once.
+
+To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#queue-block).

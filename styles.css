@@ -80,7 +80,7 @@
 .rp-ins, .rp-muted { color: var(--text-muted); }
 .rp-pair { margin-bottom: var(--size-4-2); overflow-wrap: anywhere; }
 .rp-page-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-top: var(--size-4-2); }
-.rp-page-actions button { white-space: normal; height: auto; }
+.rp-graph .rp-page-actions button:not(.clickable-icon) { white-space: normal; height: auto; background: var(--background-modifier-border); }
 .rp-capture { width: 100%; }
 .rp-prompt { flex-wrap: wrap; }
 .rp-prompt .setting-item-control { flex: 1 1 100%; margin-top: var(--size-4-2); }
