@@ -4,11 +4,8 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 export default [
   ...obsidianmd.configs.recommended,
   {
-    files: ["main.js"],
-    languageOptions: { sourceType: "commonjs" },
+    files: ["src/**/*.js"],
     rules: {
-      // Obsidian loads the shipped JavaScript entry point as CommonJS.
-      "@typescript-eslint/no-require-imports": "off",
       "no-implicit-globals": "off",
       "obsidianmd/ui/sentence-case": ["warn", { brands: ["Obsidian", "Markdown", "Daily Notes", "Periodic Notes", "xX-"] }],
     },

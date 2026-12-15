@@ -1,0 +1,15 @@
+// Bundles src/ into the single main.js that Obsidian loads.
+import { build } from "esbuild";
+
+await build({
+  entryPoints: ["src/main.js"],
+  outfile: "main.js",
+  bundle: true,
+  format: "cjs",
+  external: ["obsidian"],
+  target: "es2021",
+  charset: "utf8",
+  banner: { js: "/* Generated from src/ by `npm run build`. Do not edit. */" },
+  footer: { js: "module.exports = module.exports.default;" },
+  logLevel: "info",
+});

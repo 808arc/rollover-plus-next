@@ -1,0 +1,122 @@
+// One Markdown/task parser for every path.
+import { nextOccurrence } from "./dates";
+
+export function splitLines(content) {
+  return { lines: content.split(/\r\n|\n|\r/), nl: content.match(/\r\n|\n|\r/)?.[0] || "\n" };
+}
+
+// false for frontmatter and fenced-code lines
+export function markdownMask(lines) {
+  let fence = null;
+  let front = lines[0]?.replace(/^\uFEFF/, "") === "---";
+  return lines.map((line, i) => {
+    if (front) {
+      if (i > 0 && /^(---|\.\.\.)\s*$/.test(line)) front = false;
+      return false;
+    }
+    const f = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null;
+      return false;
+    }
+    if (f && !(f[1][0] === "`" && f[2].includes("`"))) { fence = f[1]; return false; }
+    return true;
+  });
+}
+
+export function headingLevels(lines) {
+  return markdownMask(lines).map((ok, i) => (ok ? lines[i].match(/^\s*(#{1,6})\s+/)?.[1].length || 0 : 0));
+}
+
+const fieldRe = (name, flags = "iu") => new RegExp(`\\s*\\[${name}::\\s*([^\\]]*?)\\s*\\]`, flags);
+export const getField = (text, name) => String(text).match(fieldRe(name))?.[1].trim() || null;
+export function setField(text, name, value) {
+  const s = String(text).replace(fieldRe(name, "giu"), "");
+  if (!value) return s.trimEnd();
+  const [, head, id = ""] = s.match(/^(.*?)(\s+\^[\w-]+)?\s*$/u);
+  return `${head.trimEnd()}${head.trim() ? " " : ""}[${name}:: ${value}]${id}`;
+}
+export const getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
+
+// Visible title: body without fields, comments, block id, Tasks emoji dates.
+export function stripMeta(body) {
+  return String(body)
+    .replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ")
+    .replace(/(?:^|\s)\^[\w-]+\s*$/u, " ")
+    .replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const PRIORITY_RANK = { highest: 5, high: 4, medium: 3, low: 1, lowest: 0 };
+export const rank = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
+
+const TASK_RE = /^([ \t]*)([*+-]) \[([^\]]*)\](?: (.*))?$/u;
+export function parseLine(line, index, markers) {
+  const m = String(line).match(TASK_RE);
+  if (!m || Array.from(m[3]).length > 2) return null;
+  const [, indent, bullet, rawMark, body = ""] = m;
+  const mark = rawMark.trim() ? rawMark : " ";
+  const title = stripMeta(body);
+  return {
+    raw: line, line: index, end: index, indent, bullet, mark, body, title,
+    key: title.toLowerCase(),
+    status: mark === "-" ? "cancelled" : mark !== " " && markers.includes(mark) ? "done" : "todo",
+    scheduled: getField(body, "scheduled"), priority: getField(body, "priority"),
+    repeat: getField(body, "repeat"), completion: getField(body, "completion"),
+    effect: getEffect(body), children: [],
+  };
+}
+
+// Tasks with their block (end = last indented line beneath); nested tasks go into .children.
+export function parseTasks(content, markers) {
+  const { lines } = splitLines(content);
+  const mask = markdownMask(lines);
+  const tasks = [];
+  let parent = null;
+  lines.forEach((line, i) => {
+    if (!mask[i]) return;
+    const width = line.search(/\S/);
+    const t = parseLine(line, i, markers);
+    if (parent && width > parent.indent.length) {
+      parent.end = i;
+      if (t) parent.children.push(t);
+      return;
+    }
+    parent = t;
+    if (t) tasks.push(t);
+  });
+  return tasks;
+}
+export const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
+export const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
+
+// New body for a parsed title, keeping effect, other fields and block id.
+export function rebuildBody(oldBody, title, { scheduled, priority, repeat } = {}) {
+  const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
+  const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
+  const effect = getEffect(oldBody);
+  let body = effect ? `${title} %%fx: ${effect}%%` : title;
+  body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
+  body = setField(body, "priority", priority || getField(oldBody, "priority"));
+  body = setField(body, "repeat", repeat || getField(oldBody, "repeat"));
+  return [body, ...extras, id].filter(Boolean).join(" ");
+}
+
+// [doneLine] or [doneLine, nextOccurrence] for a [repeat::] task.
+export function completedLines(t, today, recur) {
+  const done = formatLine(t, "x", t.completion ? t.body : setField(t.body, "completion", today));
+  const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
+  if (!next) return [done];
+  return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
+}
+
+// "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
+// Never splits a comma between digits (1,200). A colon splits only before a comma list. null = one task.
+export function splitSubtasks(title) {
+  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+  const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
+  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  const parts = items(title);
+  return parts.length > 1 ? parts : null;
+}

@@ -1,5 +1,6 @@
 # Step 10: Commas make subtasks
 Labels: step, feat · Branch: `step/10-comma-subtasks`
+Modules: `src/markdown.js`, `src/capture.js`, `src/defaults.js`, `src/main.js`
 
 ## Port verbatim
 `splitSubtasks`; `DEFAULTS` += `splitSubtasks: true`; replace the step-7 stub in `capture` with the reference `parts` line; helpers += `splitSubtasks`.
