@@ -32,6 +32,7 @@ const DEFAULTS = {
   recurringTasks: true,
   eventLog: true,
   queueLimit: 4,
+  taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
 };
 
@@ -389,8 +390,21 @@ class RolloverPlusPlugin extends Plugin {
       fmt ? m.format(fmt.trim()) : key === "time" ? moment().format("HH:mm") : m.format(format)));
   }
 
-  taskFilePath() { return null; } // step 9
-  async queueFile() { return this.dailyNote(moment()); } // step 9
+  taskFilePath() {
+    const p = (this.settings.taskFile || "").trim();
+    return p ? normalizePath(p.endsWith(".md") ? p : `${p}.md`) : null;
+  }
+
+  // Where the queue lives: the task file (created on first use), else today's daily note (may be null).
+  async queueFile() {
+    const p = this.taskFilePath();
+    if (!p) return this.dailyNote(moment());
+    const existing = this.app.vault.getAbstractFileByPath(p);
+    if (existing instanceof TFile) return existing;
+    const dir = p.split("/").slice(0, -1).join("/");
+    if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    return this.app.vault.create(p, "## Tasks\n");
+  }
 
   // Blank = daily notes folder, "/" = whole vault, else a comma list of folders. The task file always counts.
   isCaptureFile(path) {
