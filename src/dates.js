@@ -3,6 +3,17 @@ import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
 import { dateWords, normWord, DAY_NAMES } from "./date-words";
 
+// A real calendar date written YYYY-MM-DD: 2026-02-30 and 2025-02-29 are not. Plain arithmetic, so no Date
+// rollover and no time zone.
+export function isIsoDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = m.slice(1).map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return y >= 1 && days !== undefined && d >= 1 && d <= days;
+}
+
 const addTo = (iso, n, unit = "day") => isoOf(moment(iso, ISO).add(n, unit)); // moment clamps month ends
 // Strictly after iso; `far` pushes a day within 3 days into the following week ("next friday").
 function nextWeekday(iso, dow, far = false) {
@@ -70,7 +81,7 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
     const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
     const date = offset(w)
       || (words.weekdays.has(w) ? nextWeekday(today, day(w))
-        : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w
+        : isIsoDate(w) ? w
         : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) { scheduled ||= date; return " "; }
     if (words.repeats.has(w)) { repeat ||= words.repeats.get(w); return " "; }
@@ -102,7 +113,7 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
 // The "when" of a typed command: friday, next friday, tomorrow, in 3 days, 2026-12-20. Null if other words remain.
 export function whenToIso(text, today, languages) {
   const when = normWord(text).replace(/[.,;:!?]+$/u, "");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(when)) return isIsoDate(when) ? when : null;
   const { weekdays } = dateWords(languages);
   if (weekdays.has(when)) return nextWeekday(today, weekdays.get(when));
   const p = parseTokens(when, today, { languages });
