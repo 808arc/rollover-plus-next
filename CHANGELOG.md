@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
+
 ## 5.6.0
 
 ### Added

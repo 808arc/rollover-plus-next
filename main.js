@@ -569,13 +569,22 @@ function splitSubtasks(title) {
 
 // src/notes.js
 var import_obsidian4 = require("obsidian");
+var cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
 var withNotes = (Base) => class extends Base {
   dailyConfig() {
     const periodic = this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily;
     const core = this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
     const o = periodic?.enabled ? periodic : core;
-    const folder = (this.settings.dailyNoteFolder || o.folder || "").trim().replace(/^\/+|\/+$/g, "");
-    return { folder, format: o.format || ISO, template: (o.template || "").trim() };
+    const folder = cleanFolder(this.settings.dailyNoteFolder || o.folder);
+    return { folder, blankFolder: cleanFolder(o.folder), format: o.format || ISO, template: (o.template || "").trim() };
+  }
+  // The folder set in the settings, when the vault has no such folder, and the one a blank setting would use (null if missing too).
+  // Only reported, never replaced: the folder may be set before it is created.
+  missingDailyFolder() {
+    const { folder, blankFolder } = this.dailyConfig();
+    const exists = (path) => !path || this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian4.TFolder;
+    if (!this.settings.dailyNoteFolder || exists(folder)) return null;
+    return { folder, instead: exists(blankFolder) ? blankFolder : null };
   }
   notePath(m) {
     const { folder, format } = this.dailyConfig();
@@ -3871,6 +3880,13 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
     this.typed = {};
     await this.plugin.save();
     this.plugin.refresh();
+    this.warnAboutFolder();
+  }
+  // Without its folder no daily note is found, and the plugin looks broken.
+  warnAboutFolder() {
+    const missing = this.plugin.missingDailyFolder();
+    const advice = missing?.instead == null ? "" : ` Leave this blank to use ${missing.instead ? `"${missing.instead}"` : "the main folder of the vault"}.`;
+    this.folderWarning?.setText(missing ? `There is no folder "${missing.folder}", so no daily notes are found.${advice}` : "");
   }
   hide() {
     void this.saveTyped();
@@ -3922,7 +3938,8 @@ var RolloverSettingTab = class extends import_obsidian18.PluginSettingTab {
       "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps.",
       { yesterday: "Yesterday", "past-week": "Past week" }
     );
-    text("dailyNoteFolder", "Daily note folder", "Leave blank to use the Daily Notes / Periodic Notes folder.", void 0, "Use Daily Notes setting");
+    this.folderWarning = text("dailyNoteFolder", "Daily note folder", "Leave blank to use the Daily Notes / Periodic Notes folder.", void 0, "Use Daily Notes setting").descEl.createDiv({ cls: "rp-warning" });
+    this.warnAboutFolder();
     dropdown(
       "rolloverToTodaySource",
       "Rollover to today source",
