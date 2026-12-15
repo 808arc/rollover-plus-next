@@ -30,6 +30,7 @@ const DEFAULTS = {
   moveToQueue: true,
   captureFolders: "",
   recurringTasks: true,
+  splitSubtasks: true,
   eventLog: true,
   queueLimit: 4,
   taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
@@ -147,6 +148,16 @@ function completedLines(t, today, recur) {
   const next = recur && t.repeat && nextOccurrence(t.scheduled > today ? t.scheduled : today, t.repeat);
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
+}
+
+// "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
+// Never splits a comma between digits (1,200). A colon splits only before a comma list. null = one task.
+function splitSubtasks(title) {
+  const items = (s) => s.split(/,(?!\d)|(?<!\d),/u).map((x) => x.trim()).filter(Boolean);
+  const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
+  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  const parts = items(title);
+  return parts.length > 1 ? parts : null;
 }
 
 // ============================================================================
@@ -853,7 +864,7 @@ class RolloverPlusPlugin extends Plugin {
     if (!task || task.status !== "todo" || !task.title) return;
     const today = isoOf();
     const p = this.settings.typeToSchedule ? parseTokens(task.title, today) : { title: task.title, changed: false };
-    const parts = null; // step 10
+    const parts = this.settings.splitSubtasks && !task.indent ? splitSubtasks(p.title) : null;
     const title = parts ? parts[0] : p.title;
     let block = [task.raw];
     if (p.changed || parts) {
@@ -1121,5 +1132,5 @@ class RolloverSettingTab extends PluginSettingTab {
   }
 }
 
-RolloverPlusPlugin.helpers = { parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines };
+RolloverPlusPlugin.helpers = { splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines };
 module.exports = RolloverPlusPlugin;
