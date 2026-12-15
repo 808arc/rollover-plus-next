@@ -242,6 +242,7 @@ Default values are in brackets. Every setting is on the Rollover Plus Next setti
 - **Capture from folders** [blank]: which notes count as capture notes. Blank means the daily notes folder, plus any note named as a date. `/` means the whole vault. A comma list of folders, such as `Journal, Inbox`, means only those folders. If your daily notes are in the vault root, blank means the whole vault.
 - **Commas make subtasks** [on]: split typed tasks at commas. See [Commas make subtasks](#commas-make-subtasks).
 - **Repeating tasks** [on]: when you finish a task with `[repeat::]`, add its next occurrence below. If the Tasks plugin has already added it, a second one is not added.
+- **Finish tasks with the Tasks plugin** [on]: when the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin is enabled, ticking in the Queue lets it finish the task, so its settings decide the dates, the next occurrence and where that goes. It counts an overdue repeat from its original date; end the rule with `when done` to count from today. If Tasks skips a line, for example because of its global filter, the built-in way is used. Repeating subtasks never add a next occurrence from the Queue.
 - **Completion date** [on]: finishing a task adds `[completion::]`. Repeating tasks always get it.
 
 ### Queue block

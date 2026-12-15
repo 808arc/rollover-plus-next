@@ -14,6 +14,8 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 
 ### Added
 
+- If the Tasks plugin is on, finishing a task in the Queue goes through it, so its own dates and repeat rules apply. Turn off **Finish tasks with the Tasks plugin** to keep the built-in way.
+- Repeat rules ending in `when done`.
 - Self-study graph of tasks, categories, wins, days and notes, with insights and a JSON export.
 - Editing a task's text in the Queue.
 - Optional LLM for priority, outcomes and win phrases. Off by default.

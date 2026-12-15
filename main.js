@@ -325,7 +325,7 @@ function calendarDate(today, day, month, year) {
   return null;
 }
 function nextOccurrence(baseIso, repeat) {
-  const r = normWord(repeat).replace(/\s+when done$/u, "").replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`);
+  const r = normWord(repeat).replace(/\s+when done$/u, "").replace(/^every week on /u, "every ").replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`);
   const old = r.match(/^weekly:([0-6])$/u);
   if (old) return nextWeekday(baseIso, Number(old[1]));
   const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);

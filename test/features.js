@@ -562,6 +562,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.deepStrictEqual(x.lines(), ["- [ ] b"]);
     assert.strictEqual(nextOccurrence("2026-12-13", "every 2 weeks when done"), "2026-12-27");
+    assert.strictEqual(nextOccurrence("2026-12-13", "every week on Monday, Thursday"), "2026-12-14");
   });
 
   await t("graph: categories", () => {
