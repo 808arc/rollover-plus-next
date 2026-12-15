@@ -17,7 +17,9 @@ The plugin is now called **Rollover Plus Next**, with the id `rollover-plus-next
 - Editing a task's text in the Queue.
 - Optional LLM for priority, outcomes and win phrases. Off by default.
 - Any language for date words, by adding its code. Weekdays, tomorrow, next week and "in 3 days" now come from the language data built into Obsidian instead of a fixed list.
-- `@in3d`, and repeat values from older versions (`daily`, `weekly:1`).
+- Weeks, months and years in every language: `in 2 weeks`, `next month`, `every 3 months`.
+- Dates such as `15 march`, and repeats such as `every monday and thursday`, `every weekday` and `every 15th`.
+- `@in3d`, `@in2w`, `@in3m`, `@in2y`, and repeat values from older versions (`daily`, `weekly:1`).
 - Switches for each part of the Queue block, undo links, completion dates, win phrases and date words without `@`.
 - Wins beyond the visible limit can be reached with `+N`.
 - **Clear event log**.

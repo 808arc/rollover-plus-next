@@ -1,12 +1,9 @@
 // Dates, priority and repeats typed in tasks. The words themselves are in date-words.js.
 import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
-import { dateWords, normWord } from "./date-words";
+import { dateWords, normWord, DAY_NAMES } from "./date-words";
 
-const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const REPEAT_N_RE = /(?:^|\s)every\s+(\d+)\s+(days?|weeks?|months?|years?)(?=\s|$|[.,;:!?])/iu;
-
-const addDays = (iso, n) => isoOf(moment(iso, ISO).add(n, "day"));
+const addTo = (iso, n, unit = "day") => isoOf(moment(iso, ISO).add(n, unit)); // moment clamps month ends
 // Strictly after iso; `far` pushes a day within 3 days into the following week ("next friday").
 function nextWeekday(iso, dow, far = false) {
   const m = moment(iso, ISO);
@@ -15,16 +12,40 @@ function nextWeekday(iso, dow, far = false) {
   return isoOf(m.add(d, "day"));
 }
 
+// The next 15 march that is not before today, or in the given year. Null for 31 february.
+function calendarDate(today, day, month, year) {
+  const from = year ? Number(year) : Number(today.slice(0, 4));
+  for (let y = from; y <= (year ? from : from + 4); y++) { // + 4: 29 february
+    const m = moment([y, month, Number(day)]);
+    if (m.isValid() && (year || isoOf(m) >= today)) return isoOf(m);
+  }
+  return null;
+}
+
+// Next date after baseIso for: every day / 2 weeks / month / year, every monday, every monday and friday,
+// every weekday, every month on the 15th. Null for anything else.
 export function nextOccurrence(baseIso, repeat) {
   const r = normWord(repeat).replace(/^(dai|week|month|year)ly$/u, (_, unit) => `every ${unit === "dai" ? "day" : unit}`); // "daily": data from older versions
   const old = r.match(/^weekly:([0-6])$/u);
   if (old) return nextWeekday(baseIso, Number(old[1]));
   const n = r.match(/^every (?:(\d+) )?(day|week|month|year)s?$/u);
-  if (n) return isoOf(moment(baseIso, ISO).add(Number(n[1] || 1), n[2])); // moment clamps month ends
-  const wd = r.match(/^every (\S+)$/u);
-  const day = wd && dateWords().weekdays.get(wd[1]);
-  return day === null || day === undefined ? null : nextWeekday(baseIso, day);
+  if (n) return Number(n[1] ?? 1) > 0 ? addTo(baseIso, Number(n[1] ?? 1), n[2]) : null;
+  const on = r.match(/^every month on (?:the )?(\d{1,2})(?:st|nd|rd|th)?$/u);
+  if (on) {
+    if (on[1] < 1 || on[1] > 31) return null;
+    for (let k = 0; ; k++) { // the 31st means the last day in shorter months
+      const m = moment(baseIso, ISO).startOf("month").add(k, "month");
+      const date = isoOf(m.date(Math.min(Number(on[1]), m.daysInMonth())));
+      if (date > baseIso) return date;
+    }
+  }
+  if (!r.startsWith("every ")) return null;
+  const { weekdays } = dateWords();
+  const days = r === "every weekday" ? [1, 2, 3, 4, 5] : r.slice(6).split(/\s*,\s*|\s+and\s+/u).map((w) => weekdays.get(w));
+  return days.includes(undefined) ? null : days.map((d) => nextWeekday(baseIso, d)).sort()[0];
 }
+
+const ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 
 // "buy bread @tomorrow !!" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
 // implicit = also read date words without @ · languages = codes such as "en, de"
@@ -40,26 +61,37 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
   };
   const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
   priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
+  const offset = (word) => { const o = words.offsets.get(normWord(word)); return o && addTo(today, o.n, o.unit); };
+  const day = (word) => words.weekdays.get(normWord(word));
 
   text = text.replace(/(?:^|\s)@([^\s@]+)/gu, (whole, token) => {
     const w = token.replace(/[.,;:!?]+$/u, "").toLowerCase();
-    const date = words.offsets.has(w) ? addDays(today, words.offsets.get(w))
-      : words.weekdays.has(w) ? nextWeekday(today, words.weekdays.get(w))
-      : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w
-      : /^in\d{1,4}d$/.test(w) ? addDays(today, Number(w.slice(2, -1))) : null;
+    const ahead = w.match(/^in(\d{1,3})([dwmy])$/);
+    const date = offset(w)
+      || (words.weekdays.has(w) ? nextWeekday(today, day(w))
+        : /^\d{4}-\d{2}-\d{2}$/.test(w) ? w
+        : ahead ? addTo(today, Number(ahead[1]), { d: "day", w: "week", m: "month", y: "year" }[ahead[2]]) : null);
     if (date) { scheduled ||= date; return " "; }
-    if (words.repeats.has(w)) { repeat ||= `every ${words.repeats.get(w)}`; return " "; }
+    if (words.repeats.has(w)) { repeat ||= words.repeats.get(w); return " "; }
     return whole;
   });
 
   if (implicit) {
-    const day = (m) => words.weekdays.get(normWord(m[2]));
-    repeat ||= take(words.everyRe, (m) => `every ${DAY_NAMES[day(m)]}`)
-      || take(words.repeatRe, (m) => `every ${words.repeats.get(normWord(m[1]))}`)
-      || take(REPEAT_N_RE, (m) => `every ${m[1]} ${m[2].toLowerCase()}`);
-    scheduled ||= take(words.offsetRe, (m) => addDays(today, words.offsets.get(normWord(m[1]))));
-    for (const re of words.inDays) scheduled ||= take(re, (m) => addDays(today, Number(m[1])));
-    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m), true)) || take(words.onRe, (m) => nextWeekday(today, day(m)));
+    for (const re of words.monthDay) {
+      repeat ||= take(re, (m) => { const n = Number(m[1] || m[2]); return n >= 1 && n <= 31 && `every month on the ${ordinal(n)}`; });
+    }
+    for (const { unit, re } of words.everyN) repeat ||= take(re, (m) => Number(m[1]) > 0 && `every ${Number(m[1])} ${unit}${Number(m[1]) === 1 ? "" : "s"}`);
+    repeat ||= take(words.everyRe, (m) => {
+      const days = [...new Set([...m[1].matchAll(words.dayRe)].map((x) => DAY_NAMES[day(x[1])]))];
+      return `every ${days.join(", ").replace(/, ([^,]*)$/, " and $1")}`;
+    }) || take(words.repeatRe, (m) => words.repeats.get(normWord(m[1])));
+
+    scheduled ||= take(words.offsetRe, (m) => offset(m[1]));
+    for (const { unit, re } of words.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
+    scheduled ||= take(words.nextRe, (m) => nextWeekday(today, day(m[1]), true))
+      || take(words.dayMonthRe, (m) => calendarDate(today, m[1], words.months.get(normWord(m[2])), m[3]))
+      || take(words.monthDayRe, (m) => calendarDate(today, m[2], words.months.get(normWord(m[1])), m[3]))
+      || take(words.onRe, (m) => nextWeekday(today, day(m[1])));
   }
 
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();

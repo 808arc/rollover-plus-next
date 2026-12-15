@@ -98,7 +98,7 @@ A task is a normal Markdown checkbox. Rollover Plus Next adds fields in square b
 - **`%%fx: ...%%`** (optional): the outcome shown in the Wins list when you finish the task. If it's missing, the task text is shown instead. Obsidian hides `%%...%%` comments in reading view.
 - **`[scheduled:: YYYY-MM-DD]`** (optional): the day the task is due to appear. Until then it is held: it doesn't move on rollover and doesn't appear in the Queue. Needs **Hold scheduled tasks** on, which is the default.
 - **`[priority:: highest | high | medium | low | lowest]`** (optional): sets the order when tasks are rolled over and in the Queue. Tasks with `high` or `highest` are shown in bold in the Queue. Tasks without a priority sort between `medium` and `low`.
-- **`[repeat:: ...]`** (optional): when you finish the task, Rollover Plus Next adds its next occurrence below. Accepted values: `every day`, `every week`, `every month`, `every year`, `every 3 days` (or any number with days, weeks, months or years), and `every monday` (any weekday name). The next date is counted from the scheduled date if it is in the future, otherwise from today.
+- **`[repeat:: ...]`** (optional): when you finish the task, Rollover Plus Next adds its next occurrence below. Accepted values: `every day`, `every week`, `every month`, `every year`, `every 3 days` (or any number with days, weeks, months or years), `every monday` (any weekday name), `every monday and thursday`, `every weekday`, and `every month on the 15th`. The next date is counted from the scheduled date if it is in the future, otherwise from today.
 - **`[completion:: YYYY-MM-DD]`**: added by Rollover Plus Next when you finish the task. You don't need to write it.
 - **`[cancelled:: YYYY-MM-DD]`**: added when you drop a task. You don't need to write it.
 - **`^block-id`** at the end of the line is kept as it is.
@@ -122,8 +122,9 @@ Type a date as one word after `@`, or as a phrase without `@`:
 - `@today`, `@tomorrow` (or `@tmrw`), `@friday`, `@2026-12-20`
 - `on friday`: the next Friday after today.
 - `next friday`: the same, but if that Friday is within the next 3 days, the one after it.
-- `day after tomorrow`, `next week` (seven days from today)
-- `in 3 days`, or `@in3d`
+- `day after tomorrow`, `next week`, `next month`, `next year` (counted from today)
+- `in 3 days`, `in 2 weeks`, `in 3 months`, `in 2 years`, or `@in3d`, `@in2w`, `@in3m`, `@in2y`
+- `15 march`, `march 15`, `15 march 2027`: the next time that date comes, unless you give a year. A month first is read as a date only at the end of the text.
 - `@daily`, `@weekly`, `@monthly`, `@yearly` (these set the repeat)
 
 A weekday with `@` (such as `@friday`) means the next time that day comes, after today.
@@ -141,7 +142,7 @@ Other languages work the same way. These are on by default:
 | German | `morgen`, `am Freitag`, `in 3 Tagen`, `nächste Woche`, `jeden Montag`, `jeden Tag` |
 | French | `demain`, `le vendredi`, `dans 3 jours`, `la semaine prochaine`, `chaque lundi`, `chaque jour` |
 
-Most of these words come from the language data built into Obsidian, so you can add other languages. Put their codes, such as `it` or `cs`, in **Languages for date words**. An added language understands its words for today, tomorrow and next week, "in 3 days", and weekdays typed with `@`. It does not understand "on friday" or "every monday" phrases.
+Most of these words come from the language data built into Obsidian, so you can add other languages. Put their codes, such as `it` or `cs`, in **Languages for date words**. Italian, Portuguese, Dutch, Czech, Swedish and Turkish also understand "every monday" and "every 2 weeks". Any other language understands tomorrow, next week, "in 3 days", dates such as "15 march", and weekdays typed with `@`.
 
 A task is checked against every language in the list, so a shorter list means fewer accidental matches. `morgen`, for example, also means "morning" in German.
 
@@ -151,7 +152,16 @@ Type `!` (medium), `!!` (high) or `!!!` (highest) as its own word, or `!!` or `!
 
 ### Repeating
 
-Type `@daily`, `@weekly`, `@monthly` or `@yearly`, or a phrase such as `every monday`, `every day`, `every 2 weeks`, or the forms in the table above. Each sets `[repeat:: ...]`.
+Type `@daily`, `@weekly`, `@monthly`, `@quarterly` or `@yearly`, or a phrase. Each sets `[repeat:: ...]`:
+
+- any weekday: `every monday`, `every monday and thursday`, `on mondays`
+- `every weekday` (Monday to Friday), `every weekend` (Saturday)
+- `every day`, `every week`, `every month`, `every year`
+- `every 2 weeks`, `every 3 months`, `every other week`
+- `every 15th` or `every month on the 15th`. In shorter months, the 31st means the last day.
+- `every year on march 15`
+
+Weekdays and units work in all the languages in the table above, for example `каждые 2 недели`, `co 3 miesiące`, `cada viernes`, `montags`.
 
 ### Commas make subtasks
 
