@@ -4,6 +4,7 @@ import { DATE_LANGUAGES } from "./date-words";
 export const ISO = "YYYY-MM-DD";
 export const isoOf = (m = moment()) => m.format(ISO);
 export const LOG_CAP = 5000;
+export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export const DEFAULTS = {
   dailyNoteFolder: "",

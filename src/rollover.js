@@ -1,6 +1,6 @@
 // Headings, the collect → insert → remove pipeline and the rollover commands.
 import { Notice, TFile, moment } from "obsidian";
-import { isoOf } from "./defaults";
+import { count, isoOf } from "./defaults";
 import { splitLines, headingLevels, rank, parseTasks, flatTasks } from "./markdown";
 
 export const withRollover = (Base) => class extends Base {
@@ -121,11 +121,10 @@ export const withRollover = (Base) => class extends Base {
   }
 
   report(r, label) {
-    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const parts = [];
     if (r.moved && !r.found) parts.push(`No task heading in ${label}'s note: added at the end.`);
-    if (r.moved) parts.push(`${plural(r.moved, "task")} rolled over to ${label}.`);
-    if (r.empty) parts.push(`${plural(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
+    if (r.moved) parts.push(`${count(r.moved, "task")} rolled over to ${label}.`);
+    if (r.empty) parts.push(`${count(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
     if (r.kept) parts.push("A source note changed meanwhile, so its tasks were kept there.");
     if (parts.length) this.notify(parts.join("\n"), r.changes);
   }

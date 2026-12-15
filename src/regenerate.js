@@ -1,6 +1,7 @@
 // LLM work over the whole log: phrases for wins; areas, subjects and links for tasks. Requests run side by side.
 import { Notice } from "obsidian";
 import { categorize, linkOf, ownTag, topicPath } from "./categories";
+import { count } from "./defaults";
 import { buildGraph } from "./graph-data";
 import { tonePhrase } from "./llm";
 
@@ -10,8 +11,6 @@ const TASKS_PER_REQUEST = 20;
 const MAX_TASKS = 300; // the newest ones; every request lists them all so links can cross requests
 
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-
-export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Runs the jobs with at most `limit` at a time. A job that throws counts as false.
 export async function runParallel(jobs, limit, onDone = () => {}) {

@@ -252,6 +252,7 @@ var DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday
 var ISO = "YYYY-MM-DD";
 var isoOf = (m = (0, import_obsidian.moment)()) => m.format(ISO);
 var LOG_CAP = 5e3;
+var count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 var DEFAULTS = {
   dailyNoteFolder: "",
   rolloverOnFileCreate: false,
@@ -712,11 +713,10 @@ var withRollover = (Base) => class extends Base {
     return ok;
   }
   report(r, label) {
-    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const parts = [];
     if (r.moved && !r.found) parts.push(`No task heading in ${label}'s note: added at the end.`);
-    if (r.moved) parts.push(`${plural(r.moved, "task")} rolled over to ${label}.`);
-    if (r.empty) parts.push(`${plural(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
+    if (r.moved) parts.push(`${count(r.moved, "task")} rolled over to ${label}.`);
+    if (r.empty) parts.push(`${count(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
     if (r.kept) parts.push("A source note changed meanwhile, so its tasks were kept there.");
     if (parts.length) this.notify(parts.join("\n"), r.changes);
   }
@@ -2065,7 +2065,7 @@ var withQuickCapture = (Base) => class extends Base {
 };
 
 // src/graph-view.js
-var import_obsidian13 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/graph-data.js
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -2248,113 +2248,6 @@ function pick(app, items, placeholder, create = () => null) {
   });
 }
 
-// src/regenerate.js
-var import_obsidian12 = require("obsidian");
-var AT_ONCE = 5;
-var WINS_PER_REQUEST = 10;
-var TASKS_PER_REQUEST = 20;
-var MAX_TASKS = 300;
-var chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
-var count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-async function runParallel(jobs, limit, onDone = () => {
-}) {
-  const results = new Array(jobs.length).fill(false);
-  let next = 0, done = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      try {
-        results[i] = await jobs[i]();
-      } catch (error) {
-        console.error("Rollover Plus Next: regeneration step failed", error);
-      }
-      onDone(++done, jobs.length);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
-  return results;
-}
-var withRegenerate = (Base) => class extends Base {
-  // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
-  // what the user corrected (`fixed`) always stays.
-  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
-    const at = Date.now();
-    const { links, topics: known } = this.state;
-    for (const [id, t] of Object.entries(topics)) {
-      const old = Object.hasOwn(known, id) ? known[id] : null;
-      if (old && old.at >= since) continue;
-      const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
-      known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
-    }
-    const fixed = Object.hasOwn(links, key) && links[key].fixed;
-    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...fixed && { fixed } };
-  }
-  // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
-  async describeWins(wins, cleared = this.state.cleared) {
-    const { links, topics } = this.state;
-    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
-    if (!answers || this.state.cleared !== cleared) return false;
-    wins.forEach(({ key }, i) => {
-      const { outcome, buff } = answers.wins[i];
-      if (!outcome && !buff) return;
-      if (!known[i] && !linkOf(this.state.links, key)) this.learn(key, answers.wins[i], answers.topics);
-      for (const w of this.state.wins) {
-        if (w.key !== key) continue;
-        if (outcome && (w.phrased || [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome))) Object.assign(w, { outcome, phrased: true });
-        if (buff) w.buff = buff;
-        w.describedAt = Date.now();
-      }
-    });
-    this.stateChanged();
-    return true;
-  }
-  async connectTasks(tasks, from, size, cleared, since) {
-    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
-    if (!answers || this.state.cleared !== cleared) return false;
-    answers.tasks.forEach((a, i) => {
-      if (!a) return;
-      const { key } = tasks[from + i];
-      this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
-    });
-    this.stateChanged();
-    return true;
-  }
-  // What a run would cover. all = redo instead of only filling gaps; keys = only these tasks.
-  regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
-    const { links } = this.state;
-    const wanted = (key) => !keys || keys.includes(key);
-    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
-    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
-    const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS);
-    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
-    const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
-    return { list: [...targets, ...rest].slice(0, MAX_TASKS), tags: targets.length, wins: phrases };
-  }
-  async regenerate(options = { tags: true, wins: true }, onProgress) {
-    if (!this.llm.enabled) return new import_obsidian12.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
-    if (this.regenerating) return new import_obsidian12.Notice("Already regenerating.");
-    this.regenerating = true;
-    try {
-      const { list, tags, wins } = this.regenPlan(options);
-      const since = options.all && !options.keys ? Date.now() : 0;
-      const { cleared } = this.state;
-      const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
-      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
-      const all = connect.length + describe.length;
-      if (!all) return new import_obsidian12.Notice("Nothing to regenerate.");
-      onProgress?.(0, all);
-      const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
-      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
-      const failed = results.filter((ok) => !ok).length;
-      const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
-      new import_obsidian12.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
-    } finally {
-      this.regenerating = false;
-    }
-  }
-};
-
 // src/graph-view.js
 var VIEW_TYPE_GRAPH = "rollover-plus-graph";
 var typeName = (type) => type === "Category" ? "Tag" : type;
@@ -2374,7 +2267,7 @@ var LINK_TITLES = {
   ROLLED_ON: ["Moved on", "Moved on"],
   SKIPPED_ON: ["Put off", "Put off"]
 };
-var SelfStudyGraphView = class extends import_obsidian13.ItemView {
+var SelfStudyGraphView = class extends import_obsidian12.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -2497,8 +2390,8 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     if (node?.meta?.path) return this.plugin.app.workspace.openLinkText(node.meta.path, "", "tab");
   }
   regenMenu() {
-    if (!this.plugin.llm.enabled) return new import_obsidian13.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
-    const menu = new import_obsidian13.Menu();
+    if (!this.plugin.llm.enabled) return new import_obsidian12.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    const menu = new import_obsidian12.Menu();
     for (const [title, icon, options] of [
       ["Fill in what's missing", "sparkles", { tags: true, wins: true }],
       ["Redo tags and links", "tags", { tags: true, all: true }],
@@ -2513,7 +2406,7 @@ var SelfStudyGraphView = class extends import_obsidian13.ItemView {
     menu.showAtPosition({ x: left, y: bottom }, this.regenEl.ownerDocument);
   }
   async regenerate(options) {
-    if (this.plugin.regenerating) return new import_obsidian13.Notice("Already regenerating.");
+    if (this.plugin.regenerating) return new import_obsidian12.Notice("Already regenerating.");
     this.regenEl.disabled = true;
     try {
       await this.plugin.regenerate(options, (done, all) => this.regenEl.setText(`Regenerating ${done}/${all}`));
@@ -2778,6 +2671,112 @@ var withGraph = (Base) => class extends Base {
   }
   exportGraph() {
     return this.writeExport(`self-study-graph-${isoOf()}.json`, buildGraph(this.state));
+  }
+};
+
+// src/regenerate.js
+var import_obsidian13 = require("obsidian");
+var AT_ONCE = 5;
+var WINS_PER_REQUEST = 10;
+var TASKS_PER_REQUEST = 20;
+var MAX_TASKS = 300;
+var chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+async function runParallel(jobs, limit, onDone = () => {
+}) {
+  const results = new Array(jobs.length).fill(false);
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      try {
+        results[i] = await jobs[i]();
+      } catch (error) {
+        console.error("Rollover Plus Next: regeneration step failed", error);
+      }
+      onDone(++done, jobs.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return results;
+}
+var withRegenerate = (Base) => class extends Base {
+  // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
+  // what the user corrected (`fixed`) always stays.
+  learn(key, { area, spends, subjects }, topics, related = [], since = 0) {
+    const at = Date.now();
+    const { links, topics: known } = this.state;
+    for (const [id, t] of Object.entries(topics)) {
+      const old = Object.hasOwn(known, id) ? known[id] : null;
+      if (old && old.at >= since) continue;
+      const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
+      known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
+    }
+    const fixed = Object.hasOwn(links, key) && links[key].fixed;
+    links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), related, at, ...fixed && { fixed } };
+  }
+  // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
+  async describeWins(wins, cleared = this.state.cleared) {
+    const { links, topics } = this.state;
+    const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    if (!answers || this.state.cleared !== cleared) return false;
+    wins.forEach(({ key }, i) => {
+      const { outcome, buff } = answers.wins[i];
+      if (!outcome && !buff) return;
+      if (!known[i] && !linkOf(this.state.links, key)) this.learn(key, answers.wins[i], answers.topics);
+      for (const w of this.state.wins) {
+        if (w.key !== key) continue;
+        if (outcome && (w.phrased || [w.title, tonePhrase(w.title, this.settings.winTone)].includes(w.outcome))) Object.assign(w, { outcome, phrased: true });
+        if (buff) w.buff = buff;
+        w.describedAt = Date.now();
+      }
+    });
+    this.stateChanged();
+    return true;
+  }
+  async connectTasks(tasks, from, size, cleared, since) {
+    const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
+    if (!answers || this.state.cleared !== cleared) return false;
+    answers.tasks.forEach((a, i) => {
+      if (!a) return;
+      const { key } = tasks[from + i];
+      this.learn(key, a, answers.topics, a.related.map((n) => tasks[n].key).filter((k) => k !== key), since);
+    });
+    this.stateChanged();
+    return true;
+  }
+  // What a run would cover. all = redo instead of only filling gaps; keys = only these tasks.
+  regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
+    const { links } = this.state;
+    const wanted = (key) => !keys || keys.includes(key);
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
+    const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects)).slice(-MAX_TASKS) : [];
+    const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS);
+    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
+    const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS) : [];
+    return { list: [...targets, ...rest].slice(0, MAX_TASKS), tags: targets.length, wins: phrases };
+  }
+  async regenerate(options = { tags: true, wins: true }, onProgress) {
+    if (!this.llm.enabled) return new import_obsidian13.Notice("Turn on an LLM in the Rollover Plus Next settings to regenerate.");
+    if (this.regenerating) return new import_obsidian13.Notice("Already regenerating.");
+    this.regenerating = true;
+    try {
+      const { list, tags, wins } = this.regenPlan(options);
+      const since = options.all && !options.keys ? Date.now() : 0;
+      const { cleared } = this.state;
+      const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
+      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
+      const all = connect.length + describe.length;
+      if (!all) return new import_obsidian13.Notice("Nothing to regenerate.");
+      onProgress?.(0, all);
+      const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
+      results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
+      const failed = results.filter((ok) => !ok).length;
+      const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
+      new import_obsidian13.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
+    } finally {
+      this.regenerating = false;
+    }
   }
 };
 

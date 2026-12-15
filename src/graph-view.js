@@ -1,9 +1,9 @@
 // The self-study graph tab: filters, canvas with a small force layout, inspector and insights.
 import { ItemView, Menu, Notice } from "obsidian";
 import { AREAS, categorize, linkOf, ownTag, resolveTopic, subjectId, topicPath } from "./categories";
+import { count } from "./defaults";
 import { buildGraph } from "./graph-data";
 import { pick } from "./pick";
-import { count } from "./regenerate";
 
 export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
 
