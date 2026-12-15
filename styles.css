@@ -1,5 +1,5 @@
 /* Rollover Plus Next — Queue/Wins block and self-study graph. Obsidian variables only. */
-.rp-dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-4-4); }
+.rp-dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-4-4) var(--size-4-6); }
 .rp-dash.rp-single { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 600px) { .rp-dash, .rp-dash.rp-single { grid-template-columns: minmax(0, 1fr); } }
 .rp-head { display: flex; justify-content: space-between; align-items: center; min-height: 24px; padding-bottom: var(--size-4-1); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
@@ -14,7 +14,7 @@
 .rp-when { margin-left: auto; white-space: nowrap; }
 .rp-note, .rp-details { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .rp-details { padding-left: var(--size-4-6); overflow-wrap: anywhere; }
-.rp-check { color: var(--color-green); }
+.rp-check { display: flex; color: var(--color-green); }
 .rp-sub { padding-left: calc(var(--size-4-6) * (1 + var(--rp-depth, 0))); }
 .rp-dash .rp-fold { flex: none; height: 20px; padding: 0 var(--size-4-2); border-radius: 10px; background: var(--background-modifier-border); box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
 .rp-dash .rp-fold:hover, .rp-dash .rp-fold.is-open { color: var(--interactive-accent); }
@@ -35,7 +35,7 @@
 .rp-said { white-space: pre; color: var(--interactive-accent); animation: rp-said 2.5s ease-in forwards; }
 @keyframes rp-said { 0%, 45% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { @keyframes rp-said { 0%, 45% { opacity: 1; } 100% { opacity: 0; } } }
-.rp-glass { width: 20px; height: 24px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; }
+.rp-glass { width: auto; height: var(--icon-size); overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .rp-glass circle { fill: var(--interactive-accent); stroke: none; transition: opacity .3s; }
 .rp-glass .is-off { opacity: 0; }
 .rp-win { overflow: hidden; }
