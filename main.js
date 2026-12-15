@@ -895,16 +895,16 @@ function checkTopics(list) {
   }
   return topics;
 }
-var read = (map, key) => map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null;
+var entryOf = (map, key) => map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null;
 function resolveTopic(id, topics) {
   const seen = /* @__PURE__ */ new Set();
-  for (let next; !seen.has(id) && (next = read(topics, id)?.alias); id = next) seen.add(id);
+  for (let next; !seen.has(id) && (next = entryOf(topics, id)?.alias); id = next) seen.add(id);
   return id;
 }
 function topicPath(id, topics = {}) {
   const chain = [];
   let at = resolveTopic(id, topics), fixed = at !== id, area = null;
-  for (let t; at && (t = read(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
+  for (let t; at && (t = entryOf(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
     chain.unshift(at);
     area = t.area;
     fixed ||= Boolean(t.fixed);
@@ -913,7 +913,7 @@ function topicPath(id, topics = {}) {
 }
 var ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
 var linkOf = (links, key) => {
-  const l = read(links, key);
+  const l = entryOf(links, key);
   return l?.area !== void 0 ? l : null;
 };
 function categorize(title, key, links, topics) {
@@ -984,7 +984,7 @@ var phrase = (value) => short(value, 7, 44);
 var VOICE = `Say it the way a person would tell a friend: a complete everyday phrase that names the real thing that got done, at most 6 words and 40 characters. No slogans, headlines, metaphors, or things acting like people. Do not claim how it went. ("pay rent" -> "Rent's paid, home is sorted"; "gym" -> "Made it to the gym"; "clean the apartment" -> "The apartment is clean again"; "позвонить маме" -> "Поговорили с мамой"; "send invoice" -> "The invoice is on its way"). `;
 var knownTopics = (topics = {}) => {
   const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
-    const parent = topics[id].fixed ? topics[id].fixed.parent : topics[id].parent;
+    const { parent } = entryOf(topics, id);
     return parent ? `${id} (${resolveTopic(parent, topics)})` : id;
   });
   return list.length ? `Known subjects: ${list.join(", ")}. ` : "";
@@ -1759,15 +1759,15 @@ var withCapture = (Base) => class extends Base {
   }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const read2 = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
+    const read = (n) => parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
     const last = this.lastLine;
-    const task = read2(line);
+    const task = read(line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
     else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
-    else if (added === 1 && this.fresh?.line === line - 1 && read2(line - 1)?.title === "") this.fresh.line = line;
+    else if (added === 1 && this.fresh?.line === line - 1 && read(line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
   onCursorMove(editor) {
@@ -2817,16 +2817,15 @@ var withTagEdits = (Base) => class extends Base {
     const { topics } = this.state;
     const place = topicPath(into, topics);
     if (!place || resolveTopic(into, topics) === id) return;
-    const { parent } = { ...topics[into], ...topics[into].fixed };
-    if (parent && resolveTopic(parent, topics) === id) this.moveTopic(into, this.placeOf(id));
+    const { parent } = entryOf(topics, into);
+    if (parent && resolveTopic(parent, topics) === id) {
+      const old = entryOf(topics, id);
+      this.moveTopic(into, old.parent ? { parent: old.parent } : { area: old.area });
+    }
     this.fixTopic(id, { alias: into, parent: null, area: place.area });
   }
   splitTopic(id) {
     this.fixTopic(id, { parent: null, area: topicPath(id, this.state.topics).area });
-  }
-  placeOf(id) {
-    const { parent, area } = { ...this.state.topics[id], ...this.state.topics[id].fixed };
-    return parent ? { parent } : { area };
   }
   fixTopic(id, values) {
     const { fixed, ...said } = this.state.topics[id];

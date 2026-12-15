@@ -70,11 +70,12 @@ export function checkTopics(list) {
   }
   return topics;
 }
-const read = (map, key) => (map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null);
+// A link or subject as it counts now: what the user corrected goes over what the LLM said.
+export const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? { ...map[key], ...map[key].fixed } : null);
 // The subject another one was merged into, or the subject itself.
 export function resolveTopic(id, topics) {
   const seen = new Set();
-  for (let next; !seen.has(id) && (next = read(topics, id)?.alias); id = next) seen.add(id);
+  for (let next; !seen.has(id) && (next = entryOf(topics, id)?.alias); id = next) seen.add(id);
   return id;
 }
 // {area, chain, fixed} of a subject, chain from general to specific; fixed = placed by hand.
@@ -82,7 +83,7 @@ export function resolveTopic(id, topics) {
 export function topicPath(id, topics = {}) {
   const chain = [];
   let at = resolveTopic(id, topics), fixed = at !== id, area = null;
-  for (let t; at && (t = read(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
+  for (let t; at && (t = entryOf(topics, at)) && !chain.includes(at) && chain.length < 5; at = t.parent && resolveTopic(t.parent, topics)) {
     chain.unshift(at);
     area = t.area;
     fixed ||= Boolean(t.fixed);
@@ -91,7 +92,7 @@ export function topicPath(id, topics = {}) {
 }
 
 export const ownTag = (title) => String(title).match(/(?:^|\s)#([^\s#]*\p{L}[^\s#]*)/u)?.[1].replace(/^\/+|[/.,;:!?]+$/gu, "").split(/\/+/u) || null;
-export const linkOf = (links, key) => { const l = read(links, key); return l?.area !== undefined ? l : null; };
+export const linkOf = (links, key) => { const l = entryOf(links, key); return l?.area !== undefined ? l : null; };
 
 // {path, area, spends, own}. path runs from general to specific: ["Finances", "Expenses", "Utilities", "phone"]; empty = no tag.
 export function categorize(title, key, links, topics) {
