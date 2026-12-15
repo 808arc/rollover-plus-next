@@ -78,13 +78,13 @@ How this works: [Queue and Wins](queue-and-wins.md).
 | **Show the block** | On | Off leaves the block empty. |
 | **Wins panel** | On | Shows Wins beside the Queue. |
 | **Keep earlier wins** | On | Also shows wins from earlier days. |
-| **Rotate wins** | 5 | Minutes until the next wins are shown, when not all fit. 0 means never. |
+| **Rotate wins** | 30 | Seconds until the next win comes up, when not all fit. At least 5. 0 means never. |
 | **Edit in the queue** | On | Click a task to change its text. |
 | **Later button** | On | Puts a task off for today. Also shows the button for all tasks at the top. |
 | **Swipe for later** | On | Swipe a task sideways to put it off. Needs the Later button. |
 | **Drop button** | On | Marks a task as dropped. |
 | **Finish the parent with its last subtask** | On | Ticking the last subtask also finishes the task above it. |
-| **Win phrases** | On | Shows the result in `%%fx: ...%%`, or the LLM's text. Off shows the task text. |
+| **Win phrases** | On | Shows what got better: the result in `%%fx: ...%%`, the LLM's text, or a fixed text for the task's area. Off shows the task text. |
 | **Stock phrase for other wins** | Off | Wins without a result show a fixed text, such as `Open loop closed`. |
 | **Win tone** | Plain | The style of these texts: Plain, RPG / gamified, Warm / encouraging, or Custom prompt. |
 | **Custom win prompt** | A short example | Shown only for **Custom prompt**. Tells the LLM which style you want. |

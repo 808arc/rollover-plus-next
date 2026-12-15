@@ -31,6 +31,8 @@ export const DEFAULTS = {
   splitSubtasks: true,
   eventLog: true,
   queueLimit: 4,
+  queueSort: "priority", // or newest, oldest, custom: the button at the top of the queue
+  winSort: "newest", // or oldest
   taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
   undoToast: true,
@@ -49,7 +51,8 @@ export const DEFAULTS = {
   winPhrases: true,
   graphTime: true, // Trail starts with the time nodes shown
   graphLanguage: "English", // any language, by name
-  rotateWins: 5, // minutes; 0 = never
+  winSeconds: 30, // until the next win comes up; 0 = never
+  winsPaused: false, // the pause button at the top of the wins
   keepWins: true, // the block also shows wins from earlier days
   tonePhrases: false,
   graphView: true,

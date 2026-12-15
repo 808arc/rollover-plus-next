@@ -304,40 +304,58 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     plugin.refresh(); await tick();
     assert.strictEqual(el.childElementCount, 0);
   });
-  await t("wins: +N rotates to the hidden ones", async () => {
-    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n");
-    plugin.settings.queueLimit = 1;
+  await t("the number opens all tasks or all wins in a window that stays up to date", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    for (const key of ["x", "y"]) plugin.state.wins.push({ id: key, day: TODAY, key, title: key, outcome: key, path: TF, ts: Date.now() });
     const e2 = document.body.createDiv();
     await plugin.processors["rollover-plus"]("limit: 1", e2, {});
-    await tickBox(el.querySelector(".rp-row input"));
+    let modal;
+    const { open } = obsidian.Modal.prototype;
+    obsidian.Modal.prototype.open = function () { modal = this; document.body.append(this.contentEl); this.onOpen(); };
+    obsidian.Modal.prototype.close = function () { this.onClose(); };
+    const press = async (n) => { e2.querySelectorAll(".rp-more")[n].click(); await tick(); };
+    const rows = (cls) => [...modal.contentEl.querySelectorAll(`${cls} .rp-text`)].map((x) => x.textContent).join();
+    await press(0);
+    assert.strictEqual(rows(".rp-row"), "a,b,c");
+    await tickBox(modal.contentEl.querySelectorAll(".rp-row input")[1]);
     await tick();
-    await tickBox(el.querySelector(".rp-row input"));
-    const shown = () => e2.querySelector(".rp-win .rp-text").textContent;
-    const first = shown();
-    e2.querySelectorAll(".rp-panel")[1].querySelector(".rp-more").click();
-    await tick();
-    assert.notStrictEqual(shown(), first);
+    assert.strictEqual(rows(".rp-row"), "a,c");
+    assert.ok(/\[x\] b/.test(tasks()) && el.isConnected);
+    modal.contentEl.querySelector(".rp-row .rp-text").click();
+    modal.close();
+    assert.strictEqual(modal.contentEl.querySelector("[contenteditable='true']"), null);
+    assert.ok(modal.contentEl.querySelector(".rp-row") || (await tick(), modal.contentEl.querySelector(".rp-row")), "Escape ends the edit first");
+    const before = plugin.renderers.size;
+    modal.close();
+    assert.strictEqual(plugin.renderers.size, before - 1);
+    await press(1);
+    assert.strictEqual(rows(".rp-win"), "b,x,y");
+    modal.close();
+    obsidian.Modal.prototype.open = open;
   });
   await t("wins: those that do not fit take turns; a new one or an open one stops that", async () => {
     const at = obsidian.moment(`${TODAY} 09:05`).valueOf();
     const w = (n, day = TODAY, ts = at - n) => ({ id: `w${n}`, day, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts });
     const old = obsidian.moment(`${D(-1)} 14:38`);
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins: [w(1), w(2), w(3), w(4), w(5), w(6, D(-1), old.valueOf())] } });
-    const names = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
-    const when = () => [...el.querySelectorAll(".rp-when")].map((x) => x.textContent);
+    const names = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-win .rp-text")].map((x) => x.textContent).join();
+    const when = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-when")].map((x) => x.textContent);
     assert.strictEqual(names(), "k1,k2,k3,k4");
     assert.deepStrictEqual(when(), Array(4).fill("09:04"));
     plugin.autoTurnWins();
     assert.strictEqual(names(), "k1,k2,k3,k4", "too early");
-    const wait = (min) => { plugin.winsTurnedAt = Date.now() - min * 60000; plugin.autoTurnWins(); return names(); };
-    assert.strictEqual(wait(5), "k5,k6,k1,k2");
-    assert.strictEqual(when()[1], old.format("D MMM"));
-    el.querySelectorAll(".rp-win")[1].click();
-    assert.strictEqual(el.querySelector(".rp-details").firstChild.textContent, `${old.format("D MMM")} 14:38`);
-    assert.strictEqual(wait(9), "k5,k6,k1,k2", "one is being read");
-    el.querySelectorAll(".rp-win")[1].click();
-    plugin.settings.rotateWins = 0;
-    assert.strictEqual(wait(9), "k5,k6,k1,k2", "switched off");
+    const wait = (sec) => { plugin.winsTurnedAt = Date.now() - sec * 1000; plugin.autoTurnWins(); return names(); };
+    assert.strictEqual(wait(29), "k1,k2,k3,k4", "too early");
+    assert.strictEqual(wait(30), "k2,k3,k4,k5", "one at a time");
+    assert.strictEqual(wait(30), "k3,k4,k5,k6");
+    assert.strictEqual(when()[3], old.format("D MMM"));
+    el.querySelectorAll(".rp-win")[3].click(); await tick();
+    assert.strictEqual(names(), "k6", "the others make room");
+    assert.strictEqual(el.querySelector(".rp-details").textContent, "First win of the day14:38", "its time, as the date is above");
+    assert.strictEqual(wait(60), "k6", "one is being read");
+    el.querySelector(".rp-win").click(); await tick();
+    plugin.settings.winSeconds = 0;
+    assert.strictEqual(wait(60), "k3,k4,k5,k6", "switched off");
     await tickBox(el.querySelector(".rp-row input")); await tick();
     assert.ok(names().startsWith("a,k1"), names());
   });
@@ -696,6 +714,42 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     assert.strictEqual(plugin.state.wins[0].outcome, "Well fed");
     assert.ok(el.querySelector(".rp-win").textContent.includes("Well fed") && !reply.calls[0].url.includes("secret"));
   });
+  await t("LLM on: an answer that only repeats the task gives way to the area; history and steps are sent", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] gym\n    - [x] warm up\n    - [x] swim\n", { llm: true, llmProvider: "anthropic", llmApiKey: "k",
+      _state: { wins: [{ id: "g", day: D(-1), key: "gym", title: "gym", outcome: "gym", path: TF, ts: Date.now() - 86400000 }] } });
+    reply(claude({ wins: [{ n: 1, outcome: "Gym.", buff: null, area: "Health" }] }));
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.ok(/^1\. gym \[(?:.*; )?done 2 times; steps: warm up, swim\]$/.test(JSON.parse(reply.calls[0].body).messages[0].content), reply.calls[0].body.slice(-120));
+    assert.strictEqual(plugin.state.wins.at(-1).outcome, "gym");
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "Health improved");
+    el.querySelector(".rp-win").click(); await tick();
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent), ["2nd time in a week", "gym · Health"]);
+    el.querySelector(".rp-win").click(); await tick();
+    assert.strictEqual(plugin.winLabel({ title: "врач", key: "врач", outcome: "врач" }), "врач", "no English over another script");
+  });
+  await t("wins: the subtasks are behind the count of their task", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] zzz\n    - [ ] one\n        - [ ] two\n- [ ] other\n");
+    const wins = () => [...el.querySelectorAll(".rp-panel")[1].querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    const panel = () => el.querySelectorAll(".rp-panel")[1];
+    await tickBox(el.querySelectorAll(".rp-sub input")[0]); await tick();
+    assert.strictEqual(wins(), "one", "its task is still open");
+    await tickBox(el.querySelectorAll(".rp-sub input")[1]); await tick();
+    assert.strictEqual(wins(), "zzz");
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.strictEqual(wins(), "other,zzz");
+    assert.strictEqual(panel().querySelector(".rp-fold").textContent, "2");
+    panel().querySelector(".rp-fold").click(); await tick();
+    assert.strictEqual(wins(), "zzz");
+    assert.deepStrictEqual([...panel().querySelectorAll(".rp-sub")].map((x) => x.textContent + x.style.getPropertyValue("--rp-depth")), ["one0", "two1"]);
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(wins(), "zzz", "stays while it is open");
+    panel().querySelector(".rp-fold").click(); await tick();
+    assert.strictEqual(wins(), "other,zzz");
+    const sub = (title, status) => ({ title, status, indent: "    " });
+    plugin.addWin({ path: TF }, { key: "q", title: "q", children: [sub("a", "done"), sub("b", "todo"), sub("c", "dropped")] });
+    plugin.addWin({ path: TF }, { key: "r", title: "r", children: [sub("b", "todo")] });
+    assert.deepStrictEqual(plugin.state.wins.slice(-2).map((w) => w.steps), [[{ title: "a", depth: 0 }], undefined], "only what was finished");
+  });
   await t("win phrases are always short", () => {
     const { short } = Plugin.helpers;
     for (const [input, want] of [
@@ -709,6 +763,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
       ["Ten steps closer to the finish", "Ten steps closer"],
       ["", null], [null, null],
     ]) assert.strictEqual(short(input, 4, 32), want, String(input));
+    assert.strictEqual(short("The invoice is finally on its way", 4, 32, false), null, "whole or not at all");
+    assert.strictEqual(short("Home secured, rent is paid for another month", 4, 32, false), "Home secured");
     assert.strictEqual(short("x".repeat(90), 4, 32).length, 32);
     assert.ok(short("Bundesausbildungsförderungsgesetz Antrag abgeschickt", 4, 32).length <= 32);
   });
@@ -716,8 +772,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const w = (key, day, ts, extra = {}) => ({ id: `w${ts}`, day: D(day), key, title: key, outcome: key, path: TF, ts, ...extra });
     const { plugin, el } = await setup(undefined, { _state: { wins: [w("run", -2, 1), w("rent", -1, 2, { buff: "Safe home" }), w("run", 0, 3)] } });
     const rows = () => [...el.querySelectorAll(".rp-win")].map((r) => r.textContent);
-    assert.deepStrictEqual(rows(), ["run×2", `rent${obsidian.moment(D(-1)).format("D MMM")}`]);
+    assert.deepStrictEqual(rows(), ["Health improved×2", `Home secured${obsidian.moment(D(-1)).format("D MMM")}`]);
     plugin.settings.keepWins = false;
+    plugin.refresh(); await tick();
+    assert.deepStrictEqual(rows(), ["Health improved"]);
+    plugin.settings.winPhrases = false;
     plugin.refresh(); await tick();
     assert.deepStrictEqual(rows(), ["run"]);
   });
@@ -727,11 +786,11 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
       wins: [w("Pay rent", 4, { outcome: "Shelter secured", buff: "b" }), w("zzz #Garden", 3), w("yyy", 2), w("xxx", 1)],
       links: { yyy: { area: "Home", spends: true, related: [], at: 1 } },
     } });
-    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => r.textContent), ["Shelter secured", "zzz #Garden", "yyy", "xxx"]);
-    const click = (i) => { el.querySelectorAll(".rp-win")[i].click(); return [...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent); };
-    assert.deepStrictEqual(click(0), ["Pay rent", "Finances › Expenses › Shelter", "b"]);
-    assert.deepStrictEqual(click(0), [], "a second click closes it");
-    assert.deepStrictEqual([click(1), click(1), click(2)], [["Garden"], [], ["Finances › Expenses › Home"]]);
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-win")].map((r) => r.textContent), ["Shelter secured", "zzz #Garden", "Home improved", "xxx"]);
+    const click = async (i) => { el.querySelectorAll(".rp-win")[i].click(); await tick(); return [...el.querySelectorAll(".rp-details > div")].map((d) => d.textContent); };
+    assert.deepStrictEqual(await click(0), ["b", "Pay rent · Shelter"]);
+    assert.deepStrictEqual(await click(0), [], "a second click closes it");
+    assert.deepStrictEqual([await click(1), await click(0), await click(2)], [["3rd win of the day", "Garden"], [], ["2nd win of the day", "yyy · Home"]]);
     const seen = [];
     obsidian.requestUrl = async (req) => { seen.push(JSON.parse(req.body).messages[0].content); return { status: 200, json: claude({ wins: [{ n: 1, area: "Work", spends: false, outcome: "All clear", buff: "Free evening" }] }) }; };
     plugin.addWin({ path: TF }, { key: "yyy", title: "yyy" });
@@ -745,8 +804,8 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const wins = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: i + 1 }));
     for (const [tasks, want] of [[6, 6], [1, 4], [12, 8]]) {
       const { el } = await setup(`## Tasks\n${Array.from({ length: tasks }, (_, i) => `- [ ] q${i}`).join("\n")}\n`, { queueLimit: 8, _state: { wins } });
-      assert.strictEqual(el.querySelectorAll(".rp-win").length, want);
-      assert.strictEqual(el.querySelectorAll(".rp-row").length, Math.min(tasks, 8));
+      assert.strictEqual(el.querySelectorAll(".rp-item:not(.is-more) .rp-win").length, want);
+      assert.strictEqual(el.querySelectorAll(".rp-item:not(.is-more) .rp-row").length, Math.min(tasks, 8));
     }
   });
   await t("subjects: names are cleaned, junk is refused, loops end", () => {
@@ -1031,7 +1090,7 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
   });
   await t("queue: one button puts off all shown tasks and brings up the hidden ones", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n", { queueLimit: 2 });
-    const shown = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join();
+    const shown = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-row .rp-text")].map((x) => x.textContent).join();
     const press = async () => { el.querySelector(".rp-reroll").click(); await tick(); return shown(); };
     plugin.state.skips = { [TODAY]: { c: 3 } };
     plugin.refresh(); await tick();
@@ -1041,6 +1100,190 @@ const reply = (json, status = 200) => { obsidian.requestUrl = async (req) => { r
     const all = document.body.createDiv();
     await plugin.renderQueue(all, 9);
     assert.strictEqual(all.querySelector(".rp-reroll"), null, "nothing hidden, nothing to bring up");
+  });
+  await t("queue: the sort button goes from priority to newest, oldest and back", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c [created:: 2020-01-02]\n- [ ] d\n- [ ] e renamed\n", { queueLimit: 9 });
+    const shown = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent[0]).join("");
+    const press = async () => { el.querySelector(".rp-sort").click(); await tick(); return shown(); };
+    const typed = (key, n) => ({ ts: Date.now() - n * 60000, day: TODAY, type: "created", key, title: key });
+    plugin.state.events = [typed("e", 5), typed("b", 4), { ts: Date.now(), day: TODAY, type: "edited", key: "e renamed", title: "e renamed", was: "e" }];
+    plugin.refresh(); await tick();
+    assert.strictEqual(shown(), "bacde");
+    assert.strictEqual(await press(), "becda", "newest: typed, then dated, then by line");
+    assert.ok(/newest first/i.test(el.querySelector(".rp-head").textContent));
+    plugin.sortedAt.queueSort -= 3000; plugin.refresh(); await tick();
+    assert.ok(!/first/i.test(el.querySelector(".rp-head").textContent), "the words go away");
+    assert.strictEqual(await press(), "adceb", "oldest is the exact reverse");
+    assert.strictEqual((await plugin.loadData()).queueSort, "oldest", "remembered");
+    plugin.state.skips = { [TODAY]: { a: 1 } };
+    plugin.refresh(); await tick();
+    assert.strictEqual(shown(), "dceba", "put off today = last");
+    plugin.state.skips = {};
+    assert.strictEqual(await press(), "bacde");
+  });
+  await t("wins: sort button, and a pause button for the turns", async () => {
+    const at = Date.now() - 1000;
+    const wins = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `w${n}`, day: TODAY, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, buff: "b", ts: at - n }));
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins } });
+    const shown = () => [...el.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
+    const click = async (q) => { el.querySelector(q).click(); await tick(); };
+    const grains = () => [...el.querySelectorAll(".rp-glass circle")].map((g) => !g.classList.contains("is-off"));
+    const fallen = () => { const g = grains(); assert.strictEqual(g.length, 60); assert.strictEqual(g.filter(Boolean).length, 30, "no grain is lost"); return g.slice(30).filter(Boolean).length; };
+    await click(".rp-sort");
+    assert.ok(shown().startsWith("k6,k5"), shown());
+    assert.strictEqual((await plugin.loadData()).winSort, "oldest");
+    await click(".rp-sort");
+    assert.ok(shown().startsWith("k1,k2"), shown());
+    plugin.winsTurnedAt = Date.now() - 12100; plugin.autoTurnWins();
+    assert.strictEqual(fallen(), 12, "a grain a second");
+    await click(".rp-timer");
+    assert.ok(plugin.settings.winsPaused && !el.querySelector(".rp-glass"));
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.ok(shown().startsWith("k1"), "paused");
+    await click(".rp-timer");
+    assert.strictEqual(fallen(), 0, "starts over");
+    el.querySelector(".rp-win").click(); await tick();
+    const was = (plugin.winsTurnedAt -= 10000);
+    plugin.winsTickedAt = Date.now() - 1000; plugin.autoTurnWins();
+    assert.ok(plugin.winsTurnedAt - was >= 1000, "time stands still while a win is open");
+    el.querySelector(".rp-win").click(); await tick();
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.ok(shown().startsWith("k2,k3"), shown());
+    assert.strictEqual(fallen(), 0, "turned over");
+    plugin.settings.winSeconds = 0; plugin.refresh(); await tick();
+    assert.strictEqual(el.querySelector(".rp-timer"), null);
+  });
+  await t("queue: a click on the count shows only that task, with its subtasks", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] move\n    - [x] sign\n    - [ ] pack\n- [ ] plain\n");
+    const folded = () => el.querySelector(".rp-item").classList.contains("is-folded");
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-fold")].map((x) => x.textContent), ["1/2"]);
+    const tasks = () => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join();
+    assert.ok(folded());
+    assert.strictEqual(tasks(), "move,plain");
+    el.querySelector(".rp-fold").click(); await tick();
+    assert.ok(!folded());
+    assert.strictEqual(tasks(), "move");
+    assert.ok(el.querySelector(".rp-list.is-focus").style.getPropertyValue("--rp-rows") === "4", "as high as the wins");
+    await tickBox(el.querySelectorAll(".rp-sub input")[0], false); await tick();
+    assert.strictEqual(el.querySelector(".rp-fold").textContent, "0/2");
+    assert.ok(!folded(), "stays open when the list is redrawn");
+    el.querySelector(".rp-fold").click(); await tick();
+    assert.ok(folded());
+    assert.strictEqual(tasks(), "move,plain");
+    el.querySelector(".rp-fold").click(); await tick();
+    await tickBox(el.querySelector(".rp-row input")); await tick();
+    assert.strictEqual(tasks(), "plain", "a finished task gives way to the others");
+  });
+  await t("settings: wins that never took turns still do not", async () => {
+    const { plugin } = await setup("", { rotateWins: 0 });
+    assert.strictEqual(plugin.settings.winSeconds, 0);
+    assert.ok(!("rotateWins" in plugin.settings));
+    assert.strictEqual((await setup("", { rotateWins: 5 })).plugin.settings.winSeconds, 30);
+  });
+  const inWindow = async (el, n, fn) => {
+    const { open, close } = obsidian.Modal.prototype;
+    let modal;
+    obsidian.Modal.prototype.open = function () { modal = this; document.body.append(this.contentEl); this.onOpen(); };
+    obsidian.Modal.prototype.close = function () { this.onClose(); };
+    try { el.querySelectorAll(".rp-more")[n].click(); await tick(); await fn(modal.contentEl); modal.close(); }
+    finally { Object.assign(obsidian.Modal.prototype, { open, close }); }
+  };
+  const order = (el) => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join("");
+  // Drags row `from` to where row `to` is. Rows are 28px high.
+  const drag = async (el, from, to, type = "mouse", wait = 0) => {
+    const rows = [...el.querySelectorAll(".rp-row")].map((x) => x.parentElement), list = rows[0].parentElement, item = rows[from];
+    for (const r of rows) r.getBoundingClientRect = () => { const top = [...list.children].indexOf(r) * 28; return { top, height: 28, bottom: top + 28 }; };
+    const fire = (name, y) => item.dispatchEvent(Object.assign(new window.Event(name, { bubbles: true, cancelable: true }), { clientX: 100, clientY: y, button: 0, pointerId: 1, pointerType: type }));
+    fire("pointerdown", from * 28 + 14);
+    await tick(wait);
+    fire("pointermove", from * 28 + 14 + Math.sign(to - from) * 7);
+    fire("pointermove", to * 28 + 14 + Math.sign(to - from) * 2);
+    fire("pointerup", to * 28 + 14);
+    item.querySelector(".rp-text").click();
+    await tick();
+  };
+  await t("lists: everything is there to scroll to; the timer waits meanwhile", async () => {
+    const wins = Array.from({ length: 60 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `k${i}`, title: `k${i}`, outcome: `k${i}`, path: TF, ts: i + 1 }));
+    const { plugin, el } = await setup("## Tasks\n" + "abcdef".split("").map((x) => `- [ ] ${x}\n`).join(""), { _state: { wins } });
+    assert.strictEqual(order(el), "abcdef");
+    assert.deepStrictEqual([el.querySelectorAll(".rp-win").length, el.querySelectorAll(".rp-more")[1].textContent], [50, "+56"]);
+    const list = el.querySelectorAll(".rp-list")[1];
+    list.scrollTop = 40;
+    plugin.winsTurnedAt = 0; plugin.winsTickedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "k59");
+    plugin.refresh(); await tick();
+    assert.strictEqual(el.querySelectorAll(".rp-list")[1].scrollTop, 40, "a redraw keeps the place");
+    el.querySelectorAll(".rp-list")[1].scrollTop = 0;
+    plugin.winsTurnedAt = 0; plugin.autoTurnWins();
+    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "k58");
+  });
+  await t("window: sorting there leaves the block alone until it is pinned", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c\n- [ ] d\n- [ ] e\n");
+    await inWindow(el, 0, async (w) => {
+      assert.strictEqual(w.querySelector(".rp-pin"), null);
+      w.querySelector(".rp-sort").click(); await tick();
+      assert.deepStrictEqual([order(w), order(el), plugin.settings.queueSort], ["edcba", "bacde", "priority"]);
+      w.querySelector(".rp-pin").click(); await tick();
+      assert.deepStrictEqual([order(w), order(el), (await plugin.loadData()).queueSort, w.querySelector(".rp-pin")], ["edcba", "edcba", "newest", null]);
+    });
+  });
+  await t("queue: dragging makes an order of its own, which stays the next day", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c\n- [ ] d\n");
+    el.parentElement.setAttribute("contenteditable", "true"); // as in Live Preview
+    const text = tasks();
+    assert.strictEqual(order(el), "bacd");
+    await drag(el, 3, 0);
+    assert.deepStrictEqual([order(el), plugin.settings.queueSort, tasks()], ["dbac", "custom", text]);
+    assert.strictEqual(el.querySelector(".rp-text[contenteditable='true']"), null, "the end of a drag is not a click");
+    assert.deepStrictEqual((await plugin.loadData())._state.order.keys, ["d", "b", "a", "c"]);
+    plugin.state.skips = { [TODAY]: { d: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "bacd", "put off = last for today");
+    await drag(el, 2, 0);
+    assert.strictEqual(order(el), "cbad");
+    plugin.state.skips = { [D(-1)]: { d: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "dcba", "back in its place the next day");
+    plugin.state.skips = { [TODAY]: { d: 1 } }; plugin.refresh(); await tick();
+    await drag(el, 3, 1);
+    assert.strictEqual(order(el), "cdba", "a drag brings back what was put off");
+    await plugin.app.vault.modify(plugin.app.vault.getAbstractFileByPath(TF), "## Tasks\n- [ ] new\n" + tasks().split("\n").slice(1).join("\n"));
+    plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "cdbanew", "new ones come last");
+    el.querySelector(".rp-sort").click(); await tick();
+    assert.strictEqual(plugin.settings.queueSort, "priority");
+    for (const want of ["newest", "oldest", "custom"]) { el.querySelector(".rp-sort").click(); await tick(); assert.strictEqual(plugin.settings.queueSort, want); }
+    assert.strictEqual(order(el), "cdbanew", "kept while other orders were used");
+    el.parentElement.removeAttribute("contenteditable");
+  });
+  await t("queue: in your own order a new !!! task comes first until it is dragged or put off", async () => {
+    const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    await drag(el, 2, 0);
+    assert.strictEqual(order(el), "cab");
+    await plugin.app.vault.modify(plugin.app.vault.getAbstractFileByPath(TF), `${tasks().trimEnd()}\n- [ ] h [priority:: high]\n- [ ] u [priority:: highest]\n`);
+    plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "ucabh");
+    plugin.state.skips = { [TODAY]: { u: 1 } }; plugin.refresh(); await tick();
+    assert.strictEqual(order(el), "cabhu", "put off = last for today");
+    plugin.state.skips = {}; plugin.refresh(); await tick();
+    await drag(el, 2, 1);
+    assert.strictEqual(order(el), "uacbh", "still first after another task was moved");
+    await drag(el, 0, 2);
+    assert.strictEqual(order(el), "acubh", "stays where it was put");
+  });
+  await t("queue: on a touch screen a task moves only after it was held; the newest order wins a sync", async () => {
+    const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
+    await drag(el, 0, 2, "touch");
+    assert.deepStrictEqual([order(el), plugin.state.order], ["abc", undefined]);
+    plugin.refresh(); await tick();
+    await drag(el, 0, 2, "touch", 450);
+    assert.strictEqual(order(el), "bca");
+    const { mergeState } = Plugin.helpers;
+    const x = { order: { keys: ["a"], at: 1 } }, y = { order: { keys: ["b"], at: 2 } };
+    assert.deepStrictEqual([mergeState(x, y).order.keys, mergeState(y, x).order.keys, mergeState(x, { cleared: 5 }).order], [["b"], ["b"], null]);
+  });
+  await t("queue: a subtask inside a subtask is indented further", async () => {
+    const { el } = await setup("## Tasks\n- [ ] move\n    - [ ] pack\n        - [ ] glasses\n            - [ ] wrap\n        - [ ] boxes\n\t- [ ] keys\n");
+    const depth = [...el.querySelectorAll(".rp-sub")].map((x) => x.textContent + x.style.getPropertyValue("--rp-depth"));
+    assert.deepStrictEqual(depth, ["pack0", "glasses1", "wrap2", "boxes1", "keys0"]);
   });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
     const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");

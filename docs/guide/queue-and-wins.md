@@ -6,7 +6,7 @@
 - [Queue](#queue)
 - [Wins](#wins)
 
-![A daily note in the dark theme, with Queue and Wins side by side](../images/dashboard-dark.png)
+![A daily note in the dark theme, with Inbox and Wins side by side](../images/dashboard-dark.png)
 
 *The pictures show made-up example data.*
 
@@ -24,31 +24,37 @@ limit: 4
 
 The two lists are side by side. In a narrow window or on a phone, one is above the other:
 
-<img src="../images/phone-dashboard.png" alt="The Queue above the Wins at phone size" width="300">
+<img src="../images/phone-dashboard.png" alt="The Inbox above the Wins at phone size" width="300">
 
 In Live Preview the block is protected, so you cannot change it by mistake. To change `limit` or remove the block, switch the note to Source mode.
 
 ## Queue
 
-The Queue shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
+The Queue, titled **Inbox** in the block, shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
 
 1. Tasks you put off today come last.
 2. Then by priority. `high` and `highest` are in bold.
 3. Then by date.
 4. Then by their place in the note.
 
-![A button at the top of the Queue brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
+The first button at the top of the Queue changes this. Its sign shows the order: `!` by priority, ↓ newest first, ↑ oldest first. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. The new order appears next to the title for a moment. Your choice is remembered.
+
+![A button at the top of the Inbox brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
 
 | To do this | Do that |
 |---|---|
 | Finish a task | Tick its checkbox |
+| See subtasks | Click the count next to the task, such as `1/3`: one of three is done. The other tasks are hidden until you click it again. |
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
+| Make your own order | Drag a task up or down. On a touch screen, hold it first. |
 | Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
 | Put off all tasks shown | Press the round arrow at the top of the Queue. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click it. Enter saves, Escape cancels. |
 
-`+N` at the top is the number of tasks that do not fit. Click it to put off the first task and see the next one.
+**Your own order** is kept on the next days. New tasks come last in it, except `!!!` ones: they come first until you drag them. A task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
+
+Scroll the list to see tasks that do not fit (on a phone, use `+N`). `+N` at the top is their number. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too. Sorting there does not change the dashboard, unless you press the pin.
 
 When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
 
@@ -58,9 +64,12 @@ When you finish a task, the plugin adds the finish date, adds the next one if th
 
 Wins are your finished tasks, the newest first. Each takes one line: the text and when you finished it. This is the time for today, and the date for earlier days. A task you finished several times is shown once, with a number such as `×3`.
 
-- **Click a win** to see its task, date, tags and second line, if it has one. The second line is written by the [LLM](llm.md).
-- **The text** is the task itself, or the result you wrote in `%%fx: ...%%`.
+- **Click a win** to see what it was good for, its task and area, and the subtasks you finished. The other wins are hidden until you click it again. The first line is written by the [LLM](llm.md). Without one, it is a fact from your history, such as `3rd Work win in a week`.
+- **The text** says what got better, such as `Health improved`. It is the result you wrote in `%%fx: ...%%`, or the [LLM](llm.md)'s text, or a fixed one for the task's area in [Trail](trail.md). If none of these is known, you see the task itself.
+- **A number** such as `6` is how many subtasks you finished with it. Unfinished ones are not shown.
 - **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
-- **If not all fit**, the next ones are shown every five minutes. This waits while a win is open. `+N` shows them at once.
+- **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open, the list is scrolled down or Obsidian is hidden. Click the timer to pause, and click again to go on.
+- **The arrow at the top** switches between newest first (↓) and oldest first (↑).
+- **To see them all,** click `+N`. They open in a window.
 
 To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#queue-block).

@@ -123,7 +123,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
-    text("rotateWins", "Rotate wins", "Minutes until the Wins panel shows the next ones, when not all fit. 0 = never.", (v) => Math.max(0, parseInt(v, 10) || 0));
+    text("winSeconds", "Rotate wins", "Seconds until the next win comes up, when not all fit. 0 = never.", (v) => { const n = parseInt(v, 10) || 0; return n > 0 ? Math.max(5, n) : 0; });
     toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
     toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");

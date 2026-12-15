@@ -105,6 +105,16 @@ export function locate(lines, block, near) {
 export const flatTasks = (tasks) => tasks.flatMap((t) => [t, ...t.children]);
 export const formatLine = (t, mark, body) => `${t.indent}${t.bullet} [${mark}] ${body}`.trimEnd();
 
+// Subtasks with their depth below the task: 0, 1 …
+export function nested(children) {
+  const above = []; // indents of the subtasks this one is inside
+  return children.map((sub) => {
+    const indent = sub.indent.replace(/\t/g, "    ").length;
+    while (above.length && above.at(-1) >= indent) above.pop();
+    return { sub, depth: above.push(indent) - 1 };
+  });
+}
+
 // New body for a parsed title, keeping effect, other fields, comments, Tasks emoji dates and block id.
 export function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));

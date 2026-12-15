@@ -1,7 +1,9 @@
 // Notices with undo, event log, wins and export.
 import { Notice, TFile, normalizePath } from "obsidian";
 import { isoOf, minuteOf, LOG_CAP } from "./defaults";
-import { parseTasks, flatTasks } from "./markdown";
+import { parseTasks, flatTasks, nested } from "./markdown";
+import { ordinal } from "./dates";
+import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
 import { winKey } from "./sync";
@@ -62,13 +64,36 @@ export const withHistory = (Base) => class extends Base {
     return task.effect || (s.tonePhrases ? tonePhrase(task.title, s.winTone) : task.title);
   }
 
+  // The text of a win in the list. One that still has only its task's text shows what its area in the graph gained.
+  winLabel(w) {
+    const s = this.settings;
+    if (!s.winPhrases || w.outcome !== w.title || !/^[^\p{L}]*\p{Script=Latin}/u.test(w.title)) return w.outcome; // the phrases are English
+    return AREA_BUFFS[categorize(w.title, w.key, this.state.links, this.state.topics).area] || w.outcome;
+  }
+
+  // A true, encouraging fact about a win, for when there is no sentence about it: how it adds up.
+  winProgress(w) {
+    const { links, topics } = this.state;
+    const until = this.state.wins.filter((x) => !x.parent && x.ts <= w.ts);
+    const week = until.filter((x) => x.ts > w.ts - 7 * 86400000);
+    const again = week.filter((x) => x.key === w.key).length;
+    if (again > 1) return `${ordinal(again)} time in a week`;
+    const { area } = categorize(w.title, w.key, links, topics);
+    const alike = area ? week.filter((x) => categorize(x.title, x.key, links, topics).area === area).length : 0;
+    if (alike > 1) return `${ordinal(alike)} ${area} win in a week`;
+    const day = Math.max(1, until.filter((x) => x.day === w.day).length);
+    return day > 1 ? `${ordinal(day)} win of the day` : "First win of the day";
+  }
+
   addWin(file, task) {
     const day = isoOf();
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
+    const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(steps.length && { steps }), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     this.winTurn = 0; // the new win is on top
+    this.focusedWin = null;
     this.winsTurnedAt = Date.now();
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
@@ -86,7 +111,7 @@ export const withHistory = (Base) => class extends Base {
   }
 
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, order: null, cleared: Date.now() });
     await this.clearVersions(); // they name tasks too
     await this.save();
     this.refresh();
