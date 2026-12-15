@@ -1,6 +1,6 @@
 // Headings, the collect → insert → remove pipeline and the rollover commands.
 import { Notice, TFile, moment } from "obsidian";
-import { isoOf } from "./defaults";
+import { count, isoOf } from "./defaults";
 import { splitLines, headingLevels, rank, parseTasks, flatTasks } from "./markdown";
 
 export const withRollover = (Base) => class extends Base {
@@ -30,7 +30,14 @@ export const withRollover = (Base) => class extends Base {
     while (at > floor && /^\s*(?:[-*+] \[\s*\]\s*)?$/.test(lines[at - 1])) lines.splice(--at, 1); // blanks + bare template boxes
     lines.splice(at, 0, ...newLines);
     if (section && at + newLines.length < lines.length) lines.splice(at + newLines.length, 0, "");
-    return { content: lines.join(nl), found: Boolean(section) };
+    return { content, after: lines.join(nl), found: Boolean(section) };
+  }
+
+  // Writes tasks into a note. Returns the undo change; `found` = the note has a Tasks heading.
+  async addTasks(file, newLines) {
+    let change = null;
+    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines) }).after);
+    return change;
   }
 
   removeBlocks(content, blocks) {
@@ -91,13 +98,8 @@ export const withRollover = (Base) => class extends Base {
     if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
     try {
       if (moved.length) {
-        let change = null;
-        await this.app.vault.process(dest, (c) => {
-          const r = this.insertTasks(c, moved.flatMap((b) => b.lines));
-          result.found = r.found;
-          change = { file: dest, content: c, after: r.content };
-          return r.content;
-        });
+        const change = await this.addTasks(dest, moved.flatMap((b) => b.lines));
+        result.found = change.found;
         result.changes.push(change);
       }
       for (const src of remove ? sources : []) {
@@ -121,11 +123,10 @@ export const withRollover = (Base) => class extends Base {
   }
 
   report(r, label) {
-    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const parts = [];
     if (r.moved && !r.found) parts.push(`No task heading in ${label}'s note: added at the end.`);
-    if (r.moved) parts.push(`${plural(r.moved, "task")} rolled over to ${label}.`);
-    if (r.empty) parts.push(`${plural(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
+    if (r.moved) parts.push(`${count(r.moved, "task")} rolled over to ${label}.`);
+    if (r.empty) parts.push(`${count(r.empty, "empty task")} ${r.removed ? "removed" : "skipped"}.`);
     if (r.kept) parts.push("A source note changed meanwhile, so its tasks were kept there.");
     if (parts.length) this.notify(parts.join("\n"), r.changes);
   }
@@ -174,11 +175,10 @@ export const withRollover = (Base) => class extends Base {
     const src = this.dailyNote(moment());
     if (!src) return new Notice("Rollover Plus Next: no daily note for today.");
     const tomorrow = moment().add(1, "day");
-    const content = await this.app.vault.read(src);
-    const blocks = this.collect(content, isoOf(tomorrow));
-    if (!blocks.length) return new Notice("Rollover Plus Next: no unfinished tasks in today's note.");
+    const sources = await this.sourcesFrom([src], isoOf(tomorrow));
+    if (!sources.length) return new Notice("Rollover Plus Next: no unfinished tasks in today's note.");
     const dest = await this.ensureDailyNote(tomorrow);
-    this.report(await this.moveBlocks([{ file: src, content, blocks }], dest, { stripTomorrow: true }), "tomorrow");
+    this.report(await this.moveBlocks(sources, dest, { stripTomorrow: true }), "tomorrow");
   }
 
   selectedBlocks(editor) {

@@ -49,7 +49,7 @@ export const withQueue = (Base) => class extends Base {
 
     if (!s.winsPanel) return;
     const rows = Math.min(limit, Math.max(queue.length, MIN_WINS)); // as long as the queue beside it
-    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.reviewWin(wins[0]));
+    const wList = this.panel(grid, "Wins", wins.length - rows, () => this.sendToEnd("winReviews", wins[0].id));
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
     for (const w of wins.slice(0, rows)) this.winRow(wList, w, today);
   }
@@ -184,7 +184,7 @@ export const withQueue = (Base) => class extends Base {
   }
 
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
-  async editLine(file, task, lines) {
+  async replaceLine(file, task, lines) {
     let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
@@ -194,10 +194,15 @@ export const withQueue = (Base) => class extends Base {
       change = { file, content: c, after: all.join(nl) };
       return change.after;
     });
+    return change;
+  }
+
+  // The same for an edit the user asked for: says so when the line is gone.
+  async editLine(file, task, lines) {
+    const change = await this.replaceLine(file, task, lines);
     if (!change) {
       new Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
-      return null;
     }
     return change;
   }
@@ -209,11 +214,12 @@ export const withQueue = (Base) => class extends Base {
     return viaTasks || completedLines(task, isoOf(), recur && s.recurringTasks, s.completionStamp);
   }
 
-  async complete(file, task) {
+  // `earlier` = changes that led to this one; Undo takes them back too.
+  async complete(file, task, earlier = []) {
     const change = await this.editLine(file, task, this.finishedLines(file, task, true));
     if (!change) return;
     this.addWin(file, task);
-    this.notify(`✓ ${this.winText(task)}`, [change]);
+    this.notify(`✓ ${this.winText(task)}`, [...earlier, change]);
   }
 
   async toggleSub(file, parent, sub, checked) {
@@ -230,10 +236,7 @@ export const withQueue = (Base) => class extends Base {
     // Last open subtask done → the parent is done too.
     const now = s.completeParent && parseTasks(await this.app.vault.read(file), s.doneStatusMarkers).filter((t) => t.raw === parent.raw).sort((a, b) => Math.abs(a.line - parent.line) - Math.abs(b.line - parent.line))[0];
     if (!now || now.status !== "todo" || now.children.some((c) => c.status === "todo")) return;
-    const parentChange = await this.editLine(file, now, this.finishedLines(file, now, true));
-    if (!parentChange) return;
-    this.addWin(file, now);
-    this.notify(`✓ ${this.winText(now)}`, [change, parentChange]);
+    await this.complete(file, now, [change]);
   }
 
   async drop(file, task) {
@@ -244,19 +247,15 @@ export const withQueue = (Base) => class extends Base {
   }
 
   async later(file, task) {
-    const day = isoOf();
-    const skips = (this.state.skips = { [day]: this.state.skips[day] || {} })[day]; // keep today only
-    skips[task.key] = (skips[task.key] || 0) + 1;
     this.log("skipped", task, file);
-    await this.save();
-    this.refresh();
+    await this.sendToEnd("skips", task.key);
   }
 
-  // Sends a win to the end of today's list, so the hidden ones come up.
-  async reviewWin(win) {
+  // Sends a task ("skips") or a win ("winReviews") to the end of today's list, so the hidden ones come up.
+  async sendToEnd(list, key) {
     const day = isoOf();
-    const reviews = (this.state.winReviews = { [day]: this.state.winReviews[day] || {} })[day];
-    reviews[win.id] = (reviews[win.id] || 0) + 1;
+    const counts = (this.state[list] = { [day]: this.state[list][day] || {} })[day]; // keep today only
+    counts[key] = (counts[key] || 0) + 1;
     await this.save();
     this.refresh();
   }

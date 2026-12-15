@@ -67,8 +67,7 @@ export const withHistory = (Base) => class extends Base {
     this.state.wins.push(win);
     if (this.state.wins.length > LOG_CAP) this.state.wins.splice(0, this.state.wins.length - LOG_CAP);
     this.log("completed", task, file, task.parentKey ? { parent: task.parentKey } : {});
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
     if (!before && this.settings.winPhrases && this.llm.enabled) void this.describeWins([win]); // added when it arrives
   }
 

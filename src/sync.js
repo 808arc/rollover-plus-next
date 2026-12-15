@@ -58,8 +58,7 @@ export function mergeState(a = {}, b = {}) {
     const k = winKey(w);
     if (!kept(w) || (gone.has(k) && (w.ts || 0) <= gone.get(k))) continue;
     const first = wins.get(k);
-    if (!first) wins.set(k, w);
-    else wins.set(k, described(first, w));
+    wins.set(k, first ? described(first, w) : w);
   }
 
   const events = new Map();
@@ -126,6 +125,11 @@ export const withSync = (Base) => class extends Base {
   saveSoon() {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.save(), 1000);
+  }
+
+  stateChanged() {
+    this.saveSoon();
+    this.refresh();
   }
 
   // Obsidian calls this when a sync changed data.json.

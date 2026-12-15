@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { checkArea, checkSubjects, checkTopics, graphRules, resolveTopic } from "./categories";
+import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic } from "./categories";
 
 export const PROVIDERS = {
   offline: { label: "Offline (no LLM)" },
@@ -63,7 +63,7 @@ const VOICE = "Say it the way a person would tell a friend: a complete everyday 
 // What the model is told about subjects it may reuse.
 const knownTopics = (topics = {}) => {
   const list = Object.keys(topics).filter((id) => resolveTopic(id, topics) === id).slice(-200).map((id) => {
-    const parent = topics[id].fixed ? topics[id].fixed.parent : topics[id].parent;
+    const { parent } = entryOf(topics, id);
     return parent ? `${id} (${resolveTopic(parent, topics)})` : id;
   });
   return list.length ? `Known subjects: ${list.join(", ")}. ` : "";

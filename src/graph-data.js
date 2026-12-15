@@ -52,6 +52,7 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
     return edges.get(id);
   };
   const noteId = (path) => addNode(`note:${path}`, "Note", path.split("/").pop().replace(/\.md$/i, ""), { path });
+  const areaId = (name) => addNode(`cat:${name}`, "Category", name, { group: "Area" });
 
   const { tasks, steps } = taskRecords(byTime(events.filter((e) => e?.key && e.day)));
   for (const { ev, record } of steps) {
@@ -74,15 +75,14 @@ export function buildGraph({ events = [], wins = [], links = {}, topics = {} } =
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
       addEdge(id, ids.at(-1), "BELONGS_TO");
     } else {
-      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, addNode(`cat:${area || "General"}`, "Category", area || "General", { group: "Area" }), "BELONGS_TO");
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, areaId(area || "General"), "BELONGS_TO");
       if (spends) {
-        const expenses = addNode("cat:Expenses", "Category", "Expenses", { group: "Area" });
-        addEdge(id, expenses, "BELONGS_TO");
-        addEdge(expenses, addNode("cat:Finances", "Category", "Finances", { group: "Area" }), "SUBCATEGORY_OF");
+        addEdge(id, areaId("Expenses"), "BELONGS_TO");
+        addEdge(areaId("Expenses"), areaId("Finances"), "SUBCATEGORY_OF");
       }
     }
     for (const { area: root, chain } of about) {
-      let broader = addNode(`cat:${root}`, "Category", root, { group: "Area" });
+      let broader = areaId(root);
       for (const subject of chain) {
         const node = addNode(`topic:${subject}`, "Category", `#${subject}`, { group: "Subject" });
         addEdge(node, broader, "SUBCATEGORY_OF");

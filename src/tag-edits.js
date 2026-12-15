@@ -1,5 +1,5 @@
 // Corrections to tags by hand. They are stored as `fixed` next to what the LLM said, and always win over it.
-import { classify, linkOf, resolveTopic, topicPath } from "./categories";
+import { classify, entryOf, linkOf, resolveTopic, topicPath } from "./categories";
 
 export const withTagEdits = (Base) => class extends Base {
   // An edited task keeps its tags, and tasks related to it stay related.
@@ -20,7 +20,7 @@ export const withTagEdits = (Base) => class extends Base {
     const link = Object.hasOwn(links, key) ? links[key] : { ...classify(title), related: [], at: Date.now() };
     const { fixed, ...said } = link;
     links[key] = { ...said, fixed: { ...fixed, ...values, at: Date.now() } };
-    this.tagsChanged();
+    this.stateChanged();
   }
 
   // Up to two subjects: adding a third replaces the oldest.
@@ -42,8 +42,11 @@ export const withTagEdits = (Base) => class extends Base {
     const { topics } = this.state;
     const place = topicPath(into, topics);
     if (!place || resolveTopic(into, topics) === id) return;
-    const { parent } = { ...topics[into], ...topics[into].fixed };
-    if (parent && resolveTopic(parent, topics) === id) this.moveTopic(into, this.placeOf(id)); // the narrower one takes its place
+    const { parent } = entryOf(topics, into);
+    if (parent && resolveTopic(parent, topics) === id) { // the narrower one takes its place
+      const old = entryOf(topics, id);
+      this.moveTopic(into, old.parent ? { parent: old.parent } : { area: old.area });
+    }
     this.fixTopic(id, { alias: into, parent: null, area: place.area });
   }
 
@@ -51,19 +54,9 @@ export const withTagEdits = (Base) => class extends Base {
     this.fixTopic(id, { parent: null, area: topicPath(id, this.state.topics).area });
   }
 
-  placeOf(id) {
-    const { parent, area } = { ...this.state.topics[id], ...this.state.topics[id].fixed };
-    return parent ? { parent } : { area };
-  }
-
   fixTopic(id, values) {
     const { fixed, ...said } = this.state.topics[id];
     this.state.topics[id] = { ...said, fixed: { ...values, at: Date.now() } };
-    this.tagsChanged();
-  }
-
-  tagsChanged() {
-    this.saveSoon();
-    this.refresh();
+    this.stateChanged();
   }
 };
