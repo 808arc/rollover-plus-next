@@ -15,7 +15,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      # Advisory: the 5.2 code does not meet every lint rule.
       - run: npm run lint
-        continue-on-error: true
       - run: npm run check

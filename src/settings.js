@@ -16,12 +16,12 @@ export class RolloverSettingTab extends PluginSettingTab {
   // Saved once typing pauses, not per letter: half a path must not be used as a path.
   saveLater(key, value) {
     this.typed[key] = value;
-    clearTimeout(this.typedTimer);
-    this.typedTimer = setTimeout(() => void this.saveTyped(), 800);
+    window.clearTimeout(this.typedTimer);
+    this.typedTimer = window.setTimeout(() => void this.saveTyped(), 800);
   }
 
   async saveTyped() {
-    clearTimeout(this.typedTimer);
+    window.clearTimeout(this.typedTimer);
     if (!Object.keys(this.typed).length) return;
     Object.assign(this.plugin.settings, this.typed);
     this.typed = {};
@@ -213,10 +213,10 @@ export class RolloverSettingTab extends PluginSettingTab {
       .addButton((b) => b.setButtonText("Clear").onClick(async () => {
         const reset = () => { armed = null; b.setButtonText("Clear"); };
         if (!armed) {
-          armed = setTimeout(reset, 3000);
+          armed = window.setTimeout(reset, 3000);
           return b.setButtonText("Click again to clear");
         }
-        clearTimeout(armed);
+        window.clearTimeout(armed);
         reset();
         await this.plugin.clearLog();
       }));

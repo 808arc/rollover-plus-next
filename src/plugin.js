@@ -89,12 +89,12 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.registerEditorExtension?.(blockGuard());
     for (const event of ["file-open", "layout-change"]) {
       // editor.cm is private: if an update removes or changes it, the cursor is simply left where it is.
-      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => { try { leaveBlock(this.app.workspace.activeEditor?.editor?.cm); } catch { /* see above */ } }, 0)));
+      this.registerEvent(this.app.workspace.on(event, () => window.setTimeout(() => { try { leaveBlock(this.app.workspace.activeEditor?.editor?.cm); } catch { /* see above */ } }, 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || (file.path !== this.dailyNote(moment())?.path && file.path !== this.taskFilePath())) return;
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = setTimeout(() => this.refresh(), 300);
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = window.setTimeout(() => this.refresh(), 300);
     }));
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, info) => {
       if (!info?.file || !this.selectedBlocks(editor).length) return;
@@ -126,7 +126,7 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
   }
 
   onunload() {
-    clearTimeout(this.refreshTimer);
+    window.clearTimeout(this.refreshTimer);
     if (this.saveTimer) void this.save();
   }
 
