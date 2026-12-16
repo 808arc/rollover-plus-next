@@ -487,6 +487,7 @@ export const withQueue = (Base) => class extends Base {
       if (from === "key" && button.isConnected) button.focus();
       else text.blur(); // while the text can still have the focus
       ending = false;
+      from = "key"; pointer = null; // the next edit starts afresh
       for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
@@ -500,9 +501,11 @@ export const withQueue = (Base) => class extends Base {
       text.focus();
     };
     // How the button was pressed: the pointer that went down on it, else a key or a screen reader (no pointer).
+    // A press that never became a click (a scroll that started on it, the focus going elsewhere) is forgotten.
     button.addEventListener("pointerdown", (e) => { pointer = e.pointerType || "mouse"; });
-    button.addEventListener("keydown", () => { pointer = null; });
-    button.addEventListener("blur", () => { pointer = null; }); // a press that never became a click
+    button.addEventListener("pointercancel", () => { pointer = null; });
+    button.addEventListener("keydown", () => { pointer = null; }, true); // before pressable() clicks it
+    button.addEventListener("blur", () => { pointer = null; });
     button.onclick = (e) => { e.stopPropagation(); const how = pointer || "key"; pointer = null; start(how); };
     // A long-press: a finger held still on the text for HOLD ms, then lifted. Held and moved, it drags the task instead
     // (src/drag.js lifts the row after the same hold). Listened to on the row in the capture phase, because a drag

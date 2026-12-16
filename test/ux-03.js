@@ -175,6 +175,48 @@ const hold = async (el, ms, to) => {
     });
   }
 
+  // A finger goes down on Edit but never clicks it; then `after` runs, and a screen reader edits. Its typing must be kept.
+  const strayTouchThen = async (after) => {
+    const { el, file } = await setup();
+    const b = el.querySelector(".rp-row .rp-edit");
+    pointer(b, "pointerdown", 14, "touch");
+    const how = await after(b);
+    const text = editing(el);
+    assert.ok(text, "the edit started");
+    text.textContent = "alpha kept";
+    const editor = document.body.createEl("textarea");
+    editor.focus();
+    await tick(80);
+    editor.remove();
+    assert.match(file(), /^- \[ \] alpha kept$/m, `${how}: blur saves, the edit is not taken for a touch`);
+  };
+  await t("UX-03: a scroll that starts on Edit (pointercancel) does not make the next edit a touch edit", async () => {
+    await strayTouchThen(async (b) => { pointer(b, "pointercancel", 14, "touch"); click(b); return "pointercancel"; });
+  });
+  await t("UX-03: a key on Edit after a stray touch is a keyboard edit", async () => {
+    await strayTouchThen(async (b) => { b.focus(); press(b); return "keydown"; });
+  });
+  await t("UX-03: Edit losing the focus after a stray touch forgets it", async () => {
+    await strayTouchThen(async (b) => { b.focus(); b.blur(); click(b); return "blur"; });
+  });
+  await t("UX-03: the origin is forgotten when an edit ends", async () => {
+    const { el, plugin, file } = await setup();
+    plugin.refresh = () => {}; // the same row stays, as when nothing redraws it
+    const b = el.querySelector(".rp-row .rp-edit");
+    b.focus(); press(b); // a keyboard edit
+    const text = editing(el);
+    pointer(b, "pointerdown", 14, "touch"); // a finger on Edit that never clicks it
+    press(text, "Escape"); // the edit ends
+    click(b); // then a screen reader edits
+    assert.strictEqual(editing(el), text);
+    text.textContent = "alpha kept";
+    const editor = document.body.createEl("textarea");
+    editor.focus();
+    await tick(80);
+    editor.remove();
+    assert.match(file(), /^- \[ \] alpha kept$/m, "blur saves: not taken for a touch edit");
+  });
+
   await t("UX-03: after an edit begun by a screen reader's click (detail 1, no pointer) the focus is back on the edit button", async () => {
     const { el, file } = await setup();
     const b = el.querySelector(".rp-row .rp-edit");

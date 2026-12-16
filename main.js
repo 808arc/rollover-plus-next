@@ -2789,6 +2789,8 @@ var withQueue = (Base) => class extends Base {
       if (from === "key" && button.isConnected) button.focus();
       else text.blur();
       ending = false;
+      from = "key";
+      pointer = null;
       for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
@@ -2804,9 +2806,12 @@ var withQueue = (Base) => class extends Base {
     button.addEventListener("pointerdown", (e) => {
       pointer = e.pointerType || "mouse";
     });
-    button.addEventListener("keydown", () => {
+    button.addEventListener("pointercancel", () => {
       pointer = null;
     });
+    button.addEventListener("keydown", () => {
+      pointer = null;
+    }, true);
     button.addEventListener("blur", () => {
       pointer = null;
     });
