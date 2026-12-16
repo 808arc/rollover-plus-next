@@ -9,7 +9,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | Term | Rule |
 |---|---|
 | **Inbox** | The list in the daily-note block (old name: Queue). Write Inbox in UI text, docs, issues and PRs. Code identifiers (`queue.js`, `moveToQueue`, `queueSort`) and saved setting keys stay as they are; renaming saved keys needs a migration |
-| **Tasks plugin** | The task-format authority: use its Dataview fields (`[id:: ]`, `[dependsOn:: ]`, dates, priority) and its `apiV1` where present (`src/tasks-plugin.js`); do not invent parallel fields |
+| **Tasks plugin** | The task-format authority: use its Dataview fields (`[id:: ]`, `[dependsOn:: ]`, dates, priority) and its `apiV1` where present (`src/tasks-plugin.js`); do not invent parallel fields. Use the Tasks API under the hood (`queryTasks`, `executeToggleTaskDoneCommand`; feature-detect each, as `src/tasks-plugin.js` does), but keep our UI as clean as it is: no Tasks modals in our flows, and never show `[id:: ]`/`[dependsOn:: ]` fields in the Inbox or our views |
 
 ## 1. Repository map
 
