@@ -1,7 +1,7 @@
 // One Markdown/task parser for every path.
 import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
-import { nextOccurrence } from "./dates";
+import { nextOccurrence, isIsoDate } from "./dates";
 
 export function splitLines(content) {
   return { lines: content.split(/\r\n|\n|\r/), nl: content.match(/\r\n|\n|\r/)?.[0] || "\n" };
@@ -40,6 +40,12 @@ export function setField(text, name, value) {
 }
 export const getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
 
+// The day of a [scheduled::] field: a real date, with or without a time (2026-12-20T10:00). Else null: not scheduled.
+const dayOf = (value) => {
+  const day = value?.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]\d.*)?$/u)?.[1];
+  return isIsoDate(day) ? day : null;
+};
+
 const EMOJI_REPEAT = /🔁\uFE0F?\s*every [a-z0-9, ]+/giu; // Tasks emoji format
 
 // Visible title: body without fields, comments, block id, Tasks emoji dates.
@@ -67,7 +73,7 @@ export function parseLine(line, index, markers) {
     raw: line, line: index, end: index, indent, bullet, mark, body, title,
     key: title.toLowerCase(),
     status: mark === "-" ? "cancelled" : mark !== " " && markers.includes(mark) ? "done" : "todo",
-    scheduled: getField(body, "scheduled"), priority: getField(body, "priority"),
+    scheduled: dayOf(getField(body, "scheduled")), priority: getField(body, "priority"),
     repeat: getField(body, "repeat"), completion: getField(body, "completion"),
     effect: getEffect(body), children: [],
   };

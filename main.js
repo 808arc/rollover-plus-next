@@ -475,6 +475,10 @@ function setField(text, name, value) {
   return `${head.trimEnd()}${head.trim() ? " " : ""}[${name}:: ${value}]${id}`;
 }
 var getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
+var dayOf = (value) => {
+  const day = value?.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]\d.*)?$/u)?.[1];
+  return isIsoDate(day) ? day : null;
+};
 var EMOJI_REPEAT = /🔁\uFE0F?\s*every [a-z0-9, ]+/giu;
 function stripMeta(body) {
   return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(EMOJI_REPEAT, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
@@ -499,7 +503,7 @@ function parseLine(line, index, markers) {
     title,
     key: title.toLowerCase(),
     status: mark === "-" ? "cancelled" : mark !== " " && markers.includes(mark) ? "done" : "todo",
-    scheduled: getField(body, "scheduled"),
+    scheduled: dayOf(getField(body, "scheduled")),
     priority: getField(body, "priority"),
     repeat: getField(body, "repeat"),
     completion: getField(body, "completion"),
@@ -2536,7 +2540,10 @@ var withQueue = (Base) => class extends Base {
       if (e.type === "created") typed.set(e.key, e.ts);
       else if (e.type === "edited" && typed.has(e.was)) typed.set(e.key, typed.get(e.was));
     }
-    const since = (t) => typed.get(t.key) || (CREATED.test(t.raw) ? (0, import_obsidian10.moment)(t.raw.match(CREATED)[1]).valueOf() : 0);
+    const since = (t) => {
+      const day = t.raw.match(CREATED)?.[1];
+      return typed.get(t.key) || (isIsoDate(day) ? (0, import_obsidian10.moment)(day).valueOf() : 0);
+    };
     const way = queueSort === "newest" ? -1 : 1;
     return (a, b) => put(a) - put(b) || way * (since(a) - since(b) || a.line - b.line);
   }
@@ -3548,7 +3555,8 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
-    const since = r.since || r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || r.firstSeen;
+    const made = r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const since = r.since || (isIsoDate(made) ? made : r.firstSeen);
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status,

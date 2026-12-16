@@ -26,6 +26,7 @@
 - Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
 - With **Rotate wins** on, a Wins list that shows everything stays as it is. Before, an error came up every time the wins should have changed, and an empty list lost its `Nothing yet.`
 - The same error in a block with a `limit` above 50. Its lists are now at most 50 rows high, which is what a block holds, and `+N` counts all wins that are not in it.
+- A task whose `[scheduled:: ]` is not a real date, such as `friday` or `2026-02-30`, was kept out of the Inbox and did not roll over. It now counts as not scheduled, and the text in your note stays as it is. A task scheduled for today at a set time, such as `2026-12-16T10:00`, is now shown on that day. A `[created:: ]` that is not a real date no longer mixes up the newest and oldest order.
 
 ### Changed
 
