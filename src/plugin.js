@@ -29,18 +29,24 @@ import { buildGraph, tidyGraph } from "./graph-data";
 import { GRAPH_PROMPT, categorize, classify, subjectId, topicPath } from "./categories";
 import { withTagEdits } from "./tag-edits";
 import { takeBack } from "./diff";
-import { detectCommand, matchTask } from "./commands";
+import { detectCommand, matchTask, matchTasks } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
 class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))))))) {
   async onload() {
-    const { _state, features, ...saved } = (await this.loadData()) || {};
+    const data = await this.loadData(); // null: a new install, no data.json yet
+    const { _state, features, ...saved } = data || {};
     const { rotateWins } = saved; // 5.5.0: minutes
     delete saved.rotateWins;
     this.settings = { ...DEFAULTS, ...(rotateWins === 0 && { winSeconds: 0 }), ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
+    // Typed commands used to be on by default. An install that saved data without the key had them on: keep it so.
+    if (data && !("futureCommands" in saved) && !("futureCommands" in { ...saved.settings, ...features })) {
+      this.settings.futureCommands = true;
+      await this.saveData({ ...data, futureCommands: true }).catch((error) => console.warn("Rollover Plus Next: could not save settings", error)); // kept next time anyway
+    }
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
     this.savedSettings = structuredClone(this.settings);
@@ -133,6 +139,6 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, buildGraph, tidyGraph, findDuplicates, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack, labelOf,
+  detectCommand, matchTask, matchTasks, buildGraph, tidyGraph, findDuplicates, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack, labelOf,
 };
 export default RolloverPlusNextPlugin;

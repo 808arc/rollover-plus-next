@@ -17,7 +17,7 @@ run("features/commands", async (t) => {
   });
   await t("commands: cancel and move held tasks in the task file, undo restores both notes", async () => {
     const start = `## Tasks\n- [ ] dentist [scheduled:: ${D(5)}]\n- [ ] report [scheduled:: ${D(6)}] ^r\n`;
-    const { plugin, app, type, tasks, get } = await setup(start);
+    const { plugin, app, type, tasks, get } = await setup(start, { futureCommands: true }); // off by default since DAT-02
     let undo;
     plugin.notify = (_, changes) => { undo = changes; };
     let lines = await type(NOTE, ["x", "- [ ] cancel dentist"]);
@@ -36,7 +36,7 @@ run("features/commands", async (t) => {
     assert.ok(tasks().includes("- [ ] cancel dentist") && tasks().includes(`- [ ] dentist [scheduled:: ${D(5)}]`));
   });
   await t("commands: typed in the same file as the held task", async () => {
-    const { type } = await setup();
+    const { type } = await setup(undefined, { futureCommands: true });
     const lines = await type(TF, ["## Tasks", `- [ ] dentist [scheduled:: ${D(5)}]`, "- [ ] move dentist to tomorrow"]);
     assert.deepStrictEqual(lines, ["## Tasks", `- [ ] dentist [scheduled:: ${D(1)}]`, ""]);
   });

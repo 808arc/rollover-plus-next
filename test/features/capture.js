@@ -66,7 +66,7 @@ run("features/capture", async (t) => {
     assert.deepStrictEqual([plugin.state.wins.length, lines[0]], [0, "- [x] old thing"]);
   });
   await t("quick capture: dates, subtasks, commands and undo", async () => {
-    const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n");
+    const { plugin, tasks } = await setup("## Tasks\n- [ ] dentist [scheduled:: 2099-01-01]\n", { futureCommands: true });
     let undo;
     plugin.notify = (_, changes) => { undo = changes; };
     await plugin.quickCapture("  ");
