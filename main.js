@@ -1168,8 +1168,10 @@ var DEVICE_KEY = "rollover-plus-next-device";
 var ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 var secretId = (tag, name) => ID.test(`${tag}-${name}`) ? `rollover-plus-next-${tag}-${name}` : "";
 var newTag = () => Math.random().toString(36).slice(2, 10) || "vault";
-var PARKED = "parked-key";
-var keyName = (provider) => `key-${provider}`;
+var SLOTS = { keys: (p) => `key-${p}`, found: (p) => `found-${p}`, parked: () => "parked-key" };
+var listOf = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+var slotsOf = (d) => ({ keys: keysOf(d.llmApiKeys), found: keysOf(d.llmFoundKeys), parked: keysOf({ parked: d.llmParkedKey }) });
+var ASK_PAUSE = 5 * 60 * 1e3;
 var without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 var withoutDevice = (settings) => {
   const out = without(settings, DEVICE_ONLY);
@@ -1225,10 +1227,11 @@ var withDevice = (Base) => class extends Base {
     const secrets = this.app.secretStorage;
     return secrets && typeof secrets.getSecret === "function" && typeof secrets.setSecret === "function" ? secrets : null;
   }
-  // Where API keys are kept: "secret" (Obsidian's secret storage), "device" (this device, unencrypted), "synced" (data.json).
+  // Where API keys are kept: "secret" (Obsidian's secret storage), "device" (this device, unencrypted: no secret storage,
+  // or it would not keep them), "synced" (data.json).
   keyHome() {
     if (!this.deviceStore()) return "synced";
-    return this.secretStore() ? "secret" : "device";
+    return this.secretStore() && !this.secretsFailed ? "secret" : "device";
   }
   // A secret by name; "" when there is none or it cannot be read. An unreadable one stays listed in the record (sealed).
   readSecret(tag, name) {
@@ -1252,61 +1255,74 @@ var withDevice = (Base) => class extends Base {
       return false;
     }
   }
-  // The device record as stored: each key that reads back from the secret storage is left out of it.
-  // secretKeys: providers whose key is a secret; secretParked: the parked key is.
+  // The device record as stored. secrets: per kind, what is in the secret storage; cleared: per kind, what the person removed
+  // and is still to be emptied there. A key leaves the record in plain text only once a later load read the same value back
+  // from the secret storage (`verified`), so a secret storage that forgets on restart loses nothing.
   // A listed secret that is not in memory may just not have been readable this session: it stays, untouched.
-  // Only one the person cleared (clearedKeys, parkedCleared) is emptied, and leaves the list once that worked.
   sealed(device) {
     const record = { ...device };
     if (!this.secretStore()) return record;
     const tag = typeof device.secretTag === "string" && ID.test(device.secretTag) ? device.secretTag : newTag();
-    const listed = Array.isArray(device.secretKeys) ? device.secretKeys : [];
-    const cleared = Array.isArray(device.clearedKeys) ? device.clearedKeys : [];
-    const plain2 = {}, inSecrets = [], stillCleared = [];
-    for (const [provider, key] of Object.entries(keysOf(device.llmApiKeys))) {
-      if (this.writeSecret(tag, keyName(provider), key)) inSecrets.push(provider);
-      else plain2[provider] = key;
-    }
-    for (const provider of listed) {
-      if (inSecrets.includes(provider)) continue;
-      if (!cleared.includes(provider)) inSecrets.push(provider);
-      else if (!this.writeSecret(tag, keyName(provider), "")) {
-        inSecrets.push(provider);
-        stillCleared.push(provider);
+    const now = slotsOf(device), secrets = {}, cleared = {}, plain2 = {};
+    let failed = false;
+    for (const [kind, nameOf] of Object.entries(SLOTS)) {
+      const verified = this.verified?.[kind] || {}, gone = listOf(device.cleared?.[kind]);
+      secrets[kind] = [];
+      cleared[kind] = [];
+      plain2[kind] = {};
+      for (const [name, key] of Object.entries(now[kind])) {
+        const kept = this.writeSecret(tag, nameOf(name), key);
+        if (kept) secrets[kind].push(name);
+        else failed = true;
+        if (!kept || verified[name] !== key) plain2[kind][name] = key;
+      }
+      for (const name of listOf(device.secrets?.[kind])) {
+        if (Object.hasOwn(now[kind], name)) continue;
+        if (!gone.includes(name)) secrets[kind].push(name);
+        else if (!this.writeSecret(tag, nameOf(name), "")) {
+          secrets[kind].push(name);
+          cleared[kind].push(name);
+        }
       }
     }
-    const parked = typeof device.llmParkedKey === "string" ? device.llmParkedKey : "";
-    let secretParked = Boolean(parked) && this.writeSecret(tag, PARKED, parked);
-    let parkedCleared = false;
-    if (!parked && device.secretParked) {
-      secretParked = !device.parkedCleared || !this.writeSecret(tag, PARKED, "");
-      parkedCleared = secretParked && Boolean(device.parkedCleared);
-    }
-    return {
-      ...record,
-      secretTag: tag,
-      llmApiKeys: plain2,
-      secretKeys: inSecrets,
-      clearedKeys: stillCleared,
-      llmParkedKey: secretParked && parked ? "" : parked,
-      secretParked,
-      parkedCleared
-    };
+    this.secretsFailed = failed;
+    return { ...record, secretTag: tag, secrets, cleared, llmApiKeys: plain2.keys, llmFoundKeys: plain2.found, llmParkedKey: plain2.parked.parked || "" };
   }
   // The device record with the keys from the secret storage put back. A key also in the record is newer (typed on an older Obsidian).
   // A key the person cleared is not read back, even if its secret could not be emptied yet.
   unsealed(record) {
-    const tag = record.secretTag;
-    const cleared = Array.isArray(record.clearedKeys) ? record.clearedKeys : [];
-    const listed = (Array.isArray(record.secretKeys) ? record.secretKeys : []).filter((p) => !cleared.includes(p));
-    const fromSecrets = Object.fromEntries(listed.map((p) => [p, this.readSecret(tag, keyName(p))]));
-    const parked = typeof record.llmParkedKey === "string" && record.llmParkedKey ? record.llmParkedKey : record.secretParked && !record.parkedCleared ? this.readSecret(tag, PARKED) : "";
-    return { ...record, llmApiKeys: keysOf({ ...keysOf(fromSecrets), ...keysOf(record.llmApiKeys) }), llmParkedKey: parked };
+    const tag = record.secretTag, plain2 = slotsOf(record), out = {};
+    this.verified = {};
+    for (const [kind, nameOf] of Object.entries(SLOTS)) {
+      const gone = listOf(record.cleared?.[kind]);
+      out[kind] = { ...plain2[kind] };
+      this.verified[kind] = {};
+      for (const name of listOf(record.secrets?.[kind])) {
+        if (gone.includes(name)) continue;
+        const key = this.readSecret(tag, nameOf(name));
+        if (!key) continue;
+        out[kind][name] ||= key;
+        if (out[kind][name] === key) this.verified[kind][name] = key;
+      }
+    }
+    return { ...record, llmApiKeys: out.keys, llmFoundKeys: out.found, llmParkedKey: out.parked.parked || "" };
+  }
+  // Marks a key the person removed, so its secret is emptied with the next save, also if it was not readable now.
+  forget(kind, name) {
+    if (!this.device) return;
+    const cleared = { ...this.device.cleared };
+    cleared[kind] = [.../* @__PURE__ */ new Set([...listOf(cleared[kind]), name])];
+    this.device.cleared = cleared;
+  }
+  unforget(kind, name) {
+    if (this.device?.cleared?.[kind]) this.device.cleared = { ...this.device.cleared, [kind]: listOf(this.device.cleared[kind]).filter((n) => n !== name) };
   }
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
   // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`), for the provider chosen then (`pendingFor`).
   // `preset`: the chosen provider's own address; none for offline.
   loadDevice(saved = {}, preset = "") {
+    const fromData = keysOf(this.settings.llmApiKeys);
+    const sharedFromData = [saved.llmApiKey, saved.settings?.llmApiKey].find((v) => typeof v === "string" && v) || "";
     const store = this.deviceStore();
     const raw = store?.load(DEVICE_KEY);
     const first = !raw || typeof raw !== "object";
@@ -1335,13 +1351,31 @@ var withDevice = (Base) => class extends Base {
       this.device.unconfirmedKeys = Object.keys(this.settings.llmApiKeys);
       this.device.parkedUnconfirmed = Boolean(this.settings.llmParkedKey);
     }
-    const plain2 = !first && this.secretStore() && (Object.keys(keysOf(raw.llmApiKeys)).length || raw.llmParkedKey || raw.clearedKeys?.length || raw.parkedCleared && raw.secretParked);
-    if (retired || first || plain2 || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
+    this.heldKeys = first ? null : { keys: { ...this.settings.llmApiKeys }, parked: this.settings.llmParkedKey };
+    let found = false;
+    if (!first && store) {
+      const seen = { ...fromData, ...sharedFromData && preset && !Object.hasOwn(fromData, provider) && { [provider]: sharedFromData } };
+      for (const [p, key] of Object.entries(keysOf(seen))) {
+        if (key === keyFor(this.settings.llmApiKeys, p) || key === keyFor(this.device.llmFoundKeys, p)) continue;
+        this.device.llmFoundKeys = withKey(this.device.llmFoundKeys, p, key);
+        this.unforget("found", p);
+        found = true;
+      }
+    }
+    const plain2 = !first && this.secretStore() && (Object.values(slotsOf(raw)).some((m) => Object.keys(m).length) || Object.values(raw.cleared || {}).some((l) => listOf(l).length));
+    if (retired || first || found || plain2 || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
   }
   // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
+  // A key the record on disk already holds (in plain text or as a secret) is not written there.
   deviceFallback() {
-    return { ...this.settings, ...this.device?.pendingEndpoint && !this.settings.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint } };
+    const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" };
+    return {
+      ...s,
+      llmApiKeys: Object.fromEntries(Object.entries(keysOf(s.llmApiKeys)).filter(([p, key]) => keyFor(held.keys, p) !== key)),
+      llmParkedKey: s.llmParkedKey && s.llmParkedKey === held.parked ? "" : s.llmParkedKey,
+      ...this.device?.pendingEndpoint && !s.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }
+    };
   }
   // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.
   keepDevice() {
@@ -1351,17 +1385,19 @@ var withDevice = (Base) => class extends Base {
       delete this.device.pendingFor;
     }
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
-    this.warnPlainKeys();
     const store = this.deviceStore();
-    if (!store) return false;
+    if (!store) {
+      this.warnPlainKeys();
+      return false;
+    }
     try {
       const record = this.sealed(this.device);
+      this.warnPlainKeys();
+      if (this.device.plainKeysWarned) record.plainKeysWarned = true;
       store.save(DEVICE_KEY, record);
       if (!same(store.load(DEVICE_KEY), record)) return false;
-      if ("secretTag" in record) {
-        const { secretTag, secretKeys, clearedKeys, secretParked, parkedCleared } = record;
-        Object.assign(this.device, { secretTag, secretKeys, clearedKeys, secretParked, parkedCleared });
-      }
+      if ("secretTag" in record) Object.assign(this.device, { secretTag: record.secretTag, secrets: record.secrets, cleared: record.cleared });
+      this.heldKeys = { keys: keysOf(this.device.llmApiKeys), parked: this.device.llmParkedKey || "" };
       return true;
     } catch (error) {
       console.warn("Rollover Plus Next: device settings not saved", error);
@@ -1374,7 +1410,7 @@ var withDevice = (Base) => class extends Base {
     if (home === "secret" || this.device.plainKeysWarned || home === "synced" && !this.settings.llm) return;
     if (!Object.keys(keysOf(this.settings.llmApiKeys)).length && !this.settings.llmParkedKey) return;
     this.device.plainKeysWarned = true;
-    new import_obsidian6.Notice(home === "synced" ? "Rollover Plus Next: Your LLM API key is saved unencrypted in the plugin's data.json, which syncs with the vault. Update Obsidian to keep it on this device only." : "Rollover Plus Next: Your LLM API key is saved unencrypted on this device. Update Obsidian to 1.11.4 or later to keep it in its secret storage.");
+    new import_obsidian6.Notice(home === "synced" ? "Rollover Plus Next: Your LLM API key is saved unencrypted in the plugin's data.json, which syncs with the vault. Update Obsidian to keep it on this device only." : this.secretStore() ? "Rollover Plus Next: Your LLM API key is saved unencrypted on this device, because Obsidian's secret storage did not keep it." : "Rollover Plus Next: Your LLM API key is saved unencrypted on this device. Update Obsidian to 1.11.4 or later to keep it in its secret storage.");
   }
   // This provider's key needs no question (any more).
   trustKey(provider) {
@@ -1384,7 +1420,7 @@ var withDevice = (Base) => class extends Base {
   clearKey(provider) {
     this.settings.llmApiKeys = keysOf(without(keysOf(this.settings.llmApiKeys), [provider]));
     this.trustKey(provider);
-    if (this.device) this.device.clearedKeys = [.../* @__PURE__ */ new Set([...this.device.clearedKeys || [], provider])];
+    this.forget("keys", provider);
   }
   // What the API key field does with each change. A key from synced data.json stays unconfirmed while the person only edits it
   // (it still starts or ends as it did); a key typed into an emptied field, or a different one pasted over it, is theirs.
@@ -1395,7 +1431,7 @@ var withDevice = (Base) => class extends Base {
     this.plantedKeys ||= {};
     if (d?.unconfirmedKeys?.includes(provider)) this.plantedKeys[provider] ||= keyFor(s.llmApiKeys, provider);
     if (!value) return this.clearKey(provider);
-    if (d?.clearedKeys) d.clearedKeys = d.clearedKeys.filter((p) => p !== provider);
+    this.unforget("keys", provider);
     const was = this.plantedKeys[provider];
     if (was && d) {
       const edited = value.startsWith(was.slice(0, -4)) || value.endsWith(was.slice(-4));
@@ -1410,17 +1446,23 @@ var withDevice = (Base) => class extends Base {
     if (!s.llmParkedKey || keyFor(s.llmApiKeys, provider)) return;
     s.llmApiKeys = withKey(s.llmApiKeys, provider, s.llmParkedKey);
     s.llmParkedKey = "";
-    if (this.device?.secretParked) this.device.parkedCleared = true;
+    this.forget("parked", "parked");
     if (this.device?.parkedUnconfirmed) this.device.unconfirmedKeys = [...this.device.unconfirmedKeys || [], provider];
     if (this.device) this.device.parkedUnconfirmed = false;
   }
   // A key that came from synced data.json is used only once the person agrees; Remove takes it off this device.
-  // Closing the window decides nothing: this request goes without the key, and the next one asks again.
+  // A found key (see loadDevice) is asked about the same way; until then this device's own key stays in use.
+  // Closing the window decides nothing: requests go without the unconfirmed key, and the question comes back after a pause,
+  // so a burst of background requests does not reopen it at once.
   async confirmKey(labelOf2 = (id) => id) {
-    const id = this.settings.llmProvider;
-    if (!this.device?.unconfirmedKeys?.includes(id)) return;
-    const key = keyFor(this.settings.llmApiKeys, id);
+    const id = this.settings.llmProvider, d = this.device;
+    if (!d) return;
+    const found = keyFor(d.llmFoundKeys, id);
+    const unconfirmed = d.unconfirmedKeys?.includes(id);
+    if (!found && !unconfirmed) return;
+    const key = found || keyFor(this.settings.llmApiKeys, id);
     if (!key) return this.trustKey(id);
+    if (Date.now() < (this.keyAskPausedUntil || 0)) return;
     this.askingKey ||= ask(this.app, {
       title: "Use this API key?",
       yes: "Use it",
@@ -1429,8 +1471,19 @@ var withDevice = (Base) => class extends Base {
       closed: null,
       before: `This device found an API key for ${labelOf2(id)} ending in ••••${key.slice(-4)} in the plugin's synced settings. If you added it, use it. If you don't recognise it, remove it.`
     }).then((yes) => {
-      if (yes === false && keyFor(this.settings.llmApiKeys, id) === key) this.clearKey(id);
-      else if (yes) this.trustKey(id);
+      if (yes === null) this.keyAskPausedUntil = Date.now() + ASK_PAUSE;
+      else if (found) {
+        if (keyFor(d.llmFoundKeys, id) === found) {
+          d.llmFoundKeys = keysOf(without(keysOf(d.llmFoundKeys), [id]));
+          this.forget("found", id);
+          if (yes) {
+            this.settings.llmApiKeys = withKey(this.settings.llmApiKeys, id, found);
+            this.trustKey(id);
+            this.unforget("keys", id);
+          }
+        }
+      } else if (yes) this.trustKey(id);
+      else if (keyFor(this.settings.llmApiKeys, id) === key) this.clearKey(id);
       this.askingKey = null;
       this.keepDevice();
     });
@@ -4622,7 +4675,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     const id = s.llmProvider;
     const kept = {
       secret: "Kept in Obsidian's secret storage on this device, not in the synced data.json.",
-      device: "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
+      device: this.plugin.secretStore() ? "Stored as plain text on this device only, not in the synced data.json: Obsidian's secret storage did not keep it." : "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
       synced: "Stored as plain text in the synced data.json: this version of Obsidian cannot keep it on this device only."
     }[this.plugin.keyHome()];
     new import_obsidian19.Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. ${kept} Leave blank for local models.`).addText((t) => {

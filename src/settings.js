@@ -198,7 +198,9 @@ export class RolloverSettingTab extends PluginSettingTab {
     const id = s.llmProvider;
     const kept = {
       secret: "Kept in Obsidian's secret storage on this device, not in the synced data.json.",
-      device: "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
+      device: this.plugin.secretStore()
+        ? "Stored as plain text on this device only, not in the synced data.json: Obsidian's secret storage did not keep it."
+        : "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
       synced: "Stored as plain text in the synced data.json: this version of Obsidian cannot keep it on this device only.",
     }[this.plugin.keyHome()];
     new Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. ${kept} Leave blank for local models.`)

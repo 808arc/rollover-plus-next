@@ -83,9 +83,9 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     await plugin.save();
     assert.strictEqual(secret(app, idOf("openai")), KEY);
     assert.strictEqual(secret(app, idOf("custom-openai")), OTHER);
-    assert.ok(!localText(app).includes(KEY) && !localText(app).includes(OTHER), "not in local storage");
     assert.ok(!synced(plugin).includes(KEY) && !synced(plugin).includes(OTHER), "not in data.json");
-    const again = await setup(plugin._data, app);
+    const again = await setup(plugin._data, app); // reads the secrets back: the plain copy goes (review 2, S2)
+    assert.ok(!localText(app).includes(KEY) && !localText(app).includes(OTHER), "not in local storage after a restart");
     assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { openai: KEY, "custom-openai": OTHER }, "back after a restart");
     calls.length = 0;
     await again.plugin.llm.duplicates(["a", "b"]);
@@ -100,9 +100,10 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     assert.strictEqual(plugin.settings.llmParkedKey, OTHER);
     assert.strictEqual(secret(app, idOf("anthropic")), KEY);
     assert.strictEqual(secret(app, PARKED), OTHER);
-    assert.ok(!localText(app).includes(KEY) && !localText(app).includes(OTHER), "the plain copy is gone");
+    assert.ok(localText(app).includes(KEY), "the plain copy stays until a later load reads the secret back");
     assert.strictEqual(opened.length, 0, "no question: the key was already on this device");
     const again = await setup({ llm: true, llmProvider: "anthropic" }, app);
+    assert.ok(!localText(app).includes(KEY) && !localText(app).includes(OTHER), "then the plain copy is gone");
     assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { anthropic: KEY });
     assert.strictEqual(again.plugin.settings.llmParkedKey, OTHER);
   });
@@ -224,9 +225,9 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
         await plugin.save();
         assert.ok(!synced(plugin).includes(KEY) && !synced(plugin).includes(OTHER), `not in data.json: ${synced(plugin)}`);
         if (data.settings?.queueLimit) assert.strictEqual(plugin._data.settings.queueLimit, 4, "the rest of the block stays");
-        if (secrets) assert.ok(!localText(app).includes(KEY), "not in local storage either");
         const again = await setup(plugin._data, app);
         assert.deepStrictEqual(again.plugin.settings.llmApiKeys, keys, "kept after a restart");
+        if (secrets) assert.ok(!localText(app).includes(KEY), "not in local storage either, once read back");
       });
     }
   }
@@ -358,7 +359,8 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     await t(`B1: a session where the secret storage ${label} on read does not lose the key`, async () => {
       const app = makeApp({ secrets: true });
       app.saveLocalStorage(DEVICE_KEY, { llmEndpoint: "", llmEndpointFor: "openai", llmApiKeys: { openai: KEY }, llmParkedKey: OTHER });
-      await setup({ llm: true, llmProvider: "openai" }, app); // moved into secrets
+      await setup({ llm: true, llmProvider: "openai" }, app); // into secrets
+      await setup({ llm: true, llmProvider: "openai" }, app); // read back: the plain copy goes
       const healthy = app.secretStorage.getSecret;
       app.secretStorage.getSecret = broken;
       const locked = await setup({ llm: true, llmProvider: "openai" }, app);
@@ -492,6 +494,117 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     await call;
     assert.ok(!JSON.stringify(calls).includes("sk-evil-abcd"), "OpenAI's unconfirmed key is not sent");
     assert.ok(calls.every((c) => !JSON.stringify(c).includes(KEY) || c.url.includes("anthropic")), "Anthropic's key goes only to Anthropic");
+  });
+
+  // Review 2 of #94.
+  for (const secrets of [true, false]) {
+    await t(`review 2 B1 (${secrets ? "secret storage" : "device store"}): a failed device save does not put a key this device holds into data.json`, async () => {
+      const app = makeApp({ secrets });
+      const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
+      plugin.keyTyped("openai", KEY);
+      await plugin.save();
+      await setup(plugin._data, app);
+      const s2 = (await setup(plugin._data, app)).plugin;
+      const save = app.saveLocalStorage;
+      app.saveLocalStorage = (k, v) => { if (k === DEVICE_KEY) throw new Error("QuotaExceededError"); return save(k, v); };
+      s2.settings.queueLimit = 7;
+      await s2.save();
+      assert.strictEqual(s2._data.queueLimit, 7, "saved");
+      assert.ok(!synced(s2).includes(KEY), `not in data.json: ${synced(s2)}`);
+      s2.keyTyped("openai", OTHER); // a new key with nowhere else to go stays in data.json
+      await s2.save();
+      assert.ok(synced(s2).includes(OTHER) && !synced(s2).includes(KEY));
+    });
+  }
+
+  await t("review 2 S1: a secret storage that keeps nothing is not called encryption, and the person is told once", async () => {
+    const app = makeApp({ secrets: true });
+    app.secretStorage.setSecret = () => { throw new Error("no keyring"); };
+    const before = notices.length;
+    const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
+    plugin.keyTyped("openai", KEY);
+    await plugin.save();
+    assert.strictEqual(plugin.keyHome(), "device");
+    assert.deepStrictEqual(app.loadLocalStorage(DEVICE_KEY).llmApiKeys, { openai: KEY }, "kept in plain text");
+    const again = await setup(plugin._data, app);
+    await again.plugin.save();
+    assert.strictEqual(again.plugin.keyHome(), "device");
+    const told = notices.slice(before);
+    assert.strictEqual(told.length, 1, `told once: ${told}`);
+    assert.ok(/unencrypted/.test(told[0]), told[0]);
+  });
+
+  await t("review 2 S2: a secret storage that forgets on restart loses no key", async () => {
+    const app = makeApp({ secrets: true });
+    app.saveLocalStorage(DEVICE_KEY, { llmEndpoint: "", llmEndpointFor: "openai", llmApiKeys: { openai: KEY } });
+    await setup({ llm: true, llmProvider: "openai" }, app);
+    app.secretStorage = makeSecretStorage(); // emptied by the restart
+    const again = await setup({ llm: true, llmProvider: "openai" }, app);
+    assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { openai: KEY });
+  });
+
+  for (const [answer, kept] of [["Use it", OTHER], ["Remove", KEY]]) {
+    await t(`review 2 S3: a key typed in an older plugin version is asked about after updating again (${answer})`, async () => {
+      opened.length = 0;
+      calls.length = 0;
+      const app = makeApp({ secrets: true });
+      const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
+      plugin.keyTyped("openai", KEY);
+      await plugin.save();
+      await setup(plugin._data, app);
+      // An older version ran meanwhile and saved the key typed there into data.json.
+      const back = await setup({ ...plugin._data, llmApiKey: OTHER }, app);
+      assert.deepStrictEqual(back.plugin.settings.llmApiKeys, { openai: KEY }, "this device's key stays in use until the answer");
+      await back.plugin.save();
+      assert.ok(!synced(back.plugin).includes(OTHER), "out of data.json");
+      const call = back.plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 1, "asked");
+      assert.ok(textOf(opened[0]).includes("••••-111"), textOf(opened[0]));
+      press(opened[0], answer);
+      await call;
+      assert.strictEqual(lower(calls.at(-1).headers).authorization, `Bearer ${kept}`);
+      await back.plugin.save();
+      const later = await setup(back.plugin._data, app);
+      assert.deepStrictEqual(later.plugin.settings.llmApiKeys, { openai: kept }, "kept after a restart");
+      await later.plugin.llm.duplicates(["a", "b"]);
+      assert.strictEqual(opened.length, 1, "not asked again");
+      if (answer === "Remove") assert.ok(!app.secretStorage.listSecrets().some((id) => app.secretStorage.getSecret(id) === OTHER), "not kept as a secret");
+    });
+  }
+
+  await t("review 2 nit 1: Remove keeps a key typed while the question was open", async () => {
+    opened.length = 0;
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-evil-abcd" }, makeApp({ secrets: true }));
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    plugin.keyTyped("anthropic", "");
+    plugin.keyTyped("anthropic", OTHER);
+    press(opened[0], "Remove");
+    await call;
+    assert.deepStrictEqual(plugin.settings.llmApiKeys, { anthropic: OTHER });
+  });
+
+  await t("review 2 nit 4: after the question is closed, background requests do not reopen it at once", async () => {
+    opened.length = 0;
+    calls.length = 0;
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: KEY }, makeApp({ secrets: true }));
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    opened[0].onClose();
+    await call;
+    await Promise.all([1, 2, 3].map(() => plugin.llm.duplicates(["a", "b"])));
+    assert.strictEqual(opened.length, 1, "not reopened");
+    assert.ok(!JSON.stringify(calls).includes(KEY), "sent without the key");
+    const now = Date.now;
+    Date.now = () => now() + 6 * 60 * 1000;
+    try {
+      const later = plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 2, "asked again after a pause");
+      press(opened[1], "Use it");
+      await later;
+    } finally { Date.now = now; }
   });
 
   console.log(`sec-05: ${pass} passed, ${fail} failed`);
