@@ -2274,6 +2274,7 @@ function sandTimer(parent) {
 }
 
 // src/queue.js
+var EMPTY2 = "The Inbox is clear for today.";
 var MIN_WINS = 4;
 var SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest"] };
 var ICONS = { newest: "arrow-down", oldest: "arrow-up", custom: "grip-vertical" };
@@ -2373,13 +2374,13 @@ var withQueue = (Base) => class extends Base {
       onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit))
     });
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
-    const focus = queue.find((t) => t.key === this.focused && t.children.length);
+    const focus = this.focusedTask(queue);
     const look = (key) => {
       this.focused = key;
       this.refresh();
     };
     const view = { sorts: s, sortedAt: this.sortedAt };
-    (focus ? [focus] : queue.slice(0, IN_BLOCK)).forEach((task, i) => {
+    this.shownTasks(queue).forEach((task, i) => {
       const item = this.taskRow(qList, file, task, task === focus, () => look(focus ? null : task.key), !focus && view);
       item.toggleClass("is-more", i >= limit);
     });
@@ -2410,6 +2411,42 @@ var withQueue = (Base) => class extends Base {
     const glass = wList.parentElement.querySelector(".rp-sand");
     this.winLists.set(wList, { draw, rows, turns, timer: glass && sandTimer(glass) });
     this.drawTimers();
+  }
+  // The task the block shows alone, with its subtasks, or undefined.
+  focusedTask(queue) {
+    return queue.find((t) => t.key === this.focused && t.children.length);
+  }
+  // The rows a block shows, top first.
+  shownTasks(queue) {
+    const focus = this.focusedTask(queue);
+    return focus ? [focus] : queue.slice(0, IN_BLOCK);
+  }
+  // Commands for the keyboard (A11Y-02). No default hotkeys: users assign them.
+  registerInboxCommands() {
+    this.addCommand({ id: "complete-top-inbox-task", name: "Complete top Inbox task", callback: () => this.onTopTask((file, task) => this.complete(file, task)) });
+    this.addCommand({
+      id: "later-top-inbox-task",
+      name: "Later top Inbox task",
+      checkCallback: (checking) => {
+        if (!this.settings.queueRotation) return false;
+        if (!checking) void this.onTopTask((file, task) => this.later(file, task));
+        return true;
+      }
+    });
+    this.addCommand({ id: "open-inbox-task-file", name: "Open Inbox task file", callback: () => this.openInboxFile() });
+  }
+  // Runs `fn` on the first row the Inbox shows, as its own button would; an empty Inbox says so.
+  async onTopTask(fn) {
+    const file = await this.queueFile(false);
+    const [task] = this.shownTasks(await this.queueTasks(file));
+    if (!task) return void new import_obsidian10.Notice(EMPTY2);
+    await fn(file, task);
+  }
+  async openInboxFile() {
+    const file = await this.queueFile();
+    if (!file) return void new import_obsidian10.Notice("No daily note for today.");
+    await this.app.workspace.getLeaf(false).openFile(file);
+    if (!(await this.queueTasks(file)).length) new import_obsidian10.Notice(EMPTY2);
   }
   // Both lists are `rows` high, whatever they hold. The rest can be scrolled to.
   keepHeight(list, rows, places, view, focus) {
@@ -4923,6 +4960,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
       }
     });
     this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
+    this.registerInboxCommands();
     this.registerQuickCapture();
     this.registerGraph();
   }

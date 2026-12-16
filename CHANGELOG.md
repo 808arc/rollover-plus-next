@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Commands for the Inbox**, for the keyboard: **Complete top Inbox task**, **Later top Inbox task** and **Open Inbox task file**. They act on the first task the Inbox shows, in its current order, the same way as its checkbox and **Later** button, with **Undo**. They have no hotkeys until you give them one in **Settings > Hotkeys**. When the Inbox is empty, a notice says so.
+
 ### Security
 
 - **API keys are encrypted in Obsidian's secret storage** on Obsidian 1.11.4 or later. Before, they were plain text in the synced `data.json` (5.6.0), or on this device. Keys you already have move there by themselves. A plain copy stays on this device until the next time the plugin loads and reads the key back from the secret storage, so a secret storage that forgets on restart loses nothing. If the secret storage does not keep keys (for example, no keyring on Linux), they stay plain text on this device; the **API key** setting says so, and a message tells you once. On Obsidian versions before 1.11.4 keys stay plain text on this device, with the same message once. Before Obsidian 1.8.7 they stay in `data.json`, and while **Use an LLM** is on the message says so each time Obsidian starts. If you go back from Obsidian 1.11.4 or later to an older Obsidian, your keys look empty there until you update Obsidian again: they are kept, but only the newer Obsidian can read them.

@@ -7,10 +7,10 @@ export default [
     files: ["src/**/*.js"],
     rules: {
       "no-implicit-globals": "off",
-      // Proper nouns: the plugin's name and its Trail view; "Regenerate" names a button; "Anna" is a person in an example.
+      // Proper nouns: the plugin's name, its Inbox (the term in reference/AGENTS.md) and its Trail view; "Regenerate" names a button; "Anna" is a person in an example.
       // "earlier daily notes" means the notes themselves, not the Daily Notes plugin.
       "obsidianmd/ui/sentence-case": ["warn", {
-        brands: ["Obsidian", "Markdown", "Daily Notes", "Periodic Notes", "xX-", "Rollover Plus Next", "Trail"],
+        brands: ["Obsidian", "Markdown", "Daily Notes", "Periodic Notes", "xX-", "Rollover Plus Next", "Inbox", "Trail"],
         ignoreWords: ["Regenerate", "Anna"],
         ignoreRegex: ["earlier daily notes"],
       }],

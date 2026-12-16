@@ -121,6 +121,7 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
       },
     });
     this.addCommand({ id: "export-event-log", name: "Export event log (JSON)", callback: () => this.exportLog() });
+    this.registerInboxCommands();
     this.registerQuickCapture();
     this.registerGraph();
   }
