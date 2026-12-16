@@ -1297,14 +1297,19 @@ var withDevice = (Base) => class extends Base {
   }
   // What the API key field does with each change. A key from synced data.json stays unconfirmed while the person only edits it
   // (it still starts or ends as it did); a key typed into an emptied field, or a different one pasted over it, is theirs.
+  // The key from synced data is remembered for the session, also after the field is emptied: put back (Ctrl+Z, a paste) or
+  // only edited, it is asked about again.
   keyTyped(provider, value) {
-    if (!value) return this.clearKey(provider);
     const s = this.settings, d = this.device;
+    this.plantedKeys ||= {};
+    if (d?.unconfirmedKeys?.includes(provider)) this.plantedKeys[provider] ||= keyFor(s.llmApiKeys, provider);
+    if (!value) return this.clearKey(provider);
     if (d?.clearedKeys) d.clearedKeys = d.clearedKeys.filter((p) => p !== provider);
-    if (d?.unconfirmedKeys?.includes(provider)) {
-      this.plantedKeys ||= {};
-      const was = this.plantedKeys[provider] ||= keyFor(s.llmApiKeys, provider);
-      if (!was || !(value.startsWith(was.slice(0, -4)) || value.endsWith(was.slice(-4)))) this.trustKey(provider);
+    const was = this.plantedKeys[provider];
+    if (was && d) {
+      const edited = value.startsWith(was.slice(0, -4)) || value.endsWith(was.slice(-4));
+      if (!edited) this.trustKey(provider);
+      else if (!d.unconfirmedKeys?.includes(provider)) d.unconfirmedKeys = [...d.unconfirmedKeys || [], provider];
     }
     s.llmApiKeys = withKey(s.llmApiKeys, provider, value);
   }

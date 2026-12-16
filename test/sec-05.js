@@ -458,6 +458,29 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     }
   });
 
+  await t("review 1b: emptying the field and putting the same planted key back keeps the question", async () => {
+    for (const again of ["sk-evil-abcd", "sk-evil-abcdx"]) { // Ctrl+Z or a paste; or that and one more character
+      opened.length = 0;
+      const { plugin } = await setup({ llm: true, llmProvider: "openai", llmApiKeys: { openai: "sk-evil-abcd" } }, makeApp({ secrets: true }));
+      plugin.keyTyped("openai", "");
+      plugin.keyTyped("openai", again);
+      assert.deepStrictEqual(plugin.device.unconfirmedKeys, ["openai"], `still unconfirmed with ${again}`);
+      const call = plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 1, "asked");
+      press(opened[0], "Remove");
+      await call;
+    }
+    opened.length = 0;
+    const { plugin } = await setup({ llm: true, llmProvider: "openai", llmApiKeys: { openai: "sk-evil-abcd" } }, makeApp({ secrets: true }));
+    plugin.keyTyped("openai", "");
+    plugin.keyTyped("openai", KEY); // another full key
+    await plugin.llm.duplicates(["a", "b"]);
+    assert.strictEqual(opened.length, 0, "a different key is trusted");
+    plugin.keyTyped("openai", "sk-evil-abcd"); // and the planted one pasted back later
+    assert.deepStrictEqual(plugin.device.unconfirmedKeys, ["openai"], "asked about again");
+  });
+
   await t("nit 5: a provider switched while the question is open never gets its unconfirmed key", async () => {
     opened.length = 0;
     calls.length = 0;
