@@ -38,6 +38,8 @@ run("features/settings", async (t) => {
     assert.strictEqual(warning(), 'There is no folder "Typo", so no daily notes are found.', "a folder that is missing too is no advice");
     await app.vault.create("Typo", ""); await tab.display();
     assert.ok(warning(), "a file with that name is not a folder");
+    await app.vault.createFolder("a/b"); await type("a//b");
+    assert.strictEqual(warning(), "", "the path is read as the note path is: a//b is a/b");
   });
   await t("settings: wins that never took turns still do not", async () => {
     const { plugin } = await setup("", { rotateWins: 0 });

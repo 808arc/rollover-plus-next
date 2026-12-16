@@ -582,7 +582,7 @@ var withNotes = (Base) => class extends Base {
   // Only reported, never replaced: the folder may be set before it is created.
   missingDailyFolder() {
     const { folder, blankFolder } = this.dailyConfig();
-    const exists = (path) => !path || this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian4.TFolder;
+    const exists = (path) => !path || this.app.vault.getAbstractFileByPath((0, import_obsidian4.normalizePath)(path)) instanceof import_obsidian4.TFolder;
     if (!this.settings.dailyNoteFolder || exists(folder)) return null;
     return { folder, instead: exists(blankFolder) ? blankFolder : null };
   }

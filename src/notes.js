@@ -17,7 +17,7 @@ export const withNotes = (Base) => class extends Base {
   // Only reported, never replaced: the folder may be set before it is created.
   missingDailyFolder() {
     const { folder, blankFolder } = this.dailyConfig();
-    const exists = (path) => !path || this.app.vault.getAbstractFileByPath(path) instanceof TFolder;
+    const exists = (path) => !path || this.app.vault.getAbstractFileByPath(normalizePath(path)) instanceof TFolder;
     if (!this.settings.dailyNoteFolder || exists(folder)) return null;
     return { folder, instead: exists(blankFolder) ? blankFolder : null };
   }
