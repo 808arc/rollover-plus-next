@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
 - With **Rotate wins** on, a Wins list that shows everything stays as it is. Before, an error came up every time the wins should have changed, and an empty list lost its `Nothing yet.`
 - The same error in a block with a `limit` above 50. Its lists are now at most 50 rows high, which is what a block holds, and `+N` counts all wins that are not in it.
 

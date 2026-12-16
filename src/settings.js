@@ -25,6 +25,14 @@ export class RolloverSettingTab extends PluginSettingTab {
     this.typed = {};
     await this.plugin.save();
     this.plugin.refresh();
+    this.warnAboutFolder();
+  }
+
+  // Without its folder no daily note is found, and the plugin looks broken.
+  warnAboutFolder() {
+    const missing = this.plugin.missingDailyFolder();
+    const advice = missing?.instead == null ? "" : ` Leave this blank to use ${missing.instead ? `"${missing.instead}"` : "the main folder of the vault"}.`;
+    this.folderWarning?.setText(missing ? `There is no folder "${missing.folder}", so no daily notes are found.${advice}` : "");
   }
 
   hide() {
@@ -75,7 +83,9 @@ export class RolloverSettingTab extends PluginSettingTab {
     dropdown("automaticRolloverSource", "Automatic rollover source",
       "Yesterday checks only yesterday's note. Past week uses the seven most recent earlier notes, even with gaps.",
       { yesterday: "Yesterday", "past-week": "Past week" });
-    text("dailyNoteFolder", "Daily note folder", "Leave blank to use the Daily Notes / Periodic Notes folder.", undefined, "Use Daily Notes setting");
+    this.folderWarning = text("dailyNoteFolder", "Daily note folder", "Leave blank to use the Daily Notes / Periodic Notes folder.", undefined, "Use Daily Notes setting")
+      .descEl.createDiv({ cls: "rp-warning" });
+    this.warnAboutFolder();
     dropdown("rolloverToTodaySource", "Rollover to today source",
       "Yesterday uses the most recent earlier daily note. Past week uses the seven most recent earlier notes.",
       { "previous-note": "Yesterday", "past-week": "Past week" });

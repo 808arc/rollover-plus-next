@@ -123,7 +123,7 @@ function chain(extra = {}) {
   return obj;
 }
 class Setting {
-  constructor(el) { this.settingEl = el.createDiv({ cls: "setting-item" }); }
+  constructor(el) { this.settingEl = el.createDiv({ cls: "setting-item" }); this.descEl = this.settingEl.createDiv(); }
   setName(n) { this.settingEl.dataset.name = typeof n === "string" ? n : ""; return this; }
   setDesc() { return this; } setHeading() { return this; } setClass() { return this; }
   addToggle(f) { f(chain()); return this; } addText(f) { f(chain()); return this; }

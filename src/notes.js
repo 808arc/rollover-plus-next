@@ -1,14 +1,25 @@
 // Daily notes, the task file and which notes are captured.
-import { TFile, moment, normalizePath } from "obsidian";
+import { TFile, TFolder, moment, normalizePath } from "obsidian";
 import { ISO } from "./defaults";
+
+const cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
 
 export const withNotes = (Base) => class extends Base {
   dailyConfig() {
     const periodic = this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily;
     const core = this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
     const o = periodic?.enabled ? periodic : core;
-    const folder = (this.settings.dailyNoteFolder || o.folder || "").trim().replace(/^\/+|\/+$/g, "");
-    return { folder, format: o.format || ISO, template: (o.template || "").trim() };
+    const folder = cleanFolder(this.settings.dailyNoteFolder || o.folder);
+    return { folder, blankFolder: cleanFolder(o.folder), format: o.format || ISO, template: (o.template || "").trim() };
+  }
+
+  // The folder set in the settings, when the vault has no such folder, and the one a blank setting would use (null if missing too).
+  // Only reported, never replaced: the folder may be set before it is created.
+  missingDailyFolder() {
+    const { folder, blankFolder } = this.dailyConfig();
+    const exists = (path) => !path || this.app.vault.getAbstractFileByPath(normalizePath(path)) instanceof TFolder;
+    if (!this.settings.dailyNoteFolder || exists(folder)) return null;
+    return { folder, instead: exists(blankFolder) ? blankFolder : null };
   }
 
   notePath(m) {
