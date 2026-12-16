@@ -288,7 +288,9 @@ const BEFORE = `div
     assert.match(file(), /^- \[ \] alpha renamed$/m);
     assert.ok(document.activeElement.matches(".rp-row .rp-edit"), "back on the edit button");
     text = el.querySelector(".rp-row .rp-text");
-    el.querySelector(".rp-row .rp-edit").dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
+    const edit = el.querySelector(".rp-row .rp-edit");
+    edit.dispatchEvent(Object.assign(new window.Event("pointerdown", { bubbles: true }), { pointerType: "mouse" }));
+    edit.dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
     text.textContent = "alpha again";
     press(text);
     await tick(80);
@@ -331,16 +333,16 @@ const BEFORE = `div
     editor.remove();
   });
 
-  await t("A11Y-01: a click on a win while a title is edited cancels the edit (UX-03) and opens the win", async () => {
+  await t("A11Y-01: a click on a win while a title is edited saves the title and opens the win", async () => {
     const { el, plugin, file } = await setup();
     const text = el.querySelector(".rp-row .rp-text");
     el.querySelector(".rp-row .rp-edit").click();
-    text.textContent = "alpha changed";
+    text.textContent = "alpha saved";
     const row = el.querySelector(".rp-win");
     const down = clickLikeBrowser(row);
     assert.ok(!down.defaultPrevented, "mousedown is not cancelled");
     await tick(120);
-    assert.match(file(), /^- \[ \] alpha$/m);
+    assert.match(file(), /^- \[ \] alpha saved$/m);
     assert.strictEqual(plugin.focusedWin, "ks");
     assert.ok(el.querySelector(".rp-list.is-focus"), "the win is open");
   });

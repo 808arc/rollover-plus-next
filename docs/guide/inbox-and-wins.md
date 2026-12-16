@@ -50,7 +50,7 @@ The first button at the top of the Inbox changes this. Its sign shows the order:
 | Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
 | Put off all tasks shown | Press the round arrow at the top of the Inbox. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
-| Change the text | Press **Edit**, the pencil next to it. On a touch screen you can also hold the text and let go without moving. Enter saves. Escape, or tapping or clicking elsewhere, cancels. |
+| Change the text | Press **Edit**, the pencil next to it. On a touch screen you can also hold the text and let go without moving. Enter saves and Escape cancels. Clicking elsewhere saves too; on a touch screen, tapping elsewhere cancels. |
 
 **Your own order** is kept on the next days. New tasks come last in it, except `!!!` ones: they come first until you drag them. A task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
 

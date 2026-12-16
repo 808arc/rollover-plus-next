@@ -1,4 +1,5 @@
-// UX-03: an Inbox task is edited from its edit button or a long-press, never from a tap on its text. Leaving the field cancels.
+// UX-03: an Inbox task is edited from its edit button or a long-press, never from a tap on its text.
+// Leaving the field saves, except after a touch, where it cancels.
 const assert = require("assert");
 const Module = require("module");
 const path = require("path");
@@ -142,18 +143,65 @@ const hold = async (el, ms, to) => {
     assert.deepStrictEqual(plugin.state.order?.keys, ["beta", "alpha", "gamma"]);
   });
 
-  await t("UX-03: leaving the field cancels the edit", async () => {
-    const { el, file } = await setup();
-    click(el.querySelector(".rp-row .rp-edit"));
+  // Starts an edit of the first task as `how` would, types, then moves the focus into the note.
+  const typeAndLeave = async (el, how) => {
+    const b = el.querySelector(".rp-row .rp-edit");
+    if (how === "long-press") await hold(el, HOLD + 60);
+    else if (how === "keyboard") { b.focus(); press(b); }
+    else if (how === "screen reader") click(b); // a click with detail 1 and no pointer before it
+    else { pointer(b, "pointerdown", 14, how); b.focus(); pointer(b, "pointerup", 14, how); click(b); }
     const text = editing(el);
+    assert.ok(text, `${how}: the edit started`);
     text.textContent = "alpha changed";
     const editor = document.body.createEl("textarea");
     editor.focus(); // the focus leaves the field
     await tick(80);
-    assert.strictEqual(file(), TASKS, "nothing saved");
-    assert.strictEqual(editing(el), null);
-    assert.strictEqual(el.querySelector(".rp-row .rp-text").textContent, "alpha", "the old text is back");
     editor.remove();
+    assert.strictEqual(editing(el), null, `${how}: the edit ended`);
+  };
+  for (const how of ["mouse", "keyboard", "screen reader"]) {
+    await t(`UX-03: leaving the field saves an edit begun from the edit button by ${how}`, async () => {
+      const { el, file } = await setup();
+      await typeAndLeave(el, how);
+      assert.match(file(), /^- \[ \] alpha changed$/m, "the typing is kept");
+    });
+  }
+  for (const how of ["touch", "long-press"]) {
+    await t(`UX-03: leaving the field cancels an edit begun by ${how}`, async () => {
+      const { el, file } = await setup();
+      await typeAndLeave(el, how);
+      assert.strictEqual(file(), TASKS, "nothing saved");
+      assert.strictEqual(el.querySelector(".rp-row .rp-text").textContent, "alpha", "the old text is back");
+    });
+  }
+
+  await t("UX-03: after an edit begun by a screen reader's click (detail 1, no pointer) the focus is back on the edit button", async () => {
+    const { el, file } = await setup();
+    const b = el.querySelector(".rp-row .rp-edit");
+    b.focus();
+    click(b);
+    const text = editing(el);
+    text.textContent = "alpha read";
+    press(text);
+    await tick(80);
+    assert.match(file(), /^- \[ \] alpha read$/m);
+    assert.ok(document.activeElement.matches(".rp-row .rp-edit"), `focus on ${document.activeElement.className}`);
+  });
+
+  await t("UX-03: Escape cancels an edit begun by mouse; Enter saves one begun by touch", async () => {
+    const { el, file } = await setup();
+    let b = el.querySelector(".rp-row .rp-edit");
+    pointer(b, "pointerdown", 14, "mouse"); click(b);
+    editing(el).textContent = "alpha nope";
+    press(editing(el), "Escape");
+    await tick(80);
+    assert.strictEqual(file(), TASKS);
+    b = el.querySelector(".rp-row .rp-edit");
+    pointer(b, "pointerdown", 14, "touch"); click(b);
+    editing(el).textContent = "alpha tapped";
+    press(editing(el));
+    await tick(80);
+    assert.match(file(), /^- \[ \] alpha tapped$/m);
   });
 
   await t("UX-03: Enter saves", async () => {
@@ -203,6 +251,7 @@ const hold = async (el, ms, to) => {
   await t("UX-03: a mouse edit leaves no focus behind in the block", async () => {
     const { el, file } = await setup();
     const b = el.querySelector(".rp-row .rp-edit");
+    pointer(b, "pointerdown", 14, "mouse");
     b.focus(); // a mouse focuses a button on mousedown
     click(b);
     const text = editing(el);

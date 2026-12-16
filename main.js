@@ -2776,33 +2776,45 @@ var withQueue = (Base) => class extends Base {
     };
   }
   // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
-  // easily while scrolling. Enter saves; Escape or leaving the field cancels. After an edit begun by keyboard the focus
-  // goes back to the edit button; one begun with the mouse or a finger leaves no focus behind.
+  // easily while scrolling. Enter saves and Escape cancels. Leaving the field saves, except for an edit begun by touch,
+  // where it is often a stray tap. After an edit begun from the edit button without a pointer (a key, or a screen
+  // reader's click) the focus goes back to that button; one begun with the mouse or a finger leaves no focus behind.
   attachEdit(item, text, button, file, task) {
     const editing = () => text.matches(EDITING);
-    let byKey = false, ending = false;
+    let from = "key", pointer = null, ending = false;
     const finish = (save) => {
       if (!editing() || ending) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
       ending = true;
-      if (byKey && button.isConnected) button.focus();
+      if (from === "key" && button.isConnected) button.focus();
       else text.blur();
       ending = false;
       for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (key) => {
+    const start = (how) => {
       if (editing()) return;
-      byKey = key;
+      from = how;
       text.setAttribute("contenteditable", "true");
       text.setAttribute("role", "textbox");
       text.setAttribute("aria-label", `Edit ${task.title}`);
       text.focus();
     };
+    button.addEventListener("pointerdown", (e) => {
+      pointer = e.pointerType || "mouse";
+    });
+    button.addEventListener("keydown", () => {
+      pointer = null;
+    });
+    button.addEventListener("blur", () => {
+      pointer = null;
+    });
     button.onclick = (e) => {
       e.stopPropagation();
-      start(e.detail === 0);
+      const how = pointer || "key";
+      pointer = null;
+      start(how);
     };
     let down = null;
     item.addEventListener("pointerdown", (e) => {
@@ -2816,7 +2828,7 @@ var withQueue = (Base) => class extends Base {
       down = null;
       if (!held) return;
       e.preventDefault();
-      start(false);
+      start("touch");
     }, true);
     item.addEventListener("pointercancel", () => {
       down = null;
@@ -2829,7 +2841,7 @@ var withQueue = (Base) => class extends Base {
       e.preventDefault();
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(false));
+    text.addEventListener("blur", () => finish(from !== "touch"));
   }
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
   async editTitle(file, task, raw) {
