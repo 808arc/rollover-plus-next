@@ -16,7 +16,7 @@
 
 - **Each LLM provider has its own API key**, kept on this device only. A key is sent only to its own provider, and a custom address is used only with the provider it was set for, also when a sync changes the provider. Your existing key stays with the provider you have selected. If the LLM was set to Offline, the key goes to the first provider you pick in settings. Going back to an earlier version loses the stored key: enter it again there.
 
-- **Typed commands for held tasks** (`cancel dentist`, `move dentist to friday`) are now off for new installs. If you already use Rollover Plus Next, nothing changes: the setting keeps the value it had.
+- **Typed commands for held tasks** (`cancel dentist`, `move dentist to friday`) are on by default for new installs. If you already use Rollover Plus Next, nothing changes: the setting keeps the value it had.
 - Typed commands act at once only on a single held task that has the typed words as whole words. `cancel gym` no longer cancels `gymnastics class`, and `cancel plan` no longer cancels `plant watering`. A list asks which task you mean when more than one fits, or when a word matches only with a different ending (`врача` and `врач`). Closing the list changes nothing and keeps what you typed.
 
 ## 5.6.0

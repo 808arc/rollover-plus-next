@@ -17,7 +17,7 @@ run("features/commands", async (t) => {
   });
   await t("commands: cancel and move held tasks in the task file, undo restores both notes", async () => {
     const start = `## Tasks\n- [ ] dentist [scheduled:: ${D(5)}]\n- [ ] report [scheduled:: ${D(6)}] ^r\n`;
-    const { plugin, app, type, tasks, get } = await setup(start, { futureCommands: true }); // off by default since DAT-02
+    const { plugin, app, type, tasks, get } = await setup(start, { futureCommands: true });
     let undo;
     plugin.notify = (_, changes) => { undo = changes; };
     let lines = await type(NOTE, ["x", "- [ ] cancel dentist"]);

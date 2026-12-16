@@ -1,5 +1,5 @@
 // DAT-02: typed commands ("cancel …", "move … to …") match whole words only, ask when more than one task fits,
-// and are off for new installs while existing installs keep what they had.
+// and are on for new installs (DAT-02b) while existing installs keep what they had.
 const assert = require("assert");
 const Module = require("module");
 const path = require("path");
@@ -237,12 +237,12 @@ async function setup(tasks = "## Tasks\n", data = { futureCommands: true }) {
     assert.strictEqual(tasks(), two);
   });
 
-  await t("DAT-02 default: new install (no data.json) has typed commands off", async () => {
+  await t("DAT-02 default: new install (no data.json) has typed commands on (DAT-02b)", async () => {
     const start = `## Tasks\n- [ ] dentist [scheduled:: ${D(5)}]\n`;
     const { plugin, type, tasks } = await setup(start, null);
-    assert.strictEqual(plugin.settings.futureCommands, false);
+    assert.strictEqual(plugin.settings.futureCommands, true);
     await type(NOTE, ["x", "- [ ] cancel dentist"]);
-    assert.ok(tasks().includes(`- [ ] dentist [scheduled:: ${D(5)}]`) && tasks().includes("- [ ] cancel dentist"), tasks());
+    assert.ok(tasks().includes(`- [-] dentist [scheduled:: ${D(5)}] [cancelled:: ${TODAY}]`), tasks());
   });
   await t("DAT-02 migration: existing install without the key keeps commands on, and it is saved", async () => {
     const data = { templateHeading: "### Tasks", _state: { wins: [], events: [] } };
