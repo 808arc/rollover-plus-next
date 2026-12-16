@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
-import { Notice, Platform, requestUrl } from "obsidian";
-import { keyFor, resolveCommand } from "./device";
+import { Notice, requestUrl } from "obsidian";
+import { keyFor } from "./device";
 import { RefusedAddress, checkEndpoint } from "./endpoint";
 import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
 
@@ -11,8 +11,8 @@ export const PROVIDERS = {
   openai: { label: "OpenAI API", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
   openrouter: { label: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions", model: "anthropic/claude-haiku-5.5" },
   ollama: { label: "Local Ollama / llama.cpp", endpoint: "http://127.0.0.1:11434/v1/chat/completions", model: "gemma3:4b" },
-  "claude-code": { label: "Claude Code (local bridge or CLI)", endpoint: "http://127.0.0.1:8787/v1/chat/completions", model: "claude-sonnet-5-5", cli: "claude" },
-  "google-antigravity": { label: "Google Antigravity (local bridge or CLI)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", cli: "antigravity" },
+  "claude-code": { label: "Claude Code (local bridge)", endpoint: "http://127.0.0.1:8787/v1/chat/completions", model: "claude-sonnet-5-5", bridge: true },
+  "google-antigravity": { label: "Google Antigravity (local bridge)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", bridge: true },
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" },
 };
 
@@ -90,7 +90,6 @@ function within(ms, promise) {
 export class LLM {
   constructor(settings, device = {}) {
     this.settings = settings; // () => current settings
-    this.allowProgram = device.allowProgram || (async () => false); // (full path) => whether it may run on this device
     this.confirmEndpoint = device.confirmEndpoint || (async () => {}); // an address from synced data waits for the person
     this.warnedAt = 0;
     this.refusedHosts = new Set(); // hosts already named in a notice this session
@@ -107,8 +106,7 @@ export class LLM {
 
   async callJSON(system, user) {
     if (!this.enabled) return null;
-    const cli = PROVIDERS[this.settings().llmProvider].cli && this.settings().llmBridgeMode === "cli";
-    if (!cli) await this.confirmEndpoint(); // before the address is read
+    await this.confirmEndpoint(); // before the address is read
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
     // An address or key set for one provider never goes to another, e.g. after data.json synced a new provider.
@@ -116,7 +114,6 @@ export class LLM {
     const key = keyFor(s.llmApiKeys, s.llmProvider);
     const model = s.llmModel || preset.model;
     try {
-      if (preset.cli && s.llmBridgeMode === "cli") return parseJSON(await this.runCli(s, preset, `${system}\n\n${user}\nRespond ONLY with valid JSON.`));
       if (s.llmProvider === "anthropic") {
         const json = await this.post(endpoint, { "x-api-key": key, "anthropic-version": "2023-06-01" },
           { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] });
@@ -178,20 +175,6 @@ export class LLM {
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
       this.pausedUntil = Math.max(this.pausedUntil, Date.now() + (asked || 2000 * 2 ** tries));
     }
-  }
-
-  async runCli(s, preset, prompt) {
-    if (!Platform.isDesktopApp) throw new Error("The CLI runner works on desktop only");
-    const file = resolveCommand(s.llmCliCommand || preset.cli);
-    if (!file) throw new Error("CLI not found");
-    if (!(await this.allowProgram(file))) throw new Error("CLI not allowed on this device");
-    const { execFile } = require("child_process"); // loaded only here: mobile has no Node
-    const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
-    return new Promise((resolve, reject) => {
-      execFile(file, args, { timeout: this.timeout }, (error, stdout) =>
-        // error.message would repeat the prompt, and with it the task text
-        (error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)));
-    });
   }
 
   // {priority, effect, area, spends, subjects, topics} for a new task, or null

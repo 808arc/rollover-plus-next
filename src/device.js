@@ -1,40 +1,21 @@
-// What only this device decides: the LLM command, address and key, and which programs may run here.
-// None of it is in data.json, so a synced file from another device cannot change which program is started.
-import { Modal, Platform } from "obsidian";
+// What only this device decides: the LLM address and key.
+// None of it is in data.json, so a synced file from another device cannot change where task text and keys go.
+import { Modal, Notice } from "obsidian";
 import { DEFAULTS } from "./defaults";
 import { checkEndpoint } from "./endpoint";
 
 // llmApiKeys: {provider: key}, each key only ever sent to its own provider. llmEndpointFor: the provider llmEndpoint was set for.
 // llmApiKey: older versions kept one key for all providers, kept here only so it never goes back into data.json.
 // llmParkedKey: that key, when no provider was chosen at the upgrade; the first provider picked in settings gets it.
-export const DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
-const TEXT_ONLY = ["llmCliCommand", "llmEndpoint", "llmParkedKey"];
+export const DEVICE_ONLY = ["llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
+const TEXT_ONLY = ["llmEndpoint", "llmParkedKey"];
+// Settings of the command-line bridge, removed in SEC-07. Dropped wherever they turn up: data.json, a sync, this device.
+export const RETIRED = ["llmBridgeMode", "llmCliCommand"];
+const RETIRED_DEVICE = ["llmCliCommand", "approved"]; // the command and the programs approved to run
 const DEVICE_KEY = "rollover-plus-next-device";
 
 // data.json without what stays on this device.
 export const withoutDevice = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => !DEVICE_ONLY.includes(k)));
-
-// The full path of the program `command` starts, or null if there is none.
-export function resolveCommand(command) {
-  if (!Platform.isDesktop) return null;
-  if (!Platform.isDesktopApp) return null;
-  // Loaded only here, behind the desktop checks above: mobile has no Node.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef -- Obsidian runs plugins as CommonJS
-  const fs = require("fs"), path = require("path");
-  const name = String(command || "").trim();
-  if (!name) return null;
-  const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-  const { env, platform } = window.process;
-  const exts = platform === "win32" && !path.extname(name) ? [...(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean), ""] : [""];
-  const dirs = /[/\\]/.test(name) ? [""] : (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const file = path.resolve(dir, name + ext);
-      if (isFile(file)) return fs.realpathSync(file); // a link is approved for where it points
-    }
-  }
-  return null;
-}
 
 // Asks one yes/no question; closing the window counts as no.
 class AskModal extends Modal {
@@ -87,7 +68,8 @@ export const withDevice = (Base) => class extends Base {
       if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
       delete local.llmEndpointFor; // data.json does not say which provider an address is for: the one it was checked against is
     }
-    this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
+    const retired = RETIRED_DEVICE.some((k) => k in local);
+    this.device = Object.fromEntries(Object.entries(local).filter(([k]) => !RETIRED_DEVICE.includes(k)));
     for (const k of TEXT_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
     const provider = this.settings.llmProvider;
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
@@ -101,8 +83,7 @@ export const withDevice = (Base) => class extends Base {
     // Older versions set the address for the provider chosen then, which is the one chosen now.
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
-    this.denied = new Set(); // programs refused in this session
-    if (first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
+    if (retired || first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
 
@@ -114,7 +95,6 @@ export const withDevice = (Base) => class extends Base {
   // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.
   keepDevice() {
     if (!this.device) return false;
-    if (this.device.llmCliCommand !== this.settings.llmCliCommand) this.denied?.clear(); // a new command may be asked about again
     if (this.settings.llmEndpoint) { delete this.device.pendingEndpoint; delete this.device.pendingFor; } // typed by hand
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
     const store = this.deviceStore();
@@ -150,28 +130,18 @@ export const withDevice = (Base) => class extends Base {
     await this.askingEndpoint;
   }
 
-  // True once the person agreed to run `file` on this device. Asks once per path; requests made meanwhile wait for the answer.
-  // A refusal holds for this session, until the command setting changes.
-  async allowProgram(file) {
-    if (this.device?.approved.includes(file)) return true;
-    if (this.denied?.has(file)) return false;
-    this.asking ||= new Map();
-    if (!this.asking.has(file)) {
-      this.asking.set(file, ask(this.app, {
-        title: "Run this program?", yes: "Run", code: file,
-        before: "This plugin is about to start this program for the LLM, on this device:",
-        after: "Allow it only if you set it up yourself. You are asked again when the path changes.",
-      }).then((yes) => {
-        this.asking.delete(file);
-        if (yes) {
-          this.device.approved = [...this.device.approved.filter((p) => p !== file), file];
-          this.keepDevice();
-        } else {
-          this.denied.add(file);
-        }
-        return yes;
-      }));
+  // SEC-07: the command-line bridge is gone. Its settings leave data.json; a provider that used it goes on through
+  // its local HTTP bridge at the provider's own address, and the person is told once (the setting that said so is gone after the save).
+  // provider: the chosen provider's {label, endpoint, bridge}.
+  retireCliBridge(saved, provider) {
+    for (const k of RETIRED) delete this.settings[k];
+    if (saved.llmBridgeMode === "cli" && provider?.bridge) {
+      Object.assign(this.settings, { llmEndpoint: provider.endpoint, llmEndpointFor: this.settings.llmProvider });
+      this.keepDevice();
+      const name = provider.label.replace(/\s*\(.*\)$/, "");
+      new Notice(`Rollover Plus Next: The command-line bridge was removed for safety. ${name} now uses its local HTTP bridge at ${hostOf(provider.endpoint)}; `
+        + "or choose Anthropic / an OpenAI-compatible provider in Settings → LLM.", 0);
     }
-    return this.asking.get(file);
+    if (RETIRED.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
 };

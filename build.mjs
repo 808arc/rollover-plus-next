@@ -6,7 +6,7 @@ await build({
   outfile: "main.js",
   bundle: true,
   format: "cjs",
-  external: ["obsidian", "child_process", "fs", "path", "@codemirror/state"],
+  external: ["obsidian", "@codemirror/state"],
   target: "es2021",
   charset: "utf8",
   banner: { js: "/* Generated from src/ by `npm run build`. Do not edit. */" },

@@ -51,10 +51,11 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     }
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
-    this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint); // the LLM command, address and key: this device's own; only the chosen provider's address is trusted unasked
+    this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint); // the LLM address and key: this device's own; only the chosen provider's address is trusted unasked
+    this.retireCliBridge(saved, PROVIDERS[this.settings.llmProvider]);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
+    this.llm = new LLM(() => this.settings, { confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;

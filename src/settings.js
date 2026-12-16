@@ -158,7 +158,7 @@ export class RolloverSettingTab extends PluginSettingTab {
     dropdown("llmProvider", "Provider", "Choosing one fills in its address and model.",
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];
-        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id, llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id, llmModel: p.model || "" });
         if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id)) { // the key from before SEC-02, picked by the person
           s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, s.llmParkedKey]]));
           s.llmParkedKey = "";
@@ -183,14 +183,6 @@ export class RolloverSettingTab extends PluginSettingTab {
     rules.settingEl.addClass("rp-prompt");
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
-    if (provider.cli) {
-      dropdown("llmBridgeMode", "Connection", "The command line runner works on desktop only.",
-        { http: "Local HTTP bridge", cli: "Command line" }, () => this.display());
-    }
-    if (provider.cli && s.llmBridgeMode === "cli") {
-      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", undefined, provider.cli);
-      return;
-    }
     const address = new Setting(el).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");
     const where = address.descEl.createDiv({ cls: "rp-endpoint" });
     const show = (v) => { // the host requests go to, as parsed; a refused address says why

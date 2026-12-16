@@ -58,8 +58,6 @@ export const DEFAULTS = {
   graphView: true,
   llm: false, // off = no network requests at all
   llmProvider: "offline",
-  llmBridgeMode: "http",
-  llmCliCommand: "",
   llmEndpoint: "",
   llmEndpointFor: "", // the provider llmEndpoint was set for; another provider uses its own address
   llmApiKeys: {}, // {provider: key}, on this device only
