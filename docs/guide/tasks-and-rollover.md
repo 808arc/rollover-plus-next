@@ -33,7 +33,7 @@ Run them from the command palette, or give them a hotkey in **Settings > Hotkeys
 | **Open Trail** | Opens the map of your tasks. See [Trail](trail.md). |
 | **Go back to an earlier Trail** | Lists the saved versions. See [History](trail.md#history). |
 | **Export Trail (JSON)** | Saves Trail to a file. |
-| **Export event log (JSON)** | Saves the log to a file. See [Event log](settings.md#event-log). |
+| **Export event log (JSON)** | Saves the log to a file. See [History](settings.md#history). |
 
 ### What the rollover commands have in common
 
