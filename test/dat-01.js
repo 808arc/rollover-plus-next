@@ -4,14 +4,17 @@
 // Two kinds of test:
 // - guard(): true on main today and must stay true after DAT-01 (the UI stays as clean as it is).
 //   Counted like any test.
-// - pending(): encodes the design and fails on main. Each one runs, and is reported as
-//   "PENDING (DAT-01 design)", not as a failure, so CI stays green until the owner approves the design.
-//   The implementation PR turns them into guards one by one. DAT01_STRICT=1 counts them as failures:
-//   `DAT01_STRICT=1 node test/dat-01.js`.
+// - pending(): encodes the design and fails on main. Each one runs, and a failure is reported as
+//   "PENDING (DAT-01 design)", not counted, so CI stays green until the owner approves the design.
+//   Strict xfail: a pending test that passes FAILS the run. The PR that makes it pass must turn it into
+//   a guard in the same commit. DAT01_STRICT=1 also counts pending failures: `DAT01_STRICT=1 node test/dat-01.js`.
+//   DAT-01g removes pending() once every test is a guard.
 //
-// Helpers the design names and the implementation adds (to Plugin.helpers): newTaskId, stripTaskRefs.
-// parseLine gains `id` and `dependsOn`. Everything runs on test/mock-obsidian.js; no real vault.
+// Names the design gives the implementation: Plugin.helpers.newTaskId and stripTaskRefs; parseLine `id` and
+// `dependsOn`; plugin.takenIds(); state.aliases; the field `task` (the Tasks id) on events and wins.
+// Everything runs on test/mock-obsidian.js; no real vault.
 const { assert, obsidian, Plugin, D, TODAY, tick, TF, NOTE, fakeEditor, setup, tickBox, mergeState, withTasks, inWindow } = require("./features/_helpers");
+const YDAY = `Journal/${D(-1)}.md`, YDAY2 = `Journal/${D(-2)}.md`;
 const { parseLine, parseTasks, rebuildBody, completedLines, buildGraph } = Plugin.helpers;
 
 const STRICT = Boolean(process.env.DAT01_STRICT);
@@ -22,7 +25,7 @@ async function guard(name, fn) {
   catch (e) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 8).join("\n   ")); }
 }
 async function pending(name, fn) {
-  try { await fn(); console.log("PENDING (DAT-01 design), already passes:", name); waiting++; }
+  try { await fn(); fail++; console.log("FAIL", name, "\n   passes now: turn this pending() into guard() in the same change (strict xfail)"); return; }
   catch (e) {
     if (STRICT) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 8).join("\n   ")); }
     else { waiting++; console.log("PENDING (DAT-01 design)", name, "--", first(e)); }
@@ -44,6 +47,23 @@ const spell = (...words) => {
 // The block and the full list as the user sees them. data-key holds the task reference (title key today,
 // id after DAT-01): it is not visible, so it is masked.
 const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
+// Daily-note mode (no task file): the Inbox is today's note, rollover moves lines into it.
+async function daily(today, old = {}) {
+  const x = await setup();
+  x.plugin.settings.taskFile = "";
+  x.app.vault.set(NOTE, `## Tasks\n${today}`);
+  for (const [path, text] of Object.entries(old)) await x.app.vault.create(path, text);
+  await x.plugin.renderers.values().next().value.fn();
+  return x;
+}
+const fileOf = (x, p) => x.app.vault.getAbstractFileByPath(p);
+const saveAndReload = async (x) => {
+  await x.plugin.save();
+  const again = new Plugin(x.app, { id: "rollover-plus-next" });
+  again._data = x.plugin._data;
+  await again.onload();
+  return again;
+};
 
 (async () => {
   // ------------------------------------------------------------------ reading the fields
@@ -55,7 +75,7 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     assert.deepStrictEqual([b.id, b.dependsOn], [null, ["k3x9q2", "ab_1-2"]]);
     assert.deepStrictEqual([c.id, c.dependsOn, c.title], ["z9", ["k3x9q2"], "pay rent"]);
   });
-  await pending("parse: emoji 🆔 and ⛔ are read too (Tasks emoji format), never written", () => {
+  await pending("parse: emoji 🆔 and ⛔ are read too (Tasks emoji format)", () => {
     const a = parseLine("- [ ] do this first 🆔 abcdef", 0, "x");
     const b = parseLine("- [ ] then this ⛔️ abcdef,ghijkl 📅 2026-12-20", 0, "x");
     assert.deepStrictEqual([a.id, a.title], ["abcdef", "do this first"]);
@@ -119,12 +139,51 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     assert.strictEqual(idOf(done), "k3x9q2");
   });
 
+  await pending("emoji line via Tasks: Tasks gets the line unchanged; the id goes on the done line as 🆔 after the toggle", async () => {
+    const line = `- [ ] gym 🔁 every week 📅 ${D(-1)}`;
+    // Like Tasks in emoji mode: it reads signifiers only at the end of the line.
+    const toggle = (l) => {
+      if (!/📅 \d{4}-\d{2}-\d{2}$/u.test(l)) return l.replace("[ ]", "[x]"); // fields not read: no repeat, no ✅
+      return `${l.replace(D(-1), D(6))}\n${l.replace("[ ]", "[x]")} ✅ ${TODAY}`;
+    };
+    const x = await withTasks(line, toggle);
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.deepStrictEqual(x.calls.map(([l]) => l), [line], "the line Tasks gets has no id yet");
+    const [next, done] = x.lines();
+    assert.strictEqual(next, line.replace(D(-1), D(6)), "next occurrence: no id");
+    assert.match(done, new RegExp(`^- \\[x\\] gym 🔁 every week 📅 ${D(-1)} ✅ ${TODAY} 🆔 [a-z0-9]{6}$`, "u"));
+    assert.ok(!done.includes("[id::"), done);
+  });
+  await pending("emoji line ticked in the note: the id is written as 🆔, never [id:: ] after emoji fields", async () => {
+    const { plugin, app } = await setup();
+    const lines = ["- [ ] call bank 📅 2026-12-20"];
+    const editor = fakeEditor(lines);
+    plugin.doneSeen.set(TF, plugin.doneCounts(editor.getValue()));
+    lines[0] = "- [x] call bank 📅 2026-12-20";
+    await plugin.scanCompletions(editor, fileOf({ app }, TF));
+    assert.ok(/🆔 [a-z0-9]{6}/u.test(lines[0]) && !lines[0].includes("[id::"), lines[0]);
+  });
+  await pending("repeat: emoji 🆔/⛔ are stripped from a next occurrence too", () => {
+    const t = parseLine("- [ ] gym [repeat:: every day] 🆔 k3x9q2 ⛔ ab12cd", 0, "x");
+    const [done, next] = completedLines(t, TODAY, true);
+    assert.ok(done.includes("🆔 k3x9q2"), done);
+    assert.ok(!/🆔|⛔/u.test(next), next);
+  });
+
   // ------------------------------------------------------------------ when an id is written
-  await guard("lazy: capture and rollover do not add ids", async () => {
+  await guard("lazy: capture does not add an id", async () => {
     const x = await setup("## Tasks\n- [ ] a\n");
     await x.type(NOTE, ["- [ ] call mom"]);
     assert.ok(x.tasks().includes("call mom"), x.tasks());
     assert.ok(!(x.tasks() + x.get(NOTE)).includes("[id::"), x.tasks());
+  });
+  await guard("lazy: rollover adds no id, and an id that is there moves with its line", async () => {
+    const x = await daily("", { [YDAY]: "## Tasks\n- [ ] call mom\n- [ ] pay rent [id:: aaaaaa]\n" });
+    await x.plugin.rolloverToToday();
+    const today = x.get(NOTE);
+    assert.ok(today.includes("- [ ] call mom\n") && today.includes("- [ ] pay rent [id:: aaaaaa]"), today);
+    assert.strictEqual((today.match(/\[id::/gu) || []).length, 1, today);
+    assert.ok(!x.get(YDAY).includes("[id::"), "no id left behind");
   });
   await pending("lazy: finishing in the Inbox writes the id in the same edit as the tick", async () => {
     const { el, tasks, plugin } = await setup("## Tasks\n- [ ] call mom\n- [ ] b\n");
@@ -196,6 +255,43 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     assert.deepStrictEqual(plugin.state.wins.map((w) => w.task), [ids[1]]);
   });
 
+  await pending("same title: two wins survive save → absorb → reload (winKey by task id)", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] call mom\n");
+    await tickBox(x.el.querySelector(".rp-row input"));
+    await tickBox(x.el.querySelector(".rp-row input"));
+    await x.plugin.save();
+    assert.strictEqual(x.plugin.state.wins.length, 2, "after absorb");
+    assert.strictEqual((await saveAndReload(x)).state.wins.length, 2, "after reload");
+  });
+  await pending("same title: undo of one, then save: the other win stays (gone by task id)", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] call mom\n");
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const between = x.tasks();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    await x.plugin.undo([{ file: fileOf(x, TF), content: between }]);
+    await x.plugin.save();
+    assert.strictEqual(x.plugin.state.wins.length, 1);
+  });
+  await pending("same title: an Inbox edit of one does not rename the other", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] call mom\n");
+    const [first] = parseTasks(x.tasks(), "x");
+    await x.plugin.editTitle(fileOf(x, TF), first, "call mum");
+    const lines = x.tasks().split("\n");
+    assert.ok(/^- \[ \] call mum \[id:: [a-z0-9]{6}\]$/u.test(lines[1]), lines[1]);
+    assert.strictEqual(lines[2], "- [ ] call mom");
+    const e = x.plugin.state.events.find((ev) => ev.type === "edited");
+    assert.strictEqual(e.task, idOf(lines[1]));
+  });
+  await pending("same title in two notes, rolled over on one day: both arrive, and finishing both gives two wins", async () => {
+    const x = await daily("", { [YDAY]: "## Tasks\n- [ ] call mom\n", [YDAY2]: "## Tasks\n- [ ] call mom\n" });
+    await x.plugin.rolloverToToday(7);
+    assert.strictEqual((x.get(NOTE).match(/- \[ \] call mom/gu) || []).length, 2, x.get(NOTE));
+    await x.plugin.renderers.values().next().value.fn();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual(x.plugin.state.wins.length, 2);
+  });
+
   // ------------------------------------------------------------------ Trail
   await pending("Trail: two tasks with one title and two ids are two task nodes", () => {
     const events = [
@@ -212,6 +308,15 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     ];
     const tasks = buildGraph({ events, wins: [], links: {}, topics: {} }).nodes.filter((n) => n.type === "Task");
     assert.deepStrictEqual(tasks.map((n) => n.label), ["call mum"]);
+  });
+  await guard("Trail: created in a daily note, rolled, finished in the task file is one node", () => {
+    const events = [
+      { ts: 1, day: D(-1), type: "created", key: "call mom", title: "call mom", path: YDAY },
+      { ts: 2, day: TODAY, type: "rolled", key: "call mom", title: "call mom", path: TF, from: YDAY },
+      { ts: 3, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+    ];
+    const g = buildGraph({ events, wins: [], links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
   });
   await guard("Trail: legacy title-keyed events still give their task node", () => {
     const events = [{ ts: 1, day: TODAY, type: "completed", key: "call mom", title: "call mom", path: TF }];
@@ -236,6 +341,67 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     assert.ok(plugin.state.events.some((x) => x.type === "completed" && x.task), "the new event has the id");
   });
 
+  await pending("re-key follows rollover: the created event in the daily note gets the id finished in the task file", async () => {
+    const created = { ts: 1, day: D(-1), type: "created", key: "call mom", title: "call mom", path: YDAY };
+    const rolled = { ts: 2, day: TODAY, type: "rolled", key: "call mom", title: "call mom", path: TF, from: YDAY };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [created, rolled], wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const id = idOf(x.tasks());
+    assert.deepStrictEqual(x.plugin.state.events.filter((e) => e.ts <= 2).map((e) => e.task), [id, id]);
+  });
+  await pending("re-key is undone with its action, and the next finish reuses the same id", async () => {
+    const old = { ts: 1, day: D(-2), type: "created", key: "call mom", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [old], wins: [] } });
+    const before = x.tasks();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const id = idOf(x.tasks());
+    assert.ok(id, "finish writes an id");
+    await x.plugin.undo([{ file: fileOf(x, TF), content: before }]);
+    assert.strictEqual(x.tasks(), before);
+    assert.strictEqual(x.plugin.state.events.find((e) => e.ts === 1).task, undefined, "re-key taken back");
+    await x.plugin.refresh(); await tick();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual(idOf(x.tasks()), id, "orphaned id reused");
+  });
+  await pending("orphan: an id deleted by hand is written back on the next finish", async () => {
+    const win = { id: "w1", day: D(-1), key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [], wins: [win] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual(idOf(x.tasks()), "aaaaaa");
+  });
+  await pending("orphan: an id edited by hand becomes an alias of the new one", async () => {
+    const win = { id: "w1", day: D(-1), key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
+    const x = await setup("## Tasks\n- [ ] call mom [id:: zzzzzz]\n", { _state: { events: [], wins: [win] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual(idOf(x.tasks()), "zzzzzz");
+    assert.strictEqual(x.plugin.state.aliases?.aaaaaa, "zzzzzz");
+  });
+  await pending("two ids on one line (two devices): the first stays, the second becomes an alias", async () => {
+    const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", task: "bbbbbb", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom [id:: aaaaaa] [id:: bbbbbb]\n", { _state: { events: [ev], wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual((x.tasks().match(/\[id::/gu) || []).length, 1, x.tasks());
+    assert.strictEqual(idOf(x.tasks()), "aaaaaa");
+    assert.strictEqual(x.plugin.state.aliases?.bbbbbb, "aaaaaa");
+  });
+  await pending("copied id in one note: the earlier line keeps it, the later one gets a new id", async () => {
+    const x = await setup("## Tasks\n- [ ] pack [id:: aaaaaa]\n- [ ] pack [id:: aaaaaa]\n- [ ] go [dependsOn:: aaaaaa]\n");
+    const rows = () => x.el.querySelectorAll(".rp-row input");
+    await tickBox(rows()[1]);
+    const lines = x.tasks().split("\n");
+    assert.strictEqual(idOf(lines[1]), "aaaaaa");
+    assert.ok(idOf(lines[2]) && idOf(lines[2]) !== "aaaaaa", lines[2]);
+    assert.strictEqual(lines[3], "- [ ] go [dependsOn:: aaaaaa]", "dependsOn stays with the earlier line");
+  });
+  await pending("copied id in another note: the line in the note state points to keeps it", async () => {
+    const ev = { ts: 1, day: D(-1), type: "edited", key: "pack", task: "aaaaaa", title: "pack", path: "Other.md" };
+    const x = await setup("## Tasks\n- [ ] pack [id:: aaaaaa]\n", { _state: { events: [ev], wins: [] } });
+    await x.app.vault.create("Other.md", "- [ ] pack [id:: aaaaaa]\n");
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+    assert.strictEqual(x.get("Other.md"), "- [ ] pack [id:: aaaaaa]\n");
+  });
+
   // ------------------------------------------------------------------ sync
   await pending("sync: a win without id (old device) and the same win with id (new device) merge into one", () => {
     const a = { wins: [{ id: "w1", day: TODAY, key: "call mom", title: "call mom", outcome: "call mom", path: TF, ts: 5 }] };
@@ -252,6 +418,22 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
   await guard("sync: an event re-keyed on one device and not on the other is still one event", () => {
     const e = { ts: 1, day: TODAY, type: "created", key: "call mom", title: "call mom", path: TF };
     assert.strictEqual(mergeState({ events: [e] }, { events: [{ ...e, task: "aaaaaa" }] }).events.length, 1);
+  });
+  await pending("sync: the re-keyed copy of an event wins, in both orders", () => {
+    const e = { ts: 1, day: TODAY, type: "created", key: "call mom", title: "call mom", path: TF };
+    const k = { ...e, task: "aaaaaa" };
+    assert.strictEqual(mergeState({ events: [e] }, { events: [k] }).events[0].task, "aaaaaa");
+    assert.strictEqual(mergeState({ events: [k] }, { events: [e] }).events[0].task, "aaaaaa");
+  });
+  await guard("sync: two wins made apart for one task (other win ids, other times) are one win", () => {
+    const w = (id, ts) => ({ id, day: TODAY, key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts });
+    assert.strictEqual(mergeState({ wins: [w("w1", 1)] }, { wins: [w("w2", 9)] }).wins.length, 1);
+  });
+  await pending("sync: aliases merge, and wins under an alias and its id are one win", () => {
+    const w = (id, task, ts) => ({ id, day: TODAY, key: "call mom", task, title: "call mom", outcome: "call mom", path: TF, ts });
+    const m = mergeState({ wins: [w("w1", "aaaaaa", 1)], aliases: { bbbbbb: "aaaaaa" } }, { wins: [w("w2", "bbbbbb", 2)] });
+    assert.deepStrictEqual(m.aliases, { bbbbbb: "aaaaaa" });
+    assert.strictEqual(m.wins.length, 1);
   });
 
   // ------------------------------------------------------------------ the UI stays as clean as it is
@@ -278,20 +460,31 @@ const shot = (el) => el.innerHTML.replace(/ data-key="[^"]*"/g, "");
     assert.strictEqual(c.block, a.block);
     assert.strictEqual(c.full, a.full);
   });
-  await pending("UI: no Tasks modal is opened by our flows", async () => {
-    const calls = [];
-    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] b\n");
+  const modalStub = (x, calls) => {
     x.app.plugins.plugins = { "obsidian-tasks-plugin": { apiV1: {
       createTaskLineModal: async () => { calls.push("create"); return ""; },
       editTaskLineModal: async () => { calls.push("edit"); return ""; },
       executeToggleTaskDoneCommand: (l) => `${l.replace("[ ]", "[x]")} ✅ ${TODAY}`,
       queryTasks: () => [],
     } } };
+  };
+  await guard("UI: no Tasks modal is opened by our flows (tick, edit, drop)", async () => {
+    const calls = [];
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] b\n- [ ] c\n");
+    modalStub(x, calls);
     await tickBox(x.el.querySelector(".rp-row input"));
-    const row = x.el.querySelector(".rp-row .rp-text");
-    row.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); await tick();
+    const [b] = parseTasks(x.tasks(), "x").filter((t) => t.status === "todo");
+    await x.plugin.editTitle(fileOf(x, TF), b, "bee");
+    const [, c] = parseTasks(x.tasks(), "x").filter((t) => t.status === "todo");
+    await x.plugin.drop(fileOf(x, TF), c);
+    x.el.querySelector(".rp-row .rp-text")?.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); await tick();
     assert.deepStrictEqual(calls, []);
-    assert.ok(idOf(x.tasks()), "and the finished task has its id"); // pending part: the id write
+  });
+  await pending("UI: finishing through Tasks still writes our id (Tasks modal-free)", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n");
+    modalStub(x, []);
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()), x.tasks());
   });
 
   // ------------------------------------------------------------------ helpers that stay pure
