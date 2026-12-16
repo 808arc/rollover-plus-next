@@ -10,7 +10,7 @@
 //   a guard in the same commit. DAT01_STRICT=1 also counts pending failures: `DAT01_STRICT=1 node test/dat-01.js`.
 //   DAT-01g removes pending() once every test is a guard.
 //
-// Names the design gives the implementation: Plugin.helpers.newTaskId and stripTaskRefs; parseLine `id` and
+// Names the design gives the implementation: Plugin.helpers.newTaskId, stripTaskRefs, setTaskId; parseLine `id` and
 // `dependsOn`; plugin.takenIds(); state.aliases; the field `task` (the Tasks id) on events and wins.
 // Everything runs on test/mock-obsidian.js; no real vault.
 const { assert, obsidian, Plugin, D, TODAY, tick, TF, NOTE, fakeEditor, setup, tickBox, mergeState, withTasks, inWindow } = require("./features/_helpers");
@@ -170,6 +170,19 @@ const saveAndReload = async (x) => {
     assert.ok(!/🆔|⛔/u.test(next), next);
   });
 
+  await pending("setTaskId: the id goes at the end of the trailing field run, in the format of its last field", () => {
+    const setTaskId = helper("setTaskId");
+    const cases = [
+      ["call mom [scheduled:: 2026-12-20]", "call mom [scheduled:: 2026-12-20] [id:: k3x9q2]"],
+      ["pay 📅 2026-12-20 ^blk", "pay 📅 2026-12-20 🆔 k3x9q2 ^blk"],
+      ["gym 🔁 every week 📅 2026-12-20 #health", "gym 🔁 every week 📅 2026-12-20 #health 🆔 k3x9q2"],
+      ["buy 📅 planner", "buy 📅 planner [id:: k3x9q2]"], // 📅 without a date is title text, not a field
+      ["pay 📅 2026-12-20 [completion:: 2026-12-21]", "pay 📅 2026-12-20 [completion:: 2026-12-21] [id:: k3x9q2]"], // #98
+      ["plain", "plain [id:: k3x9q2]"],
+    ];
+    for (const [body, want] of cases) assert.strictEqual(setTaskId(body, "k3x9q2"), want, body);
+  });
+
   // ------------------------------------------------------------------ when an id is written
   await guard("lazy: capture does not add an id", async () => {
     const x = await setup("## Tasks\n- [ ] a\n");
@@ -309,14 +322,23 @@ const saveAndReload = async (x) => {
     const tasks = buildGraph({ events, wins: [], links: {}, topics: {} }).nodes.filter((n) => n.type === "Task");
     assert.deepStrictEqual(tasks.map((n) => n.label), ["call mum"]);
   });
-  await guard("Trail: created in a daily note, rolled, finished in the task file is one node", () => {
+  await guard("Trail: created in a daily note, rolled, finished in the task file (re-keyed events) is one node", () => {
     const events = [
-      { ts: 1, day: D(-1), type: "created", key: "call mom", title: "call mom", path: YDAY },
-      { ts: 2, day: TODAY, type: "rolled", key: "call mom", title: "call mom", path: TF, from: YDAY },
+      { ts: 1, day: D(-1), type: "created", key: "call mom", task: "aaaaaa", title: "call mom", path: YDAY },
+      { ts: 2, day: TODAY, type: "rolled", key: "call mom", task: "aaaaaa", title: "call mom", path: TF, from: YDAY },
+      { ts: 3, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+    ]; // as the re-key leaves them
+    const g = buildGraph({ events, wins: [], links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
+  });
+  await pending("Trail: an old title-only done 'call mom' and a new one with an id are two nodes (no join at render)", () => {
+    const events = [
+      { ts: 1, day: D(-9), type: "completed", key: "call mom", title: "call mom", path: TF },
+      { ts: 2, day: TODAY, type: "created", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
       { ts: 3, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
     ];
     const g = buildGraph({ events, wins: [], links: {}, topics: {} });
-    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 2);
   });
   await guard("Trail: legacy title-keyed events still give their task node", () => {
     const events = [{ ts: 1, day: TODAY, type: "completed", key: "call mom", title: "call mom", path: TF }];
@@ -349,32 +371,72 @@ const saveAndReload = async (x) => {
     const id = idOf(x.tasks());
     assert.deepStrictEqual(x.plugin.state.events.filter((e) => e.ts <= 2).map((e) => e.task), [id, id]);
   });
-  await pending("re-key is undone with its action, and the next finish reuses the same id", async () => {
+  await pending("re-key is undone with its action, survives a save, and the next finish reuses the same id", async () => {
     const old = { ts: 1, day: D(-2), type: "created", key: "call mom", title: "call mom", path: TF };
     const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [old], wins: [] } });
     const before = x.tasks();
     await tickBox(x.el.querySelector(".rp-row input"));
     const id = idOf(x.tasks());
     assert.ok(id, "finish writes an id");
+    await x.plugin.save(); // the re-keyed events are on disk before Undo
     await x.plugin.undo([{ file: fileOf(x, TF), content: before }]);
     assert.strictEqual(x.tasks(), before);
-    assert.strictEqual(x.plugin.state.events.find((e) => e.ts === 1).task, undefined, "re-key taken back");
+    await x.plugin.save(); // absorb must not bring the re-key back (tombstone)
+    assert.strictEqual(x.plugin.state.events.find((e) => e.ts === 1).task, undefined, "re-key taken back, also after a save");
+    assert.strictEqual((await saveAndReload(x)).state.events.find((e) => e.ts === 1).task, undefined, "and after a reload");
     await x.plugin.refresh(); await tick();
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.strictEqual(idOf(x.tasks()), id, "orphaned id reused");
   });
-  await pending("orphan: an id deleted by hand is written back on the next finish", async () => {
+  await pending("orphan: a done line deleted by hand, then a new task with that title: a new id, no reuse", async () => {
     const win = { id: "w1", day: D(-1), key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
-    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [], wins: [win] } });
+    const done = { ts: 1, day: D(-1), type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [done], wins: [win] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+  });
+  await pending("orphan: an undone finish is reused when the title is unique in the task's notes", async () => {
+    const events = [
+      { ts: 1, day: D(-1), type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+      { ts: 2, day: D(-1), type: "reopened", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+    ];
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events, wins: [] } });
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.strictEqual(idOf(x.tasks()), "aaaaaa");
   });
-  await pending("orphan: an id edited by hand becomes an alias of the new one", async () => {
-    const win = { id: "w1", day: D(-1), key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
-    const x = await setup("## Tasks\n- [ ] call mom [id:: zzzzzz]\n", { _state: { events: [], wins: [win] } });
+  await pending("orphan: two open tasks with that title and one undone orphan: no reuse", async () => {
+    const events = [
+      { ts: 1, day: D(-1), type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+      { ts: 2, day: D(-1), type: "reopened", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+    ];
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] call mom\n", { _state: { events, wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+  });
+  await pending("orphan: two undone orphans for one task: reuse none", async () => {
+    const ev = (task, ts, type) => ({ ts, day: D(-1), type, key: "call mom", task, title: "call mom", path: TF });
+    const events = [ev("aaaaaa", 1, "completed"), ev("aaaaaa", 2, "reopened"), ev("bbbbbb", 3, "completed"), ev("bbbbbb", 4, "reopened")];
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events, wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && !["aaaaaa", "bbbbbb"].includes(idOf(x.tasks())), x.tasks());
+  });
+  await pending("orphan: an id seen only by our scan is not an orphan, even when queryTasks misses it", async () => {
+    const events = [
+      { ts: 1, day: D(-1), type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+      { ts: 2, day: D(-1), type: "reopened", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+    ];
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events, wins: [] } });
+    await x.app.vault.create("Other.md", "- [x] call mom [id:: aaaaaa]\n"); // a Global Query hides done tasks
+    x.app.plugins.plugins = { "obsidian-tasks-plugin": { apiV1: { queryTasks: () => [] } } };
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+  });
+  await pending("orphan: an id edited by hand on an open task becomes an alias of the new one", async () => {
+    const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", was: "call", task: "aaaaaa", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom [id:: zzzzzz]\n", { _state: { events: [ev], wins: [] } });
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.strictEqual(idOf(x.tasks()), "zzzzzz");
-    assert.strictEqual(x.plugin.state.aliases?.aaaaaa, "zzzzzz");
+    assert.strictEqual(x.plugin.state.aliases?.aaaaaa?.to, "zzzzzz");
   });
   await pending("two ids on one line (two devices): the first stays, the second becomes an alias", async () => {
     const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", task: "bbbbbb", title: "call mom", path: TF };
@@ -382,7 +444,7 @@ const saveAndReload = async (x) => {
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.strictEqual((x.tasks().match(/\[id::/gu) || []).length, 1, x.tasks());
     assert.strictEqual(idOf(x.tasks()), "aaaaaa");
-    assert.strictEqual(x.plugin.state.aliases?.bbbbbb, "aaaaaa");
+    assert.strictEqual(x.plugin.state.aliases?.bbbbbb?.to, "aaaaaa");
   });
   await pending("copied id in one note: the earlier line keeps it, the later one gets a new id", async () => {
     const x = await setup("## Tasks\n- [ ] pack [id:: aaaaaa]\n- [ ] pack [id:: aaaaaa]\n- [ ] go [dependsOn:: aaaaaa]\n");
@@ -429,10 +491,30 @@ const saveAndReload = async (x) => {
     const w = (id, ts) => ({ id, day: TODAY, key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts });
     assert.strictEqual(mergeState({ wins: [w("w1", 1)] }, { wins: [w("w2", 9)] }).wins.length, 1);
   });
+  await pending("sync: an alias cycle from two devices becomes the smallest id, in both orders, with one win", () => {
+    const w = (id, task, ts) => ({ id, day: TODAY, key: "call mom", task, title: "call mom", outcome: "call mom", path: TF, ts });
+    const a = { wins: [w("w1", "xxxxxx", 1)], aliases: { xxxxxx: { to: "yyyyyy", at: 5 } } };
+    const b = { wins: [w("w2", "yyyyyy", 2)], aliases: { yyyyyy: { to: "xxxxxx", at: 6 } } };
+    for (const m of [mergeState(a, b), mergeState(b, a)]) {
+      assert.deepStrictEqual(Object.fromEntries(Object.entries(m.aliases).map(([k, v]) => [k, v.to])), { yyyyyy: "xxxxxx" });
+      assert.strictEqual(m.wins.length, 1);
+    }
+  });
+  await pending("sync: an undone win under an alias also hides the win under its id", () => {
+    const w = { id: "w1", day: TODAY, key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
+    const m = mergeState({ wins: [w] }, { gone: { [`${TODAY}|bbbbbb|${TF}`]: 2 }, aliases: { bbbbbb: { to: "aaaaaa", at: 3 } } });
+    assert.strictEqual(m.wins.length, 0);
+  });
+  await pending("sync: aliases are capped like gone", () => {
+    const aliases = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`a${i}`, { to: `b${i}`, at: i + 1 }]));
+    const m = mergeState({ aliases }, {});
+    assert.ok(Object.keys(m.aliases).length <= 500, String(Object.keys(m.aliases).length));
+    assert.ok(m.aliases.a699 && !m.aliases.a0, "the newest stay");
+  });
   await pending("sync: aliases merge, and wins under an alias and its id are one win", () => {
     const w = (id, task, ts) => ({ id, day: TODAY, key: "call mom", task, title: "call mom", outcome: "call mom", path: TF, ts });
-    const m = mergeState({ wins: [w("w1", "aaaaaa", 1)], aliases: { bbbbbb: "aaaaaa" } }, { wins: [w("w2", "bbbbbb", 2)] });
-    assert.deepStrictEqual(m.aliases, { bbbbbb: "aaaaaa" });
+    const m = mergeState({ wins: [w("w1", "aaaaaa", 1)], aliases: { bbbbbb: { to: "aaaaaa", at: 3 } } }, { wins: [w("w2", "bbbbbb", 2)] });
+    assert.deepStrictEqual(m.aliases, { bbbbbb: { to: "aaaaaa", at: 3 } });
     assert.strictEqual(m.wins.length, 1);
   });
 
