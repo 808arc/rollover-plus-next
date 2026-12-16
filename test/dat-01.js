@@ -459,6 +459,21 @@ const saveAndReload = async (x) => {
     const g = buildGraph({ ...x.plugin.state, links: {}, topics: {} });
     assert.strictEqual(g.nodes.filter((n) => n.type === "Task" && n.label === "call mom").length, 1);
   });
+  await pending("orphan: `lost` is logged for an orphan of that title anywhere in the vault, e.g. yesterday's note (F1)", async () => {
+    const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", was: "call", task: "aaaaaa", title: "call mom", path: YDAY };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [ev], wins: [] } });
+    await x.app.vault.create(YDAY, "## Tasks\n"); // the edited line was deleted and never rolled
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(x.plugin.state.events.some((e) => e.type === "lost" && e.task === "aaaaaa"), "lost logged although YDAY is not among the task's notes");
+    const g = buildGraph({ ...x.plugin.state, links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task" && n.label === "call mom").length, 1);
+  });
+  await pending("Trail: an event for an id after its `lost` reopens its span (line restored) (N1)", () => {
+    const ev = (ts, type, task) => ({ ts, day: TODAY, type, key: "call mom", task, title: "call mom", path: TF });
+    const events = [ev(1, "edited", "aaaaaa"), ev(2, "lost", "aaaaaa"), ev(3, "created", "bbbbbb"), ev(4, "skipped", "aaaaaa"), ev(5, "completed", "aaaaaa"), ev(6, "completed", "bbbbbb")];
+    // aaaaaa came back (editor undo, file recovery, sync) while bbbbbb was open: open together, two nodes
+    assert.strictEqual(buildGraph({ events, wins: [], links: {}, topics: {} }).nodes.filter((n) => n.type === "Task").length, 2);
+  });
   await guard("Trail: an id ended by `lost` does not split later same-title tasks (E1)", () => {
     const ev = (ts, type, task) => ({ ts, day: TODAY, type, key: "call mom", task, title: "call mom", path: TF });
     const events = [ev(1, "edited", "aaaaaa"), ev(2, "lost", "aaaaaa"), ev(3, "created", "bbbbbb"), ev(4, "completed", "bbbbbb")];
@@ -577,6 +592,23 @@ const saveAndReload = async (x) => {
     const w = { id: "w1", day: TODAY, key: "call mom", task: "aaaaaa", title: "call mom", outcome: "call mom", path: TF, ts: 1 };
     const m = mergeState({ wins: [w] }, { gone: { [`${TODAY}|bbbbbb|${TF}`]: 2 }, aliases: { bbbbbb: { to: "aaaaaa", at: 3 } } });
     assert.strictEqual(m.wins.length, 0);
+  });
+  await pending("sync: an empty merge gives {} for aliases and unkeyed, like a disk state without them (N2)", () => {
+    const empty = mergeState();
+    assert.deepStrictEqual([empty.aliases, empty.unkeyed], [{}, {}]);
+    assert.deepStrictEqual(mergeState({ wins: [] }), mergeState({ wins: [], aliases: {}, unkeyed: {} }));
+  });
+  await guard("sync: with aliases present, what save() wrote reads back as no change: no second write (N2)", async () => {
+    const now = Date.now();
+    const win = { id: "w1", day: TODAY, key: "call mom", task: "bbbbbb", title: "call mom", outcome: "call mom", path: TF, ts: now };
+    const x = await setup("## Tasks\n", { _state: { events: [], wins: [win], aliases: { bbbbbb: { to: "aaaaaa", at: now } }, unkeyed: { cccccc: now } } });
+    await x.plugin.save();
+    assert.deepStrictEqual(x.plugin._data._state.aliases, { bbbbbb: { to: "aaaaaa", at: now } }, "aliases are saved");
+    let writes = 0;
+    x.plugin.saveSoon = () => writes++;
+    await x.plugin.onExternalSettingsChange();
+    await x.plugin.onExternalSettingsChange();
+    assert.strictEqual(writes, 0);
   });
   await pending("sync: an alias is pruned only when nothing refers to its id, never by a flat count", () => {
     const old = Date.now() - 400 * 86400000; // older than any grace period
