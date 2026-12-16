@@ -449,6 +449,32 @@ const saveAndReload = async (x) => {
     assert.strictEqual(idOf(x.tasks()), "zzzzzz");
     assert.strictEqual(x.plugin.state.aliases?.aaaaaa, undefined);
   });
+  await pending("orphan: an open task's id lost by deleting its line gets a `lost` event, is not reused, and Trail keeps one node (E1)", async () => {
+    const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", was: "call", task: "aaaaaa", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [ev], wins: [] } }); // the edited line was deleted; this is a new one
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const id = idOf(x.tasks());
+    assert.ok(id && id !== "aaaaaa", x.tasks());
+    assert.ok(x.plugin.state.events.some((e) => e.type === "lost" && e.task === "aaaaaa"), "lost logged for the orphan");
+    const g = buildGraph({ ...x.plugin.state, links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task" && n.label === "call mom").length, 1);
+  });
+  await guard("Trail: an id ended by `lost` does not split later same-title tasks (E1)", () => {
+    const ev = (ts, type, task) => ({ ts, day: TODAY, type, key: "call mom", task, title: "call mom", path: TF });
+    const events = [ev(1, "edited", "aaaaaa"), ev(2, "lost", "aaaaaa"), ev(3, "created", "bbbbbb"), ev(4, "completed", "bbbbbb")];
+    assert.strictEqual(buildGraph({ events, wins: [], links: {}, topics: {} }).nodes.filter((n) => n.type === "Task").length, 1);
+  });
+  await pending("log: the first completed and dropped events carry the id just written", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n- [ ] pay rent\n");
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const [, b] = parseTasks(x.tasks(), "x");
+    await x.plugin.drop(fileOf(x, TF), b);
+    const [a2, b2] = x.tasks().split("\n").slice(1);
+    const done = x.plugin.state.events.find((e) => e.type === "completed");
+    const dropped = x.plugin.state.events.find((e) => e.type === "dropped");
+    assert.ok(idOf(a2) && done?.task === idOf(a2), JSON.stringify(done));
+    assert.ok(idOf(b2) && dropped?.task === idOf(b2), JSON.stringify(dropped));
+  });
   await pending("orphan: dropped, line deleted, then a new task with that title: a new id (D1)", async () => {
     const ev = { ts: 1, day: D(-1), type: "dropped", key: "call mom", task: "aaaaaa", title: "call mom", path: TF };
     const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [ev], wins: [] } });

@@ -2,7 +2,7 @@
 
 Issue #76 · Wave 2 · Status: **design, waiting for the owner's OK**. No code changes until it is approved.
 
-Revised after Reviews 1, 1b and 1c on #90. The changes are listed in [section 16](#16-changes-after-the-reviews).
+Revised after Reviews 1, 1b, 1c and 1d on #90. The changes are listed in [section 16](#16-changes-after-the-reviews).
 
 Tests that encode this design: `test/dat-01.js`. Guards pass now and must keep passing. Pending tests fail now; they are reported as `PENDING (DAT-01 design)` and not counted, so CI stays green. A pending test that starts to pass **fails** the run (strict xfail): the PR that makes it pass turns it into a guard. `DAT01_STRICT=1 node test/dat-01.js` counts every pending test as a failure.
 
@@ -175,6 +175,8 @@ With an emoji-format Tasks, `[id:: ]` on a Dataview line is invisible to Tasks: 
 
 **How `log()` fills `task`.** `log(type, x, file, extra)` (`src/history.js:53-58`) builds an event from `x.key` and `x.title` today. It also copies the id: `x.task` when `x` is a win or an event, and the parsed line's `id` when `x` is a task from `parseLine` (it has `raw`). A win's own `id` is never copied. So the `reopened` event that `dropWin` logs carries `win.task`. It copies `repeat: true` the same way.
 
+The parsed task is read **before** our write, so it has no id yet when we have just drawn one. So every writer passes the id it just wrote: `finishTask` logs `{ ...task, task: X }`, and the Inbox edit, drop and the typed commands do the same. The first `completed`, `edited`, `dropped`, `cancelled` or `scheduled` event of a task therefore carries its id (test `log: the first completed and dropped events carry the id just written`; Review 1d, nit 2).
+
 New in state:
 
 - `aliases`: a map from a dropped id to the id that replaced it, with the time it was made: `{ bbbbbb: { to: "aaaaaa", at } }`.
@@ -208,6 +210,8 @@ An orphan `X` is **usable** for a line with key `K` only when both hold (Review 
 
 **With Event log off** (`eventLog`), there are no events, so no id has a terminal event and none is ever reused. The next finish after an Undo draws a new id. Nothing is split: the undone win is gone, and the undone re-key was taken back.
 
+**Lost ids.** An id written on an **open** task (by an Inbox edit or `move … to`) has no terminal event. If the user then deletes that open line, or edits the id by hand, the id is gone from the vault but would count as "open" forever in Trail (rule 3 below) and split every later task with that title (Review 1d, E1). So: the full scan that runs before an id is written also lists the orphans with key `K` in the task's notes that have no terminal event. For each, we log one `lost` event with `task: X`, in the same change. `lost` ends the id's open span in Trail. `lost` is **not** a terminal event for the reuse rule, and `reopened` never follows it, so such an id is still never reused (D1 is unchanged). The `lost` event is not undone with its change: the id is gone either way, and a second scan would log it again. With Event log off nothing is logged, and nothing is needed: without events there are no spans.
+
 When we act on a line with key `K` in note `P`:
 
 - The line has **no id**, and exactly one orphan is usable: write it back instead of drawing a new id. With none, or several, draw a new id. Nothing is guessed.
@@ -225,8 +229,8 @@ So a task undone and finished again keeps one id. A done or dropped line deleted
 **Trail.** Trail shows a task as today unless ids prove that two tasks with one title existed at the same time (Review 1c, D2; question 9). Records are built from events in this order:
 
 1. Events with `repeat: true` go to the record of their **title key**: a repeating task is one series, one node, as today, though every occurrence has its own id.
-2. Every other event joins its title key and its id. Events that share a key or an id are one record. So a rename by hand in the note keeps one node once the task has an id, and same-title tasks done one after another are one node, as today.
-3. Except: two ids of one key whose **open spans overlap** are kept apart. An id's span runs from its first event to its last terminal event (`completed`, `dropped`, `cancelled`), or to now while it has none. Each overlapping id gets its own record, linked by its id only, and title-only events of that key stay in a record of their own. This is the case the DoD is about: two "call mom" open at once.
+2. Every other event joins its title key and its id. Events that share a key or an id are one record. So a rename by hand in the note keeps one node once the task has an id, and same-title tasks done one after another are one node, as today. This joins **transitively**: a task renamed from "call mom" to "call mum" joins every one-after-another "call mom" and every "call mum" into one node. Today's rename chain (`src/graph-data.js:12-19`) does much the same, so this is intended; the implementation keeps it (Review 1d, nit 3).
+3. Except: two ids of one key whose **open spans overlap** are kept apart. An id's span runs from its first event to its last terminal event (`completed`, `dropped`, `cancelled`), or its `lost` event, or to now while it has neither. Each overlapping id gets its own record, linked by its id only, and title-only events of that key stay in a record of their own. This is the case the DoD is about: two "call mom" open at once.
 
 There is **no other join at render time**. The re-key, which follows the task's trail and checks for other lines with the same title, is the only place where title-only entries become id entries. So a task created in a daily note, rolled and finished in the task file is one node (guard `Trail: … (re-keyed events) is one node`), and an old done "call mom" stays out of both nodes when two new "call mom" are open together (test `… joins neither of two open-together id tasks (3 nodes)`). Title-only events work as today, rename chain included.
 
@@ -238,7 +242,7 @@ Task nodes get `meta.key` (the title key), so Regenerate, Duplicates and tag edi
 
 ## 9. Sync and merge
 
-Merge runs on **every save**: `save()` → `absorb()` → `mergeState(disk, memory)` (`src/sync.js:90-98,114-127`). So the merge rules must land **before** any id is written (Review 1, finding 2).
+Merge runs on **every save**: `save()` → `absorb()` → `mergeState(disk, memory)` (`src/sync.js:95-104,121-133`). So the merge rules must land **before** any id is written (Review 1, finding 2).
 
 `src/sync.js`:
 
@@ -299,6 +303,7 @@ Unticking and Undo find "this task's win" by `ref`, not by counting titles.
 | Undo, hand edits, sync conflicts | Split history | Re-key undone with its action, with a tombstone; orphan reuse only when unambiguous and undone; aliases |
 | Orphan reuse joins two different tasks | An old task's history moves to a new one | Reuse only when the title is unique in the task's notes and the orphan's last finish or drop was taken back (`reopened`); several candidates: none; absence proved by our full scan |
 | Clock skew between devices | `keyedAt` (device A) is compared with `unkeyed` (device B); a fast clock can keep or drop a re-key wrongly | Accepted, as for `gone` today. The worst case is a re-key that comes back or stays away; orphan reuse and the next re-key repair it |
+| A device offline for more than 30 days | It can bring back entries under an alias or tombstone that was pruned meanwhile, and they split once | Accepted: the prune needs both "nothing refers to the id" and 30 days; the split affects only that old data (Review 1d, nit 4) |
 | Alias cycles after a note-sync conflict | Wins under two ids never meet | Cycles broken to the smallest id on every merge; tested in both orders |
 | Hotspots | `src/queue.js` and `src/graph-view.js` (A11Y-01), `src/sync.js` (PRF-02), `src/capture.js` (PRF-01), `src/plugin.js`, `main.js` | Order in section 15 |
 | Tasks' API is private | It may change | Feature-detect each function; every failure falls back |
@@ -319,7 +324,7 @@ Each has Review 1's recommendation.
 
 ## 14. Test plan
 
-All tests use `test/mock-obsidian.js` and a Tasks `apiV1` stub. No real vault. `test/dat-01.js` now has 15 guards (pass on `main`) and 54 pending tests.
+All tests use `test/mock-obsidian.js` and a Tasks `apiV1` stub. No real vault. `test/dat-01.js` now has 16 guards (pass on `main`) and 56 pending tests.
 
 | Group | Tests |
 |---|---|
@@ -330,9 +335,9 @@ All tests use `test/mock-obsidian.js` and a Tasks `apiV1` stub. No real vault. `
 | Triggers | capture adds no id; rollover adds none and carries one that is there; finishing in the Inbox writes one; a line with an id gets no second one |
 | Uniqueness | ids from `queryTasks('has id')` are taken; without Tasks, ids in notes are taken; missing, throwing or empty `queryTasks` falls back |
 | Same title | two "call mom" give two wins, also after save → `absorb` → reload; undo of one keeps the other, also after save; unticking one in the note drops only its win; an Inbox edit of one does not rename the other; two notes rolled on one day then finished give two wins |
-| Trail | two ids with one title open at the same time: two nodes; same-title tasks done one after another: one node (guard); a repeating task with an id per occurrence and `repeat: true`: one node (guard); a rename by hand with one id: one node; created in a daily note, rolled, finished in the task file, with re-keyed events: one node; an old title-only done task joins neither of two open-together id tasks (3 nodes); title-only events still work |
+| Trail | two ids with one title open at the same time: two nodes; an id ended by `lost` does not split later same-title tasks (guard); same-title tasks done one after another: one node (guard); a repeating task with an id per occurrence and `repeat: true`: one node (guard); a rename by hand with one id: one node; created in a daily note, rolled, finished in the task file, with re-keyed events: one node; an old title-only done task joins neither of two open-together id tasks (3 nodes); title-only events still work |
 | Re-key | one matching task: old entries get the id; two: old entries stay; re-key follows rollover; Undo takes the re-key back, also after a save before and after the Undo and after a reload, and the next finish reuses the id |
-| Orphans | an undone finish is reused when the title is unique; a deleted done line plus a new same-title task gives a new id; a dropped then deleted line plus a new same-title task gives a new id; an id written only by `move … to` is not reused; a drop undone then finished keeps its id, and Undo logs `reopened` with the id; the `reopened` of an undone finish carries `win.task`; two open same-title tasks give no reuse; two usable orphans give no reuse; an id only our scan sees (missed by `queryTasks`) is not an orphan; an id edited by hand on an open task gets no alias (guard) |
+| Orphans | an undone finish is reused when the title is unique; an open task's id lost by deleting its line gets a `lost` event, is not reused, and Trail keeps one node; the first `completed` and `dropped` events carry the id just written; a deleted done line plus a new same-title task gives a new id; a dropped then deleted line plus a new same-title task gives a new id; an id written only by `move … to` is not reused; a drop undone then finished keeps its id, and Undo logs `reopened` with the id; the `reopened` of an undone finish carries `win.task`; two open same-title tasks give no reuse; two usable orphans give no reuse; an id only our scan sees (missed by `queryTasks`) is not an orphan; an id edited by hand on an open task gets no alias (guard) |
 | Duplicates | two ids on one line keep the first and alias the second; a copied id in one note stays on the earlier line; in two notes, on the line state points to |
 | Sync | old win + id win: one win, both orders; two ids: two wins; two wins made apart for one task: one win; a re-keyed event is one event and keeps `task` in both orders; aliases merge; an alias cycle becomes the smallest id in both orders with one win; a `gone` under an alias hides the win under its id; an alias is pruned only when nothing refers to its id; an `unkeyed` tombstone removes a re-keyed copy in both orders and a newer re-key survives |
 | UI | Inbox, Wins and full list DOM (with `data-key` masked) identical with and without Dataview fields, and with emoji fields; no Tasks modal on tick, edit or drop (guard); the id is still written when Tasks finishes the task |
@@ -348,7 +353,7 @@ One PR per sub-ID, in this order. Each is "Part of #76", runs the full gate, and
 | DAT-01a: read and hide the fields | `parseLine` gets `id`, `dependsOn`; `stripMeta`, `rebuildBody` handle `()` and emoji forms; `stripTaskRefs`; `setTaskId` (pure, unused until DAT-01e); next occurrences lose both fields. Fixes #91, #92 | `src/markdown.js`, **`src/plugin.js`** (helpers), **`main.js`**, **`CHANGELOG.md`** | parsing, rewrites, `setTaskId`, UI emoji | `### Fixed`: `🆔`/`⛔` no longer shown in the Inbox; a repeating task's next occurrence no longer copies its id |
 | DAT-01b: make ids | `src/task-id.js` (`newTaskId`); `vaultTasks`, `takenIds` with the subset rule | `src/task-id.js` (new row in `reference/AGENTS.md`), `src/tasks-plugin.js`, **`src/plugin.js`**, **`main.js`** | generator, uniqueness | none (nothing visible) |
 | DAT-01c: references and sync | `ref` with cycle-safe `resolve`; alias merge first, with cycles broken to the smallest id; aliases and `unkeyed` tombstones pruned only when unreferenced; tombstones merged and applied; `log()` copies `task` and `repeat`; `winKey`/`gone` by `ref` through aliases; `described()` keeps `task`; `eventKey` merge keeps `task` | **`src/sync.js`**, `src/history.js` (`ref` helper), **`main.js`** | sync | none (no ids are written yet) |
-| DAT-01d: history and Trail | Re-key with the task's trail and `keyedAt`; re-key recorded in the change, Undo removes it, writes the `unkeyed` tombstone and logs `reopened` for each id it took back; usable-orphan rule (terminal event taken back) with our full scan; Trail grouping: repeats by title, overlap splits by id; duplicate rules on merged state; no render-time join; `taskRecords` by `ref`; `meta.key` on task nodes; Regenerate, Duplicates, tag edits use `meta.key` | `src/history.js`, `src/graph-data.js`, `src/regenerate.js`, `src/duplicates.js`, `src/tag-edits.js`, `src/graph-view.js`, **`main.js`** | Trail, parts of re-key | none (no ids are written yet) |
+| DAT-01d: history and Trail | Re-key with the task's trail and `keyedAt`; re-key recorded in the change, Undo removes it, writes the `unkeyed` tombstone and logs `reopened` for each id it took back; usable-orphan rule (terminal event taken back) with our full scan; Trail grouping: repeats by title, overlap splits by id, `lost` ends a span; `lost` events from the pre-write scan; writers pass the id they wrote to `log()`; duplicate rules on merged state; no render-time join; `taskRecords` by `ref`; `meta.key` on task nodes; Regenerate, Duplicates, tag edits use `meta.key` | `src/history.js`, `src/graph-data.js`, `src/regenerate.js`, `src/duplicates.js`, `src/tag-edits.js`, `src/graph-view.js`, **`main.js`** | Trail, parts of re-key | none (no ids are written yet) |
 | DAT-01e: one completion path | `src/finish.js` mixin `finishTask`; Inbox and note ticks call it; ids written on finish, in the line's format, after the toggle | `src/finish.js` (new row), **`src/queue.js`** (calls only), `src/capture.js`, `src/history.js`, **`src/plugin.js`** (mixin chain), **`main.js`**, **`CHANGELOG.md`** | triggers, emoji lines, same title, re-key, orphans, duplicates | `### Changed`: a finished task gets a short Tasks id (`[id:: …]` or `🆔 …`) so two tasks with one title keep separate wins |
 | DAT-01f: other writers | Edit, drop, typed commands write the id; `skips`, `order`, focus, `data-key` by `ref` with title fallback | **`src/queue.js`**, `src/capture.js`, `src/commands.js`, **`main.js`**, **`CHANGELOG.md`** | the rest | `### Changed`: edit and drop keep a task's history; mixed-version order note (section 9) |
 | DAT-01g: docs and close | `docs/guide/tasks-and-rollover.md` ("How a task line is written", Tasks versions); remove `pending()` from `test/dat-01.js` | docs, `test/dat-01.js`, **`CHANGELOG.md`** if wording changes | all | — |
@@ -357,10 +362,10 @@ Order against other work (checked against the open PRs' files):
 
 - **A11Y-01 (#88, PR #93)** is merged. It changed `src/queue.js` and `src/graph-view.js`; this branch includes it. DAT-01e keeps its `queue.js` change to calling `finishTask`; the logic lives in `src/finish.js`.
 - **PRF-01 (PR #97)** is merged (it changed `src/capture.js`, `reference/AGENTS.md` and `test/features/_helpers.js`). This branch includes it and `test/dat-01.js` still runs on the new `_helpers.js`. DAT-01b, DAT-01e and DAT-01f start from it; the vault scan in `takenIds` should reuse its index where it fits.
-- **PRF-02 (#99)** changes `src/sync.js`. One open `sync.js` PR at a time: DAT-01c and PRF-02 do not overlap; the second rebases.
+- **PRF-02 (#99, PR #102)** is merged. It changed `src/sync.js` (`absorb` now merges once and compares a `shape` built from `mergeState()`'s keys, `src/sync.js:90-104`). DAT-01c builds on it: the new maps `aliases` and `unkeyed` must be returned by `mergeState()` so that `shape` sees them.
 - **SEC-05 (#87, PR #94)** does not touch `src/sync.js` (it changes `device.js`, `llm.js`, `settings.js`, `test/mock-obsidian.js`). It only shares `main.js`, `src/plugin.js` and `CHANGELOG.md` rebases with DAT-01.
 - **`src/plugin.js`**: DAT-01a, DAT-01b and DAT-01e each touch it. They are opened one at a time, and not while another item has a `plugin.js` PR open.
-- DAT-01a and DAT-01b can start as soon as this note is approved. DAT-01c can too, if no PRF-02 PR is open. With #93 and #97 merged, nothing outside DAT-01 blocks DAT-01d to DAT-01f.
+- DAT-01a and DAT-01b can start as soon as this note is approved. DAT-01c can too. With #93, #97 and #102 merged, nothing outside DAT-01 blocks DAT-01c to DAT-01f.
 - DUP-01, DUP-06, PRF-03 and UX-08 wait for DAT-01d (they use task identity).
 
 ## 16. Changes after the reviews
@@ -405,4 +410,14 @@ Order against other work (checked against the open PRs' files):
 | Caps | Section 9: no flat cap; aliases and tombstones pruned only when no event, win or `gone` key refers to their id (and older than 30 days), or older than `cleared`. Test: `sync: an alias is pruned only when nothing refers to its id…` |
 | Test gaps | Pure merge test for `unkeyed` in both orders with a newer re-key; `log()` copies `task` (test `log: the reopened event … carries win.task`); Event log off stated in section 8 |
 | Clock skew | Section 12 |
+
+### Review 1d
+
+| Review point | Change |
+|---|---|
+| E1. Orphans with no terminal event open forever | Section 8: the pre-write scan logs `lost` for such orphans; `lost` ends the Trail span and does not count for reuse. Tests: `orphan: an open task's id lost by deleting its line…` (pending), `Trail: an id ended by lost…` (guard) |
+| Nit: id passed to `log()` | Section 8: writers log `{ ...task, task: X }`. Test: `log: the first completed and dropped events carry the id just written` |
+| Nit: transitive join | Section 8, rule 2: joins through renames, like today's rename chain; intended |
+| Nit: 30-day prune vs offline device | Section 12, accepted |
+| PRF-02 merged | Section 9 and 15: line numbers; `mergeState()` must return the new maps for `shape` |
 
