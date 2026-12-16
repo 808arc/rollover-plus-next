@@ -2729,22 +2729,18 @@ var withQueue = (Base) => class extends Base {
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
-    const text = row.createSpan({
-      cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text",
-      text: task.title,
-      attr: { title: task.title, ...s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` } }
-    });
-    if (s.inlineEditing) {
-      text.dataset.control = "edit";
-      noClickFocus(text);
-      this.attachEdit(text, file, task);
-    }
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
       this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
+    if (s.inlineEditing) {
+      const b = pressable(actions.createEl("button", { cls: "clickable-icon rp-edit", attr: { "aria-label": `Edit ${task.title}` } }), "edit");
+      (0, import_obsidian10.setIcon)(b, "pencil");
+      this.attachEdit(item, text, b, file, task);
+    }
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
@@ -2779,40 +2775,61 @@ var withQueue = (Base) => class extends Base {
       onFold();
     };
   }
-  // Click a title, or Enter on it, to edit it. Enter or leaving the field saves, Escape cancels.
-  attachEdit(text, file, task) {
+  // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
+  // easily while scrolling. Enter saves; Escape or leaving the field cancels. After an edit begun by keyboard the focus
+  // goes back to the edit button; one begun with the mouse or a finger leaves no focus behind.
+  attachEdit(item, text, button, file, task) {
     const editing = () => text.matches(EDITING);
-    let byKey = false;
+    let byKey = false, ending = false;
     const finish = (save) => {
-      if (!editing()) return;
+      if (!editing() || ending) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
-      text.removeAttribute("contenteditable");
-      if (!byKey) text.blur();
+      ending = true;
+      if (byKey && button.isConnected) button.focus();
+      else text.blur();
+      ending = false;
+      for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (key = false) => {
+    const start = (key) => {
       if (editing()) return;
       byKey = key;
       text.setAttribute("contenteditable", "true");
       text.setAttribute("role", "textbox");
+      text.setAttribute("aria-label", `Edit ${task.title}`);
       text.focus();
     };
-    text.addEventListener("click", () => start());
+    button.onclick = (e) => {
+      e.stopPropagation();
+      start(e.detail === 0);
+    };
+    let down = null;
+    item.addEventListener("pointerdown", (e) => {
+      down = e.pointerType === "touch" && e.button <= 0 && text.contains(e.target) && !editing() ? { x: e.clientX, y: e.clientY, at: Date.now() } : null;
+    }, true);
+    item.addEventListener("pointermove", (e) => {
+      if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) down = null;
+    }, true);
+    item.addEventListener("pointerup", (e) => {
+      const held = down && Date.now() - down.at >= HOLD;
+      down = null;
+      if (!held) return;
+      e.preventDefault();
+      start(false);
+    }, true);
+    item.addEventListener("pointercancel", () => {
+      down = null;
+    }, true);
+    item.addEventListener("contextmenu", (e) => {
+      if (down) e.preventDefault();
+    }, true);
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing) return;
-      if (!editing()) {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          start(true);
-        }
-        return;
-      }
-      if (e.key !== "Enter" && e.key !== "Escape") return;
+      if (e.isComposing || !editing() || e.key !== "Enter" && e.key !== "Escape") return;
       e.preventDefault();
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(true));
+    text.addEventListener("blur", () => finish(false));
   }
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
   async editTitle(file, task, raw) {

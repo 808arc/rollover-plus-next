@@ -1,5 +1,5 @@
 // Moving a row of a list up or down: with the mouse at once, on a touch screen after holding it.
-const HOLD = 400; // ms
+export const HOLD = 400; // ms, also the long-press that edits an Inbox task (src/queue.js)
 const EDGE = 18; // px from the edge of a list where it starts to scroll
 
 const scrollerOf = (el) => {

@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **Editing a task in the Inbox starts from Edit, the pencil next to it.** Before, a tap on a task's text started an edit, which on a phone happened by accident while scrolling, and leaving the field saved what was typed. Now a tap or click on the text does nothing; on a touch screen you can also hold the text and let go without moving (holding and moving still drags it). Enter saves; Escape, or tapping or clicking elsewhere, cancels. By keyboard, Tab reaches **Edit** instead of the text, and the focus goes back to it after the edit.
 - **Replace this device's API key?** now says to replace the key only if you entered it yourself, for example in an older version of the plugin or on another device. Before, it said only "if you changed the key on another device", which missed the usual case. After you choose **Keep this device's key**, you are no longer asked about that same key on every start while an older plugin version keeps writing it to `data.json`; a different key is still asked about. This device remembers only a short fingerprint of the key you turned down, never the key or its last characters, and it is not synced.
 
 ### Removed

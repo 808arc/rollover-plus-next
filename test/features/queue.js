@@ -6,7 +6,7 @@ run("features/queue", async (t) => {
     const { plugin, el, tasks } = await setup("## Tasks\n- [ ] milk [priority:: high] ^m\n");
     const edit = async (value, key) => {
       const text = el.querySelector(".rp-row .rp-text");
-      text.click();
+      text.closest(".rp-row").querySelector(".rp-edit").click();
       assert.strictEqual(text.getAttribute("contenteditable"), "true");
       text.textContent = value;
       plugin.refresh(); await tick();
@@ -73,7 +73,7 @@ run("features/queue", async (t) => {
     await tick();
     assert.strictEqual(rows(".rp-row"), "a,c");
     assert.ok(/\[x\] b/.test(tasks()) && el.isConnected);
-    modal.contentEl.querySelector(".rp-row .rp-text").click();
+    modal.contentEl.querySelector(".rp-row .rp-edit").click();
     modal.close();
     assert.strictEqual(modal.contentEl.querySelector("[contenteditable='true']"), null);
     assert.ok(modal.contentEl.querySelector(".rp-row") || (await tick(), modal.contentEl.querySelector(".rp-row")), "Escape ends the edit first");
