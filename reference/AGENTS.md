@@ -9,7 +9,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | Term | Rule |
 |---|---|
 | **Inbox** | The list in the daily-note block (old name: Queue). Write Inbox in UI text, docs, issues and PRs. Code identifiers (`queue.js`, `moveToQueue`, `queueSort`) and saved setting keys stay as they are; renaming saved keys needs a migration |
-| **Tasks plugin** | The task-format authority: use its Dataview fields (`[id:: ]`, `[dependsOn:: ]`, dates, priority) and its `apiV1` where present (`src/tasks-plugin.js`); do not invent parallel fields. Use the Tasks API under the hood (`queryTasks`, `executeToggleTaskDoneCommand`; feature-detect each, as `src/tasks-plugin.js` does), but keep our UI as clean as it is: no Tasks modals in our flows, and never show `[id:: ]`/`[dependsOn:: ]` fields in the Inbox or our views |
+| **Tasks plugin** | The task-format authority: use its Dataview fields (`[id:: ]`, `[dependsOn:: ]`, dates, priority) and its `apiV1` where present (`src/tasks-plugin.js`); do not invent parallel fields. Use the Tasks API under the hood: today only `executeToggleTaskDoneCommand` is used (`src/tasks-plugin.js`); `queryTasks` is planned for DAT-01 (#76). Feature-detect each, as `src/tasks-plugin.js` does, but keep our UI as clean as it is: no Tasks modals in our flows, and never show `[id:: ]`/`[dependsOn:: ]` fields in the Inbox or our views |
 
 ## 1. Repository map
 
@@ -105,7 +105,7 @@ npm ci --ignore-scripts && npm run build && git diff --exit-code -- main.js && n
 | Test first | Write the failing test, run it against `main`, paste the `FAIL` lines and `N passed, M failed` into the PR |
 | Scope | Minimal fix inside the item. Every extra file is listed in the PR with the reason (e.g. #65 updated `test/sec-01.js`) |
 | Defaults | A default changes for new installs only. Existing users keep their saved value through a migration in `onload` (see `futureCommands` in `src/plugin.js`), with a test for both |
-| Markdown is the truth | Task lines stay plain Markdown: no hidden ids. Find a line by its text nearest to where it was (`locate`), never by number alone. Undo takes back one action (`takeBack` in `src/diff.js`) |
+| Markdown is the truth | Task lines stay plain Markdown: no hidden ids. The Tasks fields `[id:: ]`/`[dependsOn:: ]` are visible Markdown in the note and are hidden only in our views; nothing else may be hidden. Find a line by its text nearest to where it was (`locate`), never by number alone. Undo takes back one action (`takeBack` in `src/diff.js`) |
 | Hand edits win | What the user corrected (`fixed`) is never overwritten by the LLM. Nothing waits for the LLM: save first, add its answer later. Showing something must not create files |
 | Old phones | No regex lookbehind and no `findLast` (older iOS) |
 | No secrets | Dummy keys only (`sk-test-000`, `sk-CUST`). No calls to real LLM providers |
@@ -113,13 +113,14 @@ npm ci --ignore-scripts && npm run build && git diff --exit-code -- main.js && n
 | Stop | After 2 honest red runs (tests or CI): report the output and stop. Do not push broken work |
 | Order | Respect `Depends on`. Items on one file land in order, e.g. SEC-01 → SEC-02 → SEC-03 → SEC-07 on `src/llm.js` |
 | Hotspots | `src/plugin.js`, `src/llm.js`, `src/device.js`, `src/settings.js`, `src/queue.js`, `CHANGELOG.md`, `main.js`: one open PR at a time per file; the second rebases, keeps both CHANGELOG entries and rebuilds |
-| Don'ts | Do not merge, release, tag or comment outside your own issue and PR unless told to |
+| Don'ts | Do not merge, release, tag or comment outside your own issue and PR unless told to. No force-push to `main`; no history rewrite except the SEC-06 secret scrub, and only with the owner's OK |
 
 ## 4. Security rules (W1)
 
 | Rule | Where it is enforced |
 |---|---|
 | The plugin starts no program: no `child_process`, `exec`, `spawn`, no `require` of Node modules (`fs`, `path`, `electron`), no `eval` / `new Function`. `main.js` requires only `obsidian` and `@codemirror/state` | `build.mjs` externals; `test/sec-07.js` `bridge gone: …` (SEC-07, #74) |
+| No exec or shell strings: if a future approved feature ever starts a program, `execFile` with a fixed program and fixed args only, never user or synced text in them | review |
 | No `innerHTML` / `outerHTML` / `insertAdjacentHTML`. Build DOM with `createEl`, `setText`, `setIcon` | review |
 | LLM address and keys are device-local: they live in `App.loadLocalStorage`, listed in `DEVICE_ONLY`, never written to `data.json` | `src/device.js`, `src/sync.js` (SEC-01, #46) |
 | One key per provider (`llmApiKeys`, `keyFor`). A key goes only to its own provider; an address is used only with the provider it was set for (`llmEndpointFor`) | `src/llm.js`, `test/sec-02.js` (SEC-02, #65) |
@@ -146,7 +147,7 @@ Title `<ID>: <short title>`. Body (from #29):
 | Kind | Form |
 |---|---|
 | Follow-up | Title `Follow-up (<ID>): …`. Body: source (`From review of #45.`), each point with `file:line`, last line `Matrix: <ID> follow-up.` Labels: domain + `follow-up`, no milestone (#51, #64, #73) |
-| Decision | Title `<ID>: Decision: …`, label `decision`. Comment `## Decision memo — <topic> (<ID>)`: facts with `file:line` and LOC, an options table (Option / effect / migration / risk), a recommendation, what it blocks (#41, #42). The human's answer is recorded as `**Decision (John, <date>):** …` or `**Gate:** … not approved` |
+| Decision | Title `<ID>: Decision: …`, label `decision`. Comment `## Decision memo — <topic> (<ID>)`: facts with `file:line` and LOC, an options table (Option / effect / migration / risk), a recommendation, what it blocks (#41, #42). The human's answer is recorded as `**Decision (<owner>, <date>):** …` or `**Gate:** … not approved` |
 | Bug from outside | Plain title, steps to reproduce (#48, #49) |
 
 Labels: `wave-1`…`wave-4`; domain `security`, `data`, `ux`, `refactor`, `a11y`, `documentation`; state `decision`, `follow-up`, `blocked`, `not-reproduced`, `scope-cut`; GitHub's `bug`, `enhancement`. Milestones `W1`–`W4` = waves. A PR gets the issue's labels and milestone.
@@ -218,7 +219,7 @@ A re-review after fixes is `Review <k>b` and covers only the new commits.
 
 ## 6. Human gates
 
-Agents prepare these; only the owner (John) decides.
+Agents prepare these; only the owner decides.
 
 | Gate | Example |
 |---|---|
