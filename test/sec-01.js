@@ -4,7 +4,15 @@ const fs = require("fs");
 const os = require("os");
 const Module = require("module");
 const path = require("path");
-const { obsidian, makeApp } = require("./mock-obsidian");
+const mock = require("./mock-obsidian");
+const { obsidian } = mock;
+// App.loadLocalStorage / saveLocalStorage: this device's storage, per vault (only these tests use it).
+const makeApp = (...args) => {
+  const app = mock.makeApp(...args), local = new Map();
+  app.loadLocalStorage = (k) => (local.has(k) ? JSON.parse(local.get(k)) : null);
+  app.saveLocalStorage = (k, v) => { if (v == null) local.delete(k); else local.set(k, JSON.stringify(v)); };
+  return app;
+};
 const runs = []; // execFile calls
 const fakeChild = { execFile: (file, args, opts, cb) => { runs.push({ file, args }); setTimeout(() => cb(null, '{"same":[]}'), 0); } };
 const load = Module._load;
