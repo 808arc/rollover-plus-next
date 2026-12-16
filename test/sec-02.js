@@ -31,9 +31,13 @@ const PROVIDERS = { // each provider's own address
 console.warn = () => {};
 
 let pass = 0, fail = 0;
+// A test that waits on a window nobody answers fails after a while instead of hanging (review 2 of #94, S4).
 async function t(name, fn) {
-  try { await fn(); pass++; }
+  let timer;
+  const stuck = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out: a window left open?")), 3000); });
+  try { await Promise.race([fn(), stuck]); pass++; }
   catch (e) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 9).join("\n   ")); }
+  finally { clearTimeout(timer); }
 }
 
 async function setup(data, app = makeApp("Journal")) {

@@ -6,6 +6,7 @@ const assert = require("assert");
 const Module = require("module");
 const path = require("path");
 const mock = require("./mock-obsidian");
+const keyFor = (keys, p) => (keys && Object.hasOwn(keys, p) ? keys[p] : "");
 const { obsidian, makeSecretStorage, notices } = mock;
 const DEVICE_KEY = "rollover-plus-next-device";
 // App.loadLocalStorage / saveLocalStorage: this device's storage, per vault. `secrets`: add Obsidian's secret storage.
@@ -26,9 +27,13 @@ const Plugin = require(path.join(__dirname, "..", "main.js"));
 console.warn = () => {};
 
 let pass = 0, fail = 0;
+// A test that waits on a window nobody answers fails after a while instead of hanging (review 2 of #94, S4).
 async function t(name, fn) {
-  try { await fn(); pass++; }
+  let timer;
+  const stuck = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out: a window left open?")), 3000); });
+  try { await Promise.race([fn(), stuck]); pass++; }
   catch (e) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 9).join("\n   ")); }
+  finally { clearTimeout(timer); }
 }
 async function setup(data, app = makeApp()) {
   const plugin = new Plugin(app, { id: "rollover-plus-next" });
@@ -120,6 +125,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
       const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
       await plugin.save();
       assert.deepStrictEqual(app.loadLocalStorage(DEVICE_KEY).llmApiKeys, { openai: KEY }, "not removed");
+      assert.strictEqual(plugin.keyHome(), "device", "not called encryption");
       assert.ok(!synced(plugin).includes(KEY));
       const again = await setup(plugin._data, app);
       assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { openai: KEY }, "still there after a restart");
@@ -543,7 +549,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { openai: KEY });
   });
 
-  for (const [answer, kept] of [["Use it", OTHER], ["Remove", KEY]]) {
+  for (const [answer, kept] of [["Replace", OTHER], ["Keep this device's key", KEY]]) {
     await t(`review 2 S3: a key typed in an older plugin version is asked about after updating again (${answer})`, async () => {
       opened.length = 0;
       calls.length = 0;
@@ -605,6 +611,81 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
       press(opened[1], "Use it");
       await later;
     } finally { Date.now = now; }
+  });
+
+  // Review 2 delta of #94.
+  const established = async () => { // a device with its own key, read back from the secret storage
+    const app = makeApp({ secrets: true });
+    const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
+    plugin.keyTyped("openai", KEY);
+    await plugin.save();
+    await setup(plugin._data, app);
+    return { app, data: plugin._data };
+  };
+  await t("review 2 delta B2: a different key in data.json asks whether to replace this device's key, naming both", async () => {
+    opened.length = 0;
+    calls.length = 0;
+    const { app, data } = await established();
+    const { plugin } = await setup({ ...data, llmApiKeys: { openai: "sk-evil-abcd" } }, app);
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    const m = opened[0];
+    assert.strictEqual(m.title, "Replace this device's API key?");
+    const text = m.contentEl.textContent;
+    assert.ok(text.includes("Your synced settings hold a different API key for OpenAI API, ending in ••••abcd."), text);
+    assert.ok(text.includes("This device uses the key ending in ••••-000."), text);
+    assert.ok(text.includes("Replace it only if you changed the key on another device."), text);
+    const buttons = [...m.contentEl.querySelectorAll("button")];
+    assert.deepStrictEqual(buttons.map((b) => b.textContent), ["Keep this device's key", "Replace"]);
+    assert.ok(!buttons.some((b) => b.classList.contains("mod-cta") || b.classList.contains("mod-warning")), "Replace is not the highlighted button");
+    m.onClose(); // closing decides nothing
+    await call;
+    assert.strictEqual(lower(calls.at(-1).headers).authorization, `Bearer ${KEY}`, "this device's key until an answer");
+    assert.deepStrictEqual(plugin.settings.llmApiKeys, { openai: KEY });
+    assert.strictEqual(keyFor(plugin.device.llmFoundKeys, "openai"), "sk-evil-abcd", "still waiting");
+  });
+
+  await t("review 2 delta B2: Keep drops the found key; only Replace sends it", async () => {
+    opened.length = 0;
+    calls.length = 0;
+    const { app, data } = await established();
+    const keep = (await setup({ ...data, llmApiKeys: { openai: "sk-evil-abcd" } }, app)).plugin;
+    let call = keep.llm.duplicates(["a", "b"]);
+    await tick();
+    press(opened[0], "Keep this device's key");
+    await call;
+    assert.ok(!JSON.stringify(calls).includes("sk-evil-abcd"));
+    assert.deepStrictEqual(keep.device.llmFoundKeys, {});
+    await keep.save();
+    const replace = (await setup({ ...keep._data, llmApiKeys: { openai: "sk-test-222" } }, app)).plugin;
+    call = replace.llm.duplicates(["a", "b"]);
+    await tick();
+    assert.strictEqual(opened.length, 2);
+    assert.strictEqual(lower(calls.at(-1).headers).authorization, `Bearer ${KEY}`);
+    press(opened[1], "Replace");
+    await call;
+    assert.strictEqual(lower(calls.at(-1).headers).authorization, "Bearer sk-test-222", "sent only after Replace");
+  });
+
+  await t("review 2 delta nit: a failed device save leaves a parked key this device holds out of data.json", async () => {
+    const app = makeApp({ secrets: true });
+    app.saveLocalStorage(DEVICE_KEY, { llmEndpoint: "", llmEndpointFor: "", llmApiKeys: {}, llmParkedKey: KEY });
+    await setup({ llm: true, llmProvider: "offline" }, app);
+    const { plugin } = await setup({ llm: true, llmProvider: "offline" }, app);
+    assert.strictEqual(plugin.settings.llmParkedKey, KEY);
+    const save = app.saveLocalStorage;
+    app.saveLocalStorage = (k, v) => { if (k === DEVICE_KEY) throw new Error("QuotaExceededError"); return save(k, v); };
+    plugin.settings.queueLimit = 7;
+    await plugin.save();
+    assert.ok(!synced(plugin).includes(KEY), synced(plugin));
+  });
+
+  await t("review 2 delta nit: a planted llmFoundKeys in data.json is not saved back", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup({ ...data, llmFoundKeys: { openai: "sk-evil-abcd" } }, app);
+    await plugin.save();
+    assert.ok(!synced(plugin).includes("sk-evil-abcd") && !("llmFoundKeys" in plugin._data));
+    assert.deepStrictEqual(plugin.device.llmFoundKeys || {}, {}, "not taken as found");
   });
 
   console.log(`sec-05: ${pass} passed, ${fail} failed`);

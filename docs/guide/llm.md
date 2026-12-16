@@ -59,6 +59,8 @@ To stop sending finished tasks, turn off **Win phrases**. To stop everything, tu
 
 A key found in the synced `data.json` is used only after you confirm it. You see its last four characters. **Use it** keeps it, **Remove** takes it off this device. If you close the window, requests go without that key and you are asked again after a few minutes.
 
+If this device already has a key and the synced `data.json` holds a different one (for example, one you entered in an earlier version of the plugin), you are asked **Replace this device's API key?** instead. Both keys are shown by their last four characters. This device's key stays in use until you choose **Replace**.
+
 ## Claude Code or Google Antigravity
 
 These providers go through a local HTTP bridge that you run yourself and that accepts OpenAI-style chat requests. The address is filled in (`127.0.0.1:8787` for Claude Code, `127.0.0.1:8899` for Google Antigravity); change **Address** if your bridge listens elsewhere. A phone can use it only if it can reach that address.

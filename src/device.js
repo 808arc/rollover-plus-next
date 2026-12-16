@@ -30,18 +30,20 @@ const ASK_PAUSE = 5 * 60 * 1000; // after the key question was closed without a 
 
 const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 // data.json without what stays on this device, also out of the 1.0 `settings` block that is saved back with it.
+// llmFoundKeys only ever lives on this device; one in data.json was put there, and is dropped.
+const STRIP = [...DEVICE_ONLY, "llmFoundKeys"];
 export const withoutDevice = (settings) => {
-  const out = without(settings, DEVICE_ONLY);
+  const out = without(settings, STRIP);
   if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
   return out;
 };
 
 // Asks one yes/no question. Closing the window answers `closed`: no, unless the question says otherwise.
-// calm: the yes button is the usual one, not the red warning one.
+// calm: the yes button is the usual one, not the red warning one; plain: no highlighted button at all.
 class AskModal extends Modal {
-  constructor(app, { title, before, code, after, yes, no = "Cancel", calm = false, closed = false }, done) {
+  constructor(app, { title, before, code, after, yes, no = "Cancel", calm = false, plain = false, closed = false }, done) {
     super(app);
-    Object.assign(this, { title, before, code, after, yes, no, calm, closed, done });
+    Object.assign(this, { title, before, code, after, yes, no, calm, plain, closed, done });
   }
   onOpen() {
     this.titleEl?.setText(this.title);
@@ -51,7 +53,8 @@ class AskModal extends Modal {
     if (this.after) el.createEl("p", { text: this.after });
     const row = el.createDiv({ cls: "modal-button-container" });
     row.createEl("button", { text: this.no }).addEventListener("click", () => this.answer(false));
-    row.createEl("button", { text: this.yes, cls: this.calm ? "mod-cta" : "mod-warning" }).addEventListener("click", () => this.answer(true));
+    const cls = this.plain ? "" : this.calm ? "mod-cta" : "mod-warning";
+    row.createEl("button", { text: this.yes, cls }).addEventListener("click", () => this.answer(true));
   }
   answer(yes) {
     const done = this.done;
@@ -209,6 +212,7 @@ export const withDevice = (Base) => class extends Base {
     // Older versions set the address for the provider chosen then, which is the one chosen now.
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
+    delete this.settings.llmFoundKeys; // only this device's record holds found keys
     // Keys found in synced data.json: anyone who can write that file could have put them there. Each is used only once
     // the person agrees (confirmKey). Before 1.8.7 data.json is where this device keeps them, so they are not asked about.
     if (first && store) {
@@ -240,7 +244,7 @@ export const withDevice = (Base) => class extends Base {
   deviceFallback() {
     const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" };
     return {
-      ...s,
+      ...without(s, ["llmFoundKeys"]),
       llmApiKeys: Object.fromEntries(Object.entries(keysOf(s.llmApiKeys)).filter(([p, key]) => keyFor(held.keys, p) !== key)),
       llmParkedKey: s.llmParkedKey && s.llmParkedKey === held.parked ? "" : s.llmParkedKey,
       ...(this.device?.pendingEndpoint && !s.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }),
@@ -334,10 +338,16 @@ export const withDevice = (Base) => class extends Base {
     const found = keyFor(d.llmFoundKeys, id);
     const unconfirmed = d.unconfirmedKeys?.includes(id);
     if (!found && !unconfirmed) return;
-    const key = found || keyFor(this.settings.llmApiKeys, id);
+    const own = keyFor(this.settings.llmApiKeys, id), key = found || own;
     if (!key) return this.trustKey(id);
     if (Date.now() < (this.keyAskPausedUntil || 0)) return;
-    this.askingKey ||= ask(this.app, {
+    // A found key would replace a key this device already uses: that is what the question says, and keeping it is the default.
+    const replacing = found && own && !d.unconfirmedKeys?.includes(id);
+    this.askingKey ||= ask(this.app, replacing ? {
+      title: "Replace this device's API key?", yes: "Replace", no: "Keep this device's key", plain: true, closed: null,
+      before: `Your synced settings hold a different API key for ${labelOf(id)}, ending in ••••${found.slice(-4)}. `
+        + `This device uses the key ending in ••••${own.slice(-4)}. Replace it only if you changed the key on another device.`,
+    } : {
       title: "Use this API key?", yes: "Use it", no: "Remove", calm: true, closed: null,
       before: `This device found an API key for ${labelOf(id)} ending in ••••${key.slice(-4)} in the plugin's synced settings. `
         + "If you added it, use it. If you don't recognise it, remove it.",

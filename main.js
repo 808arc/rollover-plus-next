@@ -1173,15 +1173,16 @@ var listOf = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : 
 var slotsOf = (d) => ({ keys: keysOf(d.llmApiKeys), found: keysOf(d.llmFoundKeys), parked: keysOf({ parked: d.llmParkedKey }) });
 var ASK_PAUSE = 5 * 60 * 1e3;
 var without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+var STRIP = [...DEVICE_ONLY, "llmFoundKeys"];
 var withoutDevice = (settings) => {
-  const out = without(settings, DEVICE_ONLY);
+  const out = without(settings, STRIP);
   if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
   return out;
 };
 var AskModal = class extends import_obsidian6.Modal {
-  constructor(app, { title, before, code, after, yes, no = "Cancel", calm = false, closed = false }, done) {
+  constructor(app, { title, before, code, after, yes, no = "Cancel", calm = false, plain: plain2 = false, closed = false }, done) {
     super(app);
-    Object.assign(this, { title, before, code, after, yes, no, calm, closed, done });
+    Object.assign(this, { title, before, code, after, yes, no, calm, plain: plain2, closed, done });
   }
   onOpen() {
     this.titleEl?.setText(this.title);
@@ -1191,7 +1192,8 @@ var AskModal = class extends import_obsidian6.Modal {
     if (this.after) el.createEl("p", { text: this.after });
     const row = el.createDiv({ cls: "modal-button-container" });
     row.createEl("button", { text: this.no }).addEventListener("click", () => this.answer(false));
-    row.createEl("button", { text: this.yes, cls: this.calm ? "mod-cta" : "mod-warning" }).addEventListener("click", () => this.answer(true));
+    const cls = this.plain ? "" : this.calm ? "mod-cta" : "mod-warning";
+    row.createEl("button", { text: this.yes, cls }).addEventListener("click", () => this.answer(true));
   }
   answer(yes) {
     const done = this.done;
@@ -1347,6 +1349,7 @@ var withDevice = (Base) => class extends Base {
     this.settings.llmApiKeys = shared && preset && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
+    delete this.settings.llmFoundKeys;
     if (first && store) {
       this.device.unconfirmedKeys = Object.keys(this.settings.llmApiKeys);
       this.device.parkedUnconfirmed = Boolean(this.settings.llmParkedKey);
@@ -1371,7 +1374,7 @@ var withDevice = (Base) => class extends Base {
   deviceFallback() {
     const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" };
     return {
-      ...s,
+      ...without(s, ["llmFoundKeys"]),
       llmApiKeys: Object.fromEntries(Object.entries(keysOf(s.llmApiKeys)).filter(([p, key]) => keyFor(held.keys, p) !== key)),
       llmParkedKey: s.llmParkedKey && s.llmParkedKey === held.parked ? "" : s.llmParkedKey,
       ...this.device?.pendingEndpoint && !s.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }
@@ -1460,10 +1463,18 @@ var withDevice = (Base) => class extends Base {
     const found = keyFor(d.llmFoundKeys, id);
     const unconfirmed = d.unconfirmedKeys?.includes(id);
     if (!found && !unconfirmed) return;
-    const key = found || keyFor(this.settings.llmApiKeys, id);
+    const own = keyFor(this.settings.llmApiKeys, id), key = found || own;
     if (!key) return this.trustKey(id);
     if (Date.now() < (this.keyAskPausedUntil || 0)) return;
-    this.askingKey ||= ask(this.app, {
+    const replacing = found && own && !d.unconfirmedKeys?.includes(id);
+    this.askingKey ||= ask(this.app, replacing ? {
+      title: "Replace this device's API key?",
+      yes: "Replace",
+      no: "Keep this device's key",
+      plain: true,
+      closed: null,
+      before: `Your synced settings hold a different API key for ${labelOf2(id)}, ending in ••••${found.slice(-4)}. This device uses the key ending in ••••${own.slice(-4)}. Replace it only if you changed the key on another device.`
+    } : {
       title: "Use this API key?",
       yes: "Use it",
       no: "Remove",
