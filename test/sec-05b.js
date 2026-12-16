@@ -79,6 +79,10 @@ const established = async () => {
 const FOUND = "sk-test-wxyz"; // its last four are not hex, so a fingerprint can never contain them
 const NEWER = "sk-test-222";
 // One LLM request; answers the question with `answer` if one opens. Returns whether it was asked.
+const keyOf = (keys, p) => (keys && Object.hasOwn(keys, p) ? keys[p] : "");
+// What the plugin stores after Keep: the first 8 bytes of SHA-256("<secret tag>\n<key>"), as hex.
+const saltedPrint = async (salt, key) => [...new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}\n${key}`)))]
+  .slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
 const request = async (plugin, answer) => {
   const before = opened.length;
   const call = plugin.llm.duplicates(["a", "b"]);
@@ -166,15 +170,140 @@ const request = async (plugin, answer) => {
     assert.ok(!synced(again).includes(fp), "fingerprint not synced");
   });
 
-  await t("N2: a declinedKeys planted in data.json is not taken", async () => {
+  await t("N2: a matching fingerprint planted in data.json is not taken, and is not saved back", async () => {
     opened.length = 0;
     const { app, data } = await established();
-    const first = (await setup({ ...data, llmApiKeys: { openai: FOUND } }, app)).plugin;
-    await request(first, "Keep this device's key");
-    await first.save();
-    const fp = app.loadLocalStorage(DEVICE_KEY).declinedKeys.openai;
-    const planted = (await setup({ ...first._data, declinedKeys: { openai: "0000000000000000" }, llmDeclinedKeys: { openai: fp }, llmApiKeys: { openai: NEWER } }, app)).plugin;
-    assert.ok(await request(planted, "Keep this device's key"), "still asked");
+    const tag = app.loadLocalStorage(DEVICE_KEY).secretTag;
+    const planted = { openai: await saltedPrint(tag, FOUND) }; // exactly what this device would store after Keep
+    const { plugin } = await setup({ ...data, declinedKeys: planted, settings: { declinedKeys: planted }, llmApiKeys: { openai: FOUND } }, app);
+    assert.ok(await request(plugin, "Keep this device's key"), "still asked");
+    await plugin.save();
+    assert.ok(!("declinedKeys" in plugin._data), synced(plugin));
+    assert.strictEqual(app.loadLocalStorage(DEVICE_KEY).declinedKeys.openai, planted.openai, "the same fingerprint, now from this device");
+  });
+
+  await t("N2: the fingerprint is salted with this vault's secret tag", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup({ ...data, llmApiKeys: { openai: FOUND } }, app);
+    await request(plugin, "Keep this device's key");
+    const record = app.loadLocalStorage(DEVICE_KEY);
+    assert.strictEqual(record.declinedKeys.openai, await saltedPrint(record.secretTag, FOUND));
+    assert.notStrictEqual(record.declinedKeys.openai, await saltedPrint("", FOUND), "not the bare hash");
+  });
+
+  await t("N2: without Web Crypto nothing is remembered and the question comes back", async () => {
+    opened.length = 0;
+    const { app, data } = await established();
+    const crypto = window.crypto;
+    Object.defineProperty(window, "crypto", { value: undefined, configurable: true });
+    try {
+      const first = (await setup({ ...data, llmApiKeys: { openai: FOUND } }, app)).plugin;
+      assert.ok(await request(first, "Keep this device's key"));
+      await first.save();
+      assert.ok(!("declinedKeys" in app.loadLocalStorage(DEVICE_KEY)) || !Object.keys(app.loadLocalStorage(DEVICE_KEY).declinedKeys).length, "nothing stored");
+      const again = (await setup({ ...first._data, llmApiKeys: { openai: FOUND } }, app)).plugin;
+      assert.ok(await request(again, "Keep this device's key"), "asked again");
+    } finally { Object.defineProperty(window, "crypto", { value: crypto, configurable: true }); }
+  });
+
+  // N1 guards (review 2 of #121): each case fails the device save, then reloads; the typed key must not be lost.
+  const failing = (app, { load = false } = {}) => {
+    const { saveLocalStorage: save, loadLocalStorage: read } = app;
+    app.saveLocalStorage = (k, v) => { if (k === DEVICE_KEY) throw new Error("QuotaExceededError"); return save(k, v); };
+    if (load) app.loadLocalStorage = (k) => { if (k === DEVICE_KEY) throw new Error("unreadable"); return read(k); };
+    return () => Object.assign(app, { saveLocalStorage: save, loadLocalStorage: read });
+  };
+  const notLost = async (app, data, provider, key) => {
+    const { plugin } = await setup({ ...data, llmProvider: provider }, app);
+    const kept = keyOf(plugin.settings.llmApiKeys, provider) === key || keyOf(plugin.device.llmFoundKeys, provider) === key;
+    assert.ok(kept, `${key} lost after a reload: ${JSON.stringify({ keys: plugin.settings.llmApiKeys, found: plugin.device.llmFoundKeys })}`);
+  };
+
+  await t("N1 guard: a key for a provider the record on disk does not list stays in data.json", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup(data, app);
+    const restore = failing(app);
+    plugin.keyTyped("anthropic", NEWER);
+    await plugin.save();
+    restore();
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "anthropic", NEWER);
+  });
+
+  await t("N1 guard: a key whose older plain copy is on disk stays in data.json (the plain copy would win)", async () => {
+    const app = makeApp({ secrets: true });
+    app.saveLocalStorage(DEVICE_KEY, { llmEndpoint: "", llmEndpointFor: "openai", llmApiKeys: { openai: KEY } });
+    const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app); // moved to secrets, plain copy still on disk
+    assert.deepStrictEqual(app.loadLocalStorage(DEVICE_KEY).llmApiKeys, { openai: KEY });
+    const restore = failing(app);
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    restore();
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "openai", NEWER);
+  });
+
+  await t("N1 guard: a key the record on disk lists as cleared stays in data.json (it is not read back)", async () => {
+    const { app, data } = await established();
+    const set = app.secretStorage.setSecret;
+    app.secretStorage.setSecret = (id, v) => { if (v === "") throw new Error("cannot empty"); return set.call(app.secretStorage, id, v); };
+    const { plugin } = await setup(data, app);
+    plugin.keyTyped("openai", "");
+    await plugin.save();
+    assert.ok(app.loadLocalStorage(DEVICE_KEY).cleared.keys.includes("openai"), "cleared on disk");
+    const restore = failing(app);
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    restore();
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "openai", NEWER);
+  });
+
+  await t("N1 guard: a key written under another tag than the record on disk stays in data.json", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup(data, app);
+    plugin.device.secretTag = "othertag";
+    const restore = failing(app);
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    restore();
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "openai", NEWER);
+  });
+
+  await t("N1 guard: a key whose secret was not written stays in data.json", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup(data, app);
+    const restore = failing(app);
+    const set = app.secretStorage.setSecret;
+    app.secretStorage.setSecret = () => { throw new Error("locked"); };
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    restore();
+    app.secretStorage.setSecret = set;
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "openai", NEWER);
+  });
+
+  await t("N1 guard: what an earlier failed save found safe is not reused when the record on disk cannot be read", async () => {
+    const { app, data } = await established();
+    const { plugin } = await setup(data, app);
+    let restore = failing(app);
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    assert.ok(!synced(plugin).includes(NEWER), "safe then: in the secret storage, listed on disk");
+    restore();
+    restore = failing(app, { load: true });
+    plugin.keyTyped("openai", "");
+    await plugin.save(); // empties the secret
+    const set = app.secretStorage.setSecret;
+    app.secretStorage.setSecret = () => { throw new Error("locked"); };
+    plugin.keyTyped("openai", NEWER);
+    await plugin.save();
+    restore();
+    app.secretStorage.setSecret = set;
+    assert.ok(synced(plugin).includes(NEWER), synced(plugin));
+    await notLost(app, plugin._data, "openai", NEWER);
   });
 
   await t("N1: a typed key that secret storage kept stays out of data.json when the device save fails", async () => {

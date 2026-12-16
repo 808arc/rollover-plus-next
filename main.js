@@ -1173,7 +1173,7 @@ var listOf = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : 
 var slotsOf = (d) => ({ keys: keysOf(d.llmApiKeys), found: keysOf(d.llmFoundKeys), parked: keysOf({ parked: d.llmParkedKey }) });
 var ASK_PAUSE = 5 * 60 * 1e3;
 var without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
-var STRIP = [...DEVICE_ONLY, "llmFoundKeys"];
+var STRIP = [...DEVICE_ONLY, "llmFoundKeys", "declinedKeys"];
 var withoutDevice = (settings) => {
   const out = without(settings, STRIP);
   if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
@@ -1218,9 +1218,10 @@ var hostOf = (url) => {
 };
 var withKey = (keys, provider, key) => keysOf(Object.fromEntries([...Object.entries(keysOf(keys)), [provider, key]]));
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var fingerprint = async (key) => {
+var fingerprint = async (salt, key) => {
   try {
-    const hash = new Uint8Array(await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+    const hash = new Uint8Array(await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt || ""}
+${key}`)));
     return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
   } catch {
     return "";
@@ -1384,12 +1385,12 @@ var withDevice = (Base) => class extends Base {
   // A key the record on disk already holds (in plain text or as a secret) is not written there.
   // Nor is a key the secret storage holds that the record on disk reads back on the next load (secretOnly).
   deviceFallback() {
-    const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" }, only = this.secretOnly || { keys: {}, parked: {} };
+    const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" }, only = this.secretOnly || {};
     const elsewhere = (p, key) => keyFor(held.keys, p) === key || keyFor(only.keys, p) === key;
     return {
       ...without(s, ["llmFoundKeys"]),
       llmApiKeys: Object.fromEntries(Object.entries(keysOf(s.llmApiKeys)).filter(([p, key]) => !elsewhere(p, key))),
-      llmParkedKey: s.llmParkedKey && (s.llmParkedKey === held.parked || s.llmParkedKey === keyFor(only.parked, "parked")) ? "" : s.llmParkedKey,
+      llmParkedKey: s.llmParkedKey && s.llmParkedKey === held.parked ? "" : s.llmParkedKey,
       ...this.device?.pendingEndpoint && !s.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }
     };
   }
@@ -1430,11 +1431,8 @@ var withDevice = (Base) => class extends Base {
     try {
       const disk = store.load(DEVICE_KEY);
       if (kept && disk && typeof disk === "object" && disk.secretTag === kept.tag) {
-        const plain2 = slotsOf(disk), only = {};
-        for (const kind of ["keys", "parked"]) {
-          only[kind] = Object.fromEntries(Object.entries(kept[kind]).filter(([name]) => listOf(disk.secrets?.[kind]).includes(name) && !Object.hasOwn(plain2[kind], name) && !listOf(disk.cleared?.[kind]).includes(name)));
-        }
-        this.secretOnly = only;
+        const plain2 = slotsOf(disk).keys, listed = listOf(disk.secrets?.keys), cleared = listOf(disk.cleared?.keys);
+        this.secretOnly = { keys: Object.fromEntries(Object.entries(kept.keys).filter(([name]) => listed.includes(name) && !Object.hasOwn(plain2, name) && !cleared.includes(name))) };
       }
     } catch {
     }
@@ -1499,7 +1497,7 @@ var withDevice = (Base) => class extends Base {
     const own = keyFor(this.settings.llmApiKeys, id), key = found || own;
     if (!key) return this.trustKey(id);
     const declined = keysOf(d.declinedKeys)[id];
-    if (found && declined && !this.askingKey && declined === await fingerprint(found)) {
+    if (found && declined && !this.askingKey && declined === await fingerprint(d.secretTag, found)) {
       if (keyFor(d.llmFoundKeys, id) === found) {
         this.dropFound(id);
         this.keepDevice();
@@ -1532,7 +1530,7 @@ var withDevice = (Base) => class extends Base {
             this.trustKey(id);
             this.unforget("keys", id);
           } else {
-            const print = await fingerprint(found);
+            const print = await fingerprint(d.secretTag, found);
             if (print) d.declinedKeys = withKey(d.declinedKeys, id, print);
           }
         }

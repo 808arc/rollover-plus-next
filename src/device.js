@@ -31,7 +31,7 @@ const ASK_PAUSE = 5 * 60 * 1000; // after the key question was closed without a 
 const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 // data.json without what stays on this device, also out of the 1.0 `settings` block that is saved back with it.
 // llmFoundKeys only ever lives on this device; one in data.json was put there, and is dropped.
-const STRIP = [...DEVICE_ONLY, "llmFoundKeys"];
+const STRIP = [...DEVICE_ONLY, "llmFoundKeys", "declinedKeys"];
 export const withoutDevice = (settings) => {
   const out = without(settings, STRIP);
   if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
@@ -76,10 +76,11 @@ const hostOf = (url) => { try { return new URL(url).host; } catch { return Strin
 const withKey = (keys, provider, key) => keysOf(Object.fromEntries([...Object.entries(keysOf(keys)), [provider, key]]));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A short SHA-256 fingerprint of a key (16 hex digits): tells two keys apart, but gives back neither the key nor any part of it.
+// Salted with this vault's secret tag, so a short key chosen by hand cannot be looked up in a precomputed table.
 // Web Crypto, as Obsidian has it on desktop and mobile; "" where it is missing, and then a declined key is asked about again.
-const fingerprint = async (key) => {
+const fingerprint = async (salt, key) => {
   try {
-    const hash = new Uint8Array(await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+    const hash = new Uint8Array(await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt || ""}\n${key}`)));
     return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
   } catch { return ""; }
 };
@@ -252,12 +253,12 @@ export const withDevice = (Base) => class extends Base {
   // A key the record on disk already holds (in plain text or as a secret) is not written there.
   // Nor is a key the secret storage holds that the record on disk reads back on the next load (secretOnly).
   deviceFallback() {
-    const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" }, only = this.secretOnly || { keys: {}, parked: {} };
+    const s = this.settings, held = this.heldKeys || { keys: {}, parked: "" }, only = this.secretOnly || {};
     const elsewhere = (p, key) => keyFor(held.keys, p) === key || keyFor(only.keys, p) === key;
     return {
       ...without(s, ["llmFoundKeys"]),
       llmApiKeys: Object.fromEntries(Object.entries(keysOf(s.llmApiKeys)).filter(([p, key]) => !elsewhere(p, key))),
-      llmParkedKey: s.llmParkedKey && (s.llmParkedKey === held.parked || s.llmParkedKey === keyFor(only.parked, "parked")) ? "" : s.llmParkedKey,
+      llmParkedKey: s.llmParkedKey && s.llmParkedKey === held.parked ? "" : s.llmParkedKey,
       ...(this.device?.pendingEndpoint && !s.llmEndpoint && { llmEndpoint: this.device.pendingEndpoint }),
     };
   }
@@ -294,12 +295,10 @@ export const withDevice = (Base) => class extends Base {
     try {
       const disk = store.load(DEVICE_KEY);
       if (kept && disk && typeof disk === "object" && disk.secretTag === kept.tag) {
-        const plain = slotsOf(disk), only = {};
-        for (const kind of ["keys", "parked"]) {
-          only[kind] = Object.fromEntries(Object.entries(kept[kind])
-            .filter(([name]) => listOf(disk.secrets?.[kind]).includes(name) && !Object.hasOwn(plain[kind], name) && !listOf(disk.cleared?.[kind]).includes(name)));
-        }
-        this.secretOnly = only;
+        // Only typed keys: the parked key never changes after a load except to "", and heldKeys already covers it.
+        const plain = slotsOf(disk).keys, listed = listOf(disk.secrets?.keys), cleared = listOf(disk.cleared?.keys);
+        this.secretOnly = { keys: Object.fromEntries(Object.entries(kept.keys)
+          .filter(([name]) => listed.includes(name) && !Object.hasOwn(plain, name) && !cleared.includes(name))) };
       }
     } catch { /* unreadable: data.json keeps the keys */ }
     return false;
@@ -374,7 +373,7 @@ export const withDevice = (Base) => class extends Base {
     if (!key) return this.trustKey(id);
     // A found key the person already turned down here (an older plugin version may keep writing it to data.json): not asked again.
     const declined = keysOf(d.declinedKeys)[id];
-    if (found && declined && !this.askingKey && declined === await fingerprint(found)) {
+    if (found && declined && !this.askingKey && declined === await fingerprint(d.secretTag, found)) {
       if (keyFor(d.llmFoundKeys, id) === found) { this.dropFound(id); this.keepDevice(); }
       return this.confirmKey(labelOf); // this device's own key may still wait for a yes
     }
@@ -397,7 +396,7 @@ export const withDevice = (Base) => class extends Base {
           this.dropFound(id);
           if (yes) { this.settings.llmApiKeys = withKey(this.settings.llmApiKeys, id, found); this.trustKey(id); this.unforget("keys", id); }
           else { // remembered on this device only, as a fingerprint: asked once per declined key
-            const print = await fingerprint(found);
+            const print = await fingerprint(d.secretTag, found);
             if (print) d.declinedKeys = withKey(d.declinedKeys, id, print);
           }
         }
