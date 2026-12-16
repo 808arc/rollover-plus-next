@@ -61,7 +61,8 @@ export const DEFAULTS = {
   llmBridgeMode: "http",
   llmCliCommand: "",
   llmEndpoint: "",
-  llmApiKey: "",
+  llmEndpointFor: "", // the provider llmEndpoint was set for; another provider uses its own address
+  llmApiKeys: {}, // {provider: key}, on this device only
   llmModel: "",
   winTone: "clinical",
   graphPrompt: "", // empty = GRAPH_PROMPT in categories.js

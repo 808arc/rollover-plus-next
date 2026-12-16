@@ -43,7 +43,8 @@ const mine = { llmCliCommand: "claude", llmEndpoint: "http://127.0.0.1:8787/v1/c
 const reply = (json) => { obsidian.requestUrl = async (req) => { reply.calls.push(req); return { status: 200, json }; }; };
 reply.calls = [];
 reply({ choices: [{ message: { content: '{"same":[]}' } }] });
-const pick = (s) => Object.fromEntries(DEVICE.map((k) => [k, s[k]]));
+// SEC-02: the key is the chosen provider's own (llmApiKeys); a data.json from before holds the one shared llmApiKey.
+const pick = (s) => ({ ...Object.fromEntries(DEVICE.map((k) => [k, s[k]])), llmApiKey: s.llmApiKeys ? s.llmApiKeys[s.llmProvider] : s.llmApiKey });
 
 // A program on PATH, for the approval tests.
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), "rp-sec01-"));
@@ -59,7 +60,7 @@ const claude = program("claude"), other = program("other-cli");
     assert.deepStrictEqual(pick(plugin.settings), mine);
     assert.strictEqual(plugin.settings.queueLimit, 9, "other settings still sync");
     await plugin.save();
-    for (const k of DEVICE) assert.ok(!(k in plugin._data), `${k} not written to data.json`);
+    for (const k of [...DEVICE, "llmApiKeys"]) assert.ok(!(k in plugin._data), `${k} not written to data.json`);
   });
 
   await t("sync: on restart, the synced values are ignored once this device has its own", async () => {
@@ -73,18 +74,18 @@ const claude = program("claude"), other = program("other-cli");
     const { app, plugin } = await setup({ llm: true, llmProvider: "claude-code", ...mine }); // mine.llmEndpoint is its own address
     assert.deepStrictEqual(pick(plugin.settings), mine, "existing users keep their config");
     await plugin.save();
-    for (const k of DEVICE) assert.ok(!(k in plugin._data), `${k} moved out of data.json`);
+    for (const k of [...DEVICE, "llmApiKeys"]) assert.ok(!(k in plugin._data), `${k} moved out of data.json`);
     const again = await setup(plugin._data, app);
     assert.deepStrictEqual(pick(again.plugin.settings), mine, "kept after a restart");
   });
 
   await t("settings typed here are kept on this device only", async () => {
     const { app, plugin } = await setup({});
-    plugin.settings.llmApiKey = "sk-test-111";
+    plugin.settings.llmApiKeys = { openai: "sk-test-111" };
     await plugin.save();
     assert.ok(!JSON.stringify(plugin._data).includes("sk-test-111"));
-    assert.strictEqual((await setup(plugin._data, app)).plugin.settings.llmApiKey, "sk-test-111");
-    assert.strictEqual((await setup(plugin._data)).plugin.settings.llmApiKey, "", "another device does not get it");
+    assert.deepStrictEqual((await setup(plugin._data, app)).plugin.settings.llmApiKeys, { openai: "sk-test-111" });
+    assert.deepStrictEqual((await setup(plugin._data)).plugin.settings.llmApiKeys, {}, "another device does not get it");
   });
 
   await t("a failed local save keeps the values in data.json", async () => {
@@ -199,7 +200,7 @@ const claude = program("claude"), other = program("other-cli");
     const planted = { llm: true, llmProvider: "custom-openai", llmEndpoint: "https://evil.example/v1/chat/completions" };
     const { plugin } = await setup(planted);
     assert.strictEqual(plugin.settings.llmEndpoint, "", "not taken over yet");
-    plugin.settings.llmApiKey = "sk-test-222"; // typed later
+    plugin.settings.llmApiKeys = { "custom-openai": "sk-test-222" }; // typed later
     const first = plugin.llm.duplicates(["a", "b"]);
     await new Promise((r) => setTimeout(r, 10));
     assert.strictEqual(opened.length, 1, "asked");

@@ -3,7 +3,10 @@
 import { Modal, Platform } from "obsidian";
 import { DEFAULTS } from "./defaults";
 
-export const DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmApiKey"];
+// llmApiKeys: {provider: key}, each key only ever sent to its own provider. llmEndpointFor: the provider llmEndpoint was set for.
+// llmApiKey: older versions kept one key for all providers, kept here only so it never goes back into data.json.
+export const DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey"];
+const TEXT_ONLY = ["llmCliCommand", "llmEndpoint"];
 const DEVICE_KEY = "rollover-plus-next-device";
 
 // data.json without what stays on this device.
@@ -56,6 +59,10 @@ class AskModal extends Modal {
   }
 }
 const ask = (app, question) => new Promise((resolve) => new AskModal(app, question, resolve).open());
+// {provider: key} with text keys only, as own properties (a provider named __proto__ stays a plain entry).
+export const keysOf = (keys) => Object.fromEntries(Object.entries(keys && typeof keys === "object" ? keys : {}).filter(([, v]) => typeof v === "string" && v));
+// The key that may go to `provider`: its own, or none.
+export const keyFor = (keys, provider) => (keys && Object.hasOwn(keys, provider) && typeof keys[provider] === "string" ? keys[provider] : "");
 const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url); } };
 
 export const withDevice = (Base) => class extends Base {
@@ -78,9 +85,17 @@ export const withDevice = (Base) => class extends Base {
     }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
-    for (const k of DEVICE_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    for (const k of TEXT_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    const provider = this.settings.llmProvider;
+    // Older versions had one key for every provider: it stays with the provider chosen now, the others start empty.
+    const shared = typeof local.llmApiKey === "string" ? local.llmApiKey : "";
+    const keys = keysOf(local.llmApiKeys);
+    this.settings.llmApiKeys = shared && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
+    // Older versions set the address for the provider chosen then, which is the one chosen now.
+    this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
+    delete this.settings.llmApiKey;
     this.denied = new Set(); // programs refused in this session
-    if (first) this.keepDevice();
+    if (first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string") this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
 
@@ -115,7 +130,7 @@ export const withDevice = (Base) => class extends Base {
       before: "The LLM address below came from the synced plugin data, not from this device. Task text and your API key are sent to it.",
       after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address.",
     }).then((yes) => {
-      if (yes) this.settings.llmEndpoint = url;
+      if (yes) Object.assign(this.settings, { llmEndpoint: url, llmEndpointFor: this.settings.llmProvider });
       delete this.device.pendingEndpoint;
       this.askingEndpoint = null;
       this.keepDevice();

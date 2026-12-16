@@ -1,6 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
 import { Platform, requestUrl } from "obsidian";
-import { resolveCommand } from "./device";
+import { keyFor, resolveCommand } from "./device";
 import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
 
 export const PROVIDERS = {
@@ -109,17 +109,19 @@ export class LLM {
     if (!cli) await this.confirmEndpoint(); // before the address is read
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
-    const endpoint = s.llmEndpoint || preset.endpoint;
+    // An address or key set for one provider never goes to another, e.g. after data.json synced a new provider.
+    const endpoint = (s.llmEndpointFor === s.llmProvider && s.llmEndpoint) || preset.endpoint;
+    const key = keyFor(s.llmApiKeys, s.llmProvider);
     const model = s.llmModel || preset.model;
     try {
       if (preset.cli && s.llmBridgeMode === "cli") return parseJSON(await this.runCli(s, preset, `${system}\n\n${user}\nRespond ONLY with valid JSON.`));
       if (s.llmProvider === "anthropic") {
-        const json = await this.post(endpoint, { "x-api-key": s.llmApiKey, "anthropic-version": "2023-06-01" },
+        const json = await this.post(endpoint, { "x-api-key": key, "anthropic-version": "2023-06-01" },
           { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] });
         return parseJSON(json.content?.find((b) => b.type === "text")?.text); // a thinking block can come first
       }
       if (s.llmProvider === "gemini") {
-        const json = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": s.llmApiKey }, {
+        const json = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": key }, {
           contents: [{ parts: [{ text: `${system}\n\n${user}` }] }],
           generationConfig: { responseMimeType: "application/json", maxOutputTokens: MAX_TOKENS },
         });
@@ -128,7 +130,7 @@ export class LLM {
       const body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
       if (s.llmProvider === "openai" || s.llmProvider === "openrouter") body.response_format = { type: "json_object" };
       if (s.llmProvider === "ollama") body.think = false;
-      const json = await this.post(endpoint, s.llmApiKey ? { Authorization: `Bearer ${s.llmApiKey}` } : {}, body);
+      const json = await this.post(endpoint, key ? { Authorization: `Bearer ${key}` } : {}, body);
       return parseJSON(json.choices?.[0]?.message?.content);
     } catch (error) {
       if (Date.now() - this.warnedAt > 60000) {
