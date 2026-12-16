@@ -15,7 +15,7 @@ const MOVE_RES = [
 
 // {mode: "cancel", query} | {mode: "move", query, date} | null
 export function detectCommand(raw, today, languages) {
-  const text = String(raw).trim();
+  const text = String(raw).normalize("NFC").trim(); // "usuń" typed as u+s+u+n+combining accent
   const cancel = text.match(CANCEL_RE);
   if (cancel) return { mode: "cancel", query: cancel[1].trim() };
   for (const re of MOVE_RES) {
@@ -26,18 +26,37 @@ export function detectCommand(raw, today, languages) {
   return null;
 }
 
-// Best task sharing more than half of the query's words (by stem, so inflected forms match); ties go to the
-// first item. Exactly half is not enough: "cancel gym membership" must not cancel a task called "gym".
-export function matchTask(query, items) {
-  const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
-  const same = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4));
+// Words are split on anything that is not a Unicode letter, mark or digit (\b only knows ASCII), so RU/UK/PL/HE work.
+const words = (s) => String(s).normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 2);
+// Inflected forms may fit: after a shared stem of 4+ letters (all of the shorter word, or all but its last letter)
+// the longer one may run on by up to 2 letters (врача/врач, raportu/raport). This also fits plan/plant, so such a
+// fit is only offered in a list, never acted on directly. A shorter start ("gym" of "gymnastics") never fits.
+const sameStem = (a, b) => {
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  let p = 0;
+  while (p < s.length && s[p] === l[p]) p++;
+  return p >= Math.max(4, s.length - 1) && l.length - p <= 2;
+};
+
+// Every task sharing more than half of the query's words, best first, as {item, exact}. exact: every query word
+// is a whole word of the task, so nothing rests on an ending or on a partial share. Exactly half is not enough: "cancel gym membership" must not cancel a task called "gym".
+export function fitTasks(query, items) {
   const q = words(query);
-  let best = null;
-  let bestScore = 0.5;
-  for (const item of items) {
-    const title = words(item.title);
-    const score = q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1);
-    if (score > bestScore) { best = item; bestScore = score; }
-  }
-  return best;
+  const share = (title, same) => q.filter((a) => title.some((b) => same(a, b))).length / (q.length || 1);
+  return items
+    .map((item) => {
+      const title = words(item.title);
+      return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: q.length > 0 && share(title, (a, b) => a === b) === 1 };
+    })
+    .filter((x) => x.score > 0.5)
+    .sort((a, b) => b.score - a.score || b.exact - a.exact)
+    .map(({ item, exact }) => ({ item, exact }));
+}
+
+export const matchTasks = (query, items) => fitTasks(query, items).map((x) => x.item);
+
+// The task a command may change without asking: the only fit, by whole words. Otherwise null (the caller asks).
+export function matchTask(query, items) {
+  const found = fitTasks(query, items);
+  return found.length === 1 && found[0].exact ? found[0].item : null;
 }
