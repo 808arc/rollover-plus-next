@@ -946,8 +946,8 @@ var withRollover = (Base) => class extends Base {
   selectedBlocks(editor) {
     const from = editor.getCursor("from");
     const to = editor.getCursor("to");
-    const last = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
-    return this.collect(editor.getValue(), null, { from: from.line, to: last });
+    const last2 = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
+    return this.collect(editor.getValue(), null, { from: from.line, to: last2 });
   }
   async sendSelection(editor, file) {
     const content = editor.getValue();
@@ -2926,22 +2926,18 @@ var withQueue = (Base) => class extends Base {
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
-    const text = row.createSpan({
-      cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text",
-      text: task.title,
-      attr: { title: task.title, ...s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` } }
-    });
-    if (s.inlineEditing) {
-      text.dataset.control = "edit";
-      noClickFocus(text);
-      this.attachEdit(text, file, task);
-    }
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
       this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
+    if (s.inlineEditing) {
+      const b = pressable(actions.createEl("button", { cls: "clickable-icon rp-edit", attr: { "aria-label": `Edit ${task.title}` } }), "edit");
+      (0, import_obsidian10.setIcon)(b, "pencil");
+      this.attachEdit(item, text, b, file, task);
+    }
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
@@ -2976,40 +2972,78 @@ var withQueue = (Base) => class extends Base {
       onFold();
     };
   }
-  // Click a title, or Enter on it, to edit it. Enter or leaving the field saves, Escape cancels.
-  attachEdit(text, file, task) {
+  // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
+  // easily while scrolling. Enter saves and Escape cancels. Leaving the field saves, except for an edit begun by touch,
+  // where it is often a stray tap. After an edit begun from the edit button without a pointer (a key, or a screen
+  // reader's click) the focus goes back to that button; one begun with the mouse or a finger leaves no focus behind.
+  attachEdit(item, text, button, file, task) {
     const editing = () => text.matches(EDITING);
-    let byKey = false;
+    let from = "key", pointer = null, ending = false;
     const finish = (save) => {
-      if (!editing()) return;
+      if (!editing() || ending) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
-      text.removeAttribute("contenteditable");
-      if (!byKey) text.blur();
+      ending = true;
+      if (from === "key" && button.isConnected) button.focus();
+      else text.blur();
+      ending = false;
+      from = "key";
+      pointer = null;
+      for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (key = false) => {
+    const start = (how) => {
       if (editing()) return;
-      byKey = key;
+      from = how;
       text.setAttribute("contenteditable", "true");
       text.setAttribute("role", "textbox");
+      text.setAttribute("aria-label", `Edit ${task.title}`);
       text.focus();
     };
-    text.addEventListener("click", () => start());
+    button.addEventListener("pointerdown", (e) => {
+      pointer = e.pointerType || "mouse";
+    });
+    button.addEventListener("pointercancel", () => {
+      pointer = null;
+    });
+    button.addEventListener("keydown", () => {
+      pointer = null;
+    }, true);
+    button.addEventListener("blur", () => {
+      pointer = null;
+    });
+    button.onclick = (e) => {
+      e.stopPropagation();
+      const how = pointer || "key";
+      pointer = null;
+      start(how);
+    };
+    let down = null;
+    item.addEventListener("pointerdown", (e) => {
+      down = e.pointerType === "touch" && e.button <= 0 && text.contains(e.target) && !editing() ? { x: e.clientX, y: e.clientY, at: Date.now() } : null;
+    }, true);
+    item.addEventListener("pointermove", (e) => {
+      if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) down = null;
+    }, true);
+    item.addEventListener("pointerup", (e) => {
+      const held = down && Date.now() - down.at >= HOLD;
+      down = null;
+      if (!held) return;
+      e.preventDefault();
+      start("touch");
+    }, true);
+    item.addEventListener("pointercancel", () => {
+      down = null;
+    }, true);
+    item.addEventListener("contextmenu", (e) => {
+      if (down) e.preventDefault();
+    }, true);
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing) return;
-      if (!editing()) {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          start(true);
-        }
-        return;
-      }
-      if (e.key !== "Enter" && e.key !== "Escape") return;
+      if (e.isComposing || !editing() || e.key !== "Enter" && e.key !== "Escape") return;
       e.preventDefault();
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(true));
+    text.addEventListener("blur", () => finish(from !== "touch"));
   }
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
   async editTitle(file, task, raw) {
@@ -3127,10 +3161,10 @@ var withQueue = (Base) => class extends Base {
   // Later for every task shown, so the hidden ones take their place.
   async laterAll(file, queue, limit) {
     const counts = this.skipsToday();
-    const last = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
+    const last2 = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
     for (const task of queue.slice(0, limit)) {
       this.log("skipped", task, file);
-      counts[task.key] = last;
+      counts[task.key] = last2;
     }
     this.focused = null;
     this.places = /* @__PURE__ */ new WeakMap();
@@ -3321,13 +3355,13 @@ var withCapture = (Base) => class extends Base {
   }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const last = this.lastLine;
+    const last2 = this.lastLine;
     const task = this.taskAt(editor, line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
-    else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
+    else if (added === 0 && last2?.editor === editor && last2.line === line && !parseLine(last2.text, line, "")) this.fresh = { editor, info, line };
     else if (added === 1 && this.fresh?.line === line - 1 && this.taskAt(editor, line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
@@ -3435,7 +3469,7 @@ ${t.key}` : t.key;
   }
   headingAbove(editor, n) {
     const lines = editor.getValue().split("\n").slice(0, n);
-    const at = headingLevels(lines).reduce((last, level, i) => level ? i : last, -1);
+    const at = headingLevels(lines).reduce((last2, level, i) => level ? i : last2, -1);
     return at === -1 ? null : lines[at].replace(/^\s*#+\s+/, "").trim();
   }
   // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
@@ -3712,7 +3746,13 @@ function taskRecords(events) {
   }
   return { tasks, names };
 }
+var last = { revision: null, graph: null };
 function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
+  const revision = JSON.stringify([events, wins, links, topics]);
+  if (revision !== last.revision) last = { revision, graph: graphOf(events, wins, links, topics) };
+  return { ...last.graph, exportedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+function graphOf(events, wins, links, topics) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = /* @__PURE__ */ new Map();
   const edges = /* @__PURE__ */ new Map();
@@ -3801,7 +3841,7 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
   });
-  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+  return { nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
 }
 function tidyGraph({ nodes, edges, insights: insights2 }) {
   const byId = new Map(nodes.map((n) => [n.id, { ...n, meta: { ...n.meta } }]));
