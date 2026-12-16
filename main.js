@@ -916,8 +916,8 @@ var withRollover = (Base) => class extends Base {
   selectedBlocks(editor) {
     const from = editor.getCursor("from");
     const to = editor.getCursor("to");
-    const last = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
-    return this.collect(editor.getValue(), null, { from: from.line, to: last });
+    const last2 = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
+    return this.collect(editor.getValue(), null, { from: from.line, to: last2 });
   }
   async sendSelection(editor, file) {
     const content = editor.getValue();
@@ -2930,10 +2930,10 @@ var withQueue = (Base) => class extends Base {
   // Later for every task shown, so the hidden ones take their place.
   async laterAll(file, queue, limit) {
     const counts = this.skipsToday();
-    const last = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
+    const last2 = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
     for (const task of queue.slice(0, limit)) {
       this.log("skipped", task, file);
-      counts[task.key] = last;
+      counts[task.key] = last2;
     }
     this.focused = null;
     this.places = /* @__PURE__ */ new WeakMap();
@@ -3124,13 +3124,13 @@ var withCapture = (Base) => class extends Base {
   }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const last = this.lastLine;
+    const last2 = this.lastLine;
     const task = this.taskAt(editor, line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
-    else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
+    else if (added === 0 && last2?.editor === editor && last2.line === line && !parseLine(last2.text, line, "")) this.fresh = { editor, info, line };
     else if (added === 1 && this.fresh?.line === line - 1 && this.taskAt(editor, line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
@@ -3237,7 +3237,7 @@ ${t.key}` : t.key;
   }
   headingAbove(editor, n) {
     const lines = editor.getValue().split("\n").slice(0, n);
-    const at = headingLevels(lines).reduce((last, level, i) => level ? i : last, -1);
+    const at = headingLevels(lines).reduce((last2, level, i) => level ? i : last2, -1);
     return at === -1 ? null : lines[at].replace(/^\s*#+\s+/, "").trim();
   }
   // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
@@ -3512,7 +3512,13 @@ function taskRecords(events) {
   }
   return { tasks, names };
 }
+var last = { revision: null, graph: null };
 function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
+  const revision = JSON.stringify([events, wins, links, topics]);
+  if (revision !== last.revision) last = { revision, graph: graphOf(events, wins, links, topics) };
+  return { ...last.graph, exportedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+function graphOf(events, wins, links, topics) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
   const nodes = /* @__PURE__ */ new Map();
   const edges = /* @__PURE__ */ new Map();
@@ -3601,7 +3607,7 @@ function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
     if (lastWin.has(w.day)) addEdge(lastWin.get(w.day), id, "PRECEDED", { day: w.day });
     lastWin.set(w.day, id);
   });
-  return { exportedAt: (/* @__PURE__ */ new Date()).toISOString(), nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
+  return { nodes: [...nodes.values()], edges: [...edges.values()], insights: insights([...tasks.values()]) };
 }
 function tidyGraph({ nodes, edges, insights: insights2 }) {
   const byId = new Map(nodes.map((n) => [n.id, { ...n, meta: { ...n.meta } }]));

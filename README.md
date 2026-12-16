@@ -109,6 +109,8 @@ What is new in each version is in the [changelog](CHANGELOG.md).
 
 The source is in `src/`. Run `npm install`, then `npm run build` to make `main.js`, the one file Obsidian loads. Commit both. `npm run check` builds again, confirms that `main.js` is up to date, and runs the tests.
 
+`node tools/bench-graph.mjs` times how long Trail takes to build its graph from 1k to 20k events, and counts how often it is built on a Trail open, a refresh and a change. It is not part of `npm test`.
+
 ### Test vault
 
 `npm run test-vault` builds the plugin, puts it into a scratch vault with sample notes and opens that vault in Obsidian, for checks by hand. The vault is `.test-vault/` in the repository (git-ignored); `--vault <path>` picks another folder. Its `README.md` has the checklist: keyboard, mouse, text selection, typed dates and commands, drag, quick capture, Trail, the dummy-key settings flow and mobile.
