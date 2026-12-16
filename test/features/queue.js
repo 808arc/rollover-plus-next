@@ -58,7 +58,7 @@ run("features/queue", async (t) => {
   });
   await t("the number opens all tasks or all wins in a window that stays up to date", async () => {
     const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] b\n- [ ] c\n");
-    for (const key of ["x", "y"]) plugin.state.wins.push({ id: key, day: TODAY, key, title: key, outcome: key, path: TF, ts: Date.now() });
+    for (const [key, ts] of [["x", 2], ["y", 1]]) plugin.state.wins.push({ id: key, day: TODAY, key, title: key, outcome: key, path: TF, ts }); // fixed: newest first, b is newer
     const e2 = document.body.createDiv();
     await plugin.processors["rollover-plus"]("limit: 1", e2, {});
     let modal;
