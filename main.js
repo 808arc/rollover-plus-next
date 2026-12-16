@@ -1933,6 +1933,39 @@ var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
 var EDITING = "[contenteditable='true']";
 var NO_GRAB = `input, button, .rp-text${EDITING}`;
 var BUSY2 = `${EDITING}, .is-dragging`;
+var TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
+function pressable(el) {
+  el.addEventListener("keydown", (e) => {
+    if (e.target !== el || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.click();
+  });
+  return el;
+}
+function focusIn(el) {
+  const now = el.ownerDocument.activeElement;
+  if (!now || now === el || !el.contains(now) || now.matches(EDITING) || !now.matches(":focus-visible")) return null;
+  const box = now.closest(".rp-item, .rp-head");
+  if (!box) return null;
+  const rows = box.matches(".rp-item") ? [...box.parentElement.children] : [];
+  return {
+    panel: [...el.querySelectorAll(".rp-panel")].indexOf(now.closest(".rp-panel")),
+    at: rows.indexOf(box),
+    control: [...box.querySelectorAll(TABBABLE)].indexOf(now),
+    kind: now.className
+  };
+}
+function giveFocusBack(el, was) {
+  if (!was) return;
+  const panel = el.querySelectorAll(".rp-panel")[was.panel];
+  if (!panel) return;
+  const rows = [...panel.querySelectorAll(".rp-list > .rp-item")];
+  const box = was.at < 0 ? panel.querySelector(".rp-head") : rows[Math.min(was.at, rows.length - 1)];
+  const controls = box ? [...box.querySelectorAll(TABBABLE)] : [];
+  const same2 = controls[was.control]?.className === was.kind ? controls[was.control] : controls.find((c) => c.className === was.kind);
+  (same2 || controls[0] || panel.querySelector(TABBABLE))?.focus();
+}
 var withQueue = (Base) => class extends Base {
   refresh() {
     for (const r of [...this.renderers]) {
@@ -1950,8 +1983,14 @@ var withQueue = (Base) => class extends Base {
     const places = this.places.get(el) || {};
     this.places.set(el, places);
     for (const list of el.querySelectorAll(".rp-list")) places[list.dataset.view] = list.scrollTop;
+    const focus = focusIn(el);
     el.empty();
-    if (!file && !this.taskFilePath()) return el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
+    this.drawQueue(el, file, queue, limit, places);
+    giveFocusBack(el, focus);
+  }
+  drawQueue(el, file, queue, limit, places) {
+    const s = this.settings;
+    if (!file && !this.taskFilePath()) return void el.createDiv({ cls: "rp-empty", text: "No daily note for today." });
     const wins = this.latestWins();
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash rp-block" : "rp-dash rp-block rp-single" });
     const hidden = queue.length - limit;
@@ -2138,21 +2177,26 @@ var withQueue = (Base) => class extends Base {
     const lists = [...this.shownWinLists().keys()];
     const every = this.settings.winSeconds * 1e3;
     if (!every || !lists.length || this.settings.winsPaused) return;
-    if (document.hidden || lists.some((list) => list.matches(".is-focus") || list.scrollTop > 0)) {
+    const held = (list) => list.matches(".is-focus") || list.scrollTop > 0 || list.contains(list.ownerDocument.activeElement);
+    if (document.hidden || lists.some(held)) {
       this.winsTurnedAt = Math.min(now, this.winsTurnedAt + passed);
     } else if (now - this.winsTurnedAt >= every) this.turnWins();
     else this.drawTimers();
   }
   // One line, like a task. A click on it (onFold) shows or hides what it was about and its subtasks.
+  // The row is the button; its count does the same, so Tab stops once.
   winRow(list, w, open, onFold) {
     const text = this.winLabel(w);
     const date = w.day !== isoOf() && (0, import_obsidian10.moment)(w.day).format("D MMM"), time = stamp(w).slice(11);
     const item = list.createDiv({ cls: "rp-item" });
-    const row = item.createDiv({ cls: "rp-win", attr: { title: w.title } });
+    const row = pressable(item.createDiv({
+      cls: "rp-win",
+      attr: { title: w.title, role: "button", tabindex: "0", "aria-expanded": String(Boolean(open)) }
+    }));
     (0, import_obsidian10.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
-    if (w.steps) this.foldButton(row, w.steps.length, open, onFold);
+    if (w.steps) this.foldButton(row, w.steps.length, open, onFold, { tabindex: "-1", "aria-hidden": "true" });
     if (date || time) row.createSpan({ cls: "rp-note rp-when", text: date || time });
     row.onclick = onFold;
     if (!open) return item;
@@ -2181,34 +2225,34 @@ var withQueue = (Base) => class extends Base {
       said.style.animationDelay = `${-ago}ms`;
     }
     if (sort) {
-      const b = head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } });
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } }));
       if (ICONS[order]) (0, import_obsidian10.setIcon)(b, ICONS[order]);
       else b.setText("!");
       b.onclick = () => this.nextSort(sort, view);
       if (order !== this.settings[sort]) {
-        const pin = head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } });
+        const pin = pressable(head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } }));
         (0, import_obsidian10.setIcon)(pin, "pin");
         pin.onclick = () => this.useSort(sort, order, { sorts: this.settings, sortedAt: this.sortedAt });
       }
     }
     if (timer) {
       const { winsPaused, winSeconds } = this.settings;
-      const b = head.createEl("button", {
+      const b = pressable(head.createEl("button", {
         cls: "clickable-icon rp-timer",
         attr: { "aria-label": winsPaused ? "Show other wins again" : `The next win comes up every ${count(winSeconds, "second")}. Click to pause` }
-      });
+      }));
       if (winsPaused) (0, import_obsidian10.setIcon)(b, "play");
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
     if (onReroll) {
-      const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }));
       (0, import_obsidian10.setIcon)(b, "skip-forward");
       b.onclick = onReroll;
     }
     if (hidden > 0) {
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
-      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }).onclick = () => this.openFullList(label);
+      pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } })).onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
@@ -2228,8 +2272,13 @@ var withQueue = (Base) => class extends Base {
     }
     if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
-    row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" }).onchange = () => this.complete(file, task);
-    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
+    const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }));
+    box.onchange = () => this.complete(file, task);
+    const text = row.createSpan({
+      cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text",
+      text: task.title,
+      attr: { title: task.title, ...s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` } }
+    });
     if (s.inlineEditing) this.attachEdit(text, file, task);
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
@@ -2242,7 +2291,7 @@ var withQueue = (Base) => class extends Base {
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
     ].filter(Boolean);
     for (const [icon, label, fn] of buttons) {
-      const b = actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } });
+      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }));
       (0, import_obsidian10.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
@@ -2252,7 +2301,7 @@ var withQueue = (Base) => class extends Base {
     for (const { sub, depth } of nested(task.children)) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
       subRow.style.setProperty("--rp-depth", String(depth));
-      const cb = subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
+      const cb = pressable(subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": sub.title } }));
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
@@ -2260,34 +2309,47 @@ var withQueue = (Base) => class extends Base {
     return item;
   }
   // The count of finished subtasks, such as 1/6, or 6 for a win. A click shows or hides them.
-  foldButton(row, text, open, onFold) {
-    const b = row.createEl("button", {
+  foldButton(row, text, open, onFold, attr = {}) {
+    const b = pressable(row.createEl("button", {
       cls: open ? "rp-fold is-open" : "rp-fold",
       text: String(text),
-      attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)) }
-    });
+      attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)), ...attr }
+    }));
     b.onclick = (e) => {
       e.stopPropagation();
       onFold();
     };
   }
-  // Click a title to edit it. Enter or leaving the field saves, Escape cancels.
+  // Click a title, or Enter on it, to edit it. Enter or leaving the field saves, Escape cancels.
   attachEdit(text, file, task) {
     const editing = () => text.matches(EDITING);
+    let byKey = false;
     const finish = (save) => {
       if (!editing()) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
       text.removeAttribute("contenteditable");
+      if (!byKey) text.blur();
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    text.addEventListener("click", () => {
+    const start = (key = false) => {
       if (editing()) return;
+      byKey = key;
       text.setAttribute("contenteditable", "true");
+      text.setAttribute("role", "textbox");
       text.focus();
-    });
+    };
+    text.addEventListener("click", () => start());
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.key !== "Enter" && e.key !== "Escape") return;
+      if (e.isComposing) return;
+      if (!editing()) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          start(true);
+        }
+        return;
+      }
+      if (e.key !== "Enter" && e.key !== "Escape") return;
       e.preventDefault();
       finish(e.key === "Enter");
     });
@@ -2471,6 +2533,7 @@ var withFullList = (Base) => class extends Base {
     const file = await this.queueFile();
     const queue = label === "Queue" ? await this.queueTasks(file, view.sorts.queueSort) : [];
     if (el.querySelector(BUSY2)) return;
+    const focus = focusIn(el);
     el.empty();
     const fold = (key) => () => {
       if (!this.unfolded.delete(key)) this.unfolded.add(key);
@@ -2480,11 +2543,12 @@ var withFullList = (Base) => class extends Base {
     if (label === "Queue") {
       const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort", view });
       for (const task of queue) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key), view);
-      return;
+      return giveFocusBack(el, focus);
     }
     const wins = this.latestWins(view.sorts.winSort);
     const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort", view });
     for (const w of wins) this.winRow(list, w, this.unfolded.has(`win:${w.key}`), fold(`win:${w.key}`));
+    giveFocusBack(el, focus);
   }
 };
 
@@ -3327,13 +3391,15 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     const bar = root.createDiv({ cls: "rp-toolbar" });
     this.chips = {};
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip", attr: { "aria-pressed": String(this.filters[type]) } });
       this.chips[type] = chip;
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
       chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
+        chip.setAttribute("aria-pressed", String(this.filters[type]));
+        this.renderList();
         this.kick(0.6);
       });
     }
@@ -3348,7 +3414,8 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     bar.createEl("button", { text: "History…", attr: { "aria-label": "Go back to an earlier version" } }).addEventListener("click", () => void this.plugin.chooseVersion());
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
     const body = root.createDiv({ cls: "rp-graph-body" });
-    this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
+    this.canvas = body.createEl("canvas", { cls: "rp-canvas", attr: { role: "img", "aria-label": "Trail graph. The list after it says the same in words." } });
+    this.listEl = body.createEl("ul", { cls: "rp-sr-only", attr: { "aria-label": "Trail as a list" } });
     const side = body.createDiv({ cls: "rp-graph-side" });
     this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
     this.duplicatesEl = side.createDiv({ cls: "rp-side-box" });
@@ -3467,6 +3534,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     if (graphTime !== this.showsTime) {
       this.showsTime = this.filters.Time = graphTime;
       this.chips.Time.toggleClass("is-active", graphTime);
+      this.chips.Time.setAttribute("aria-pressed", String(graphTime));
       this.shape = null;
     }
     this.graph = tidyGraph(buildGraph(this.plugin.state));
@@ -3480,6 +3548,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     }
     this.renderInsights();
     this.renderDuplicates();
+    this.renderList();
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
     this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1);
@@ -3501,15 +3570,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     if (m.tasks?.length > 1) el.createDiv({ text: `Also: ${m.tasks.slice(1).map((t) => t.title).join(", ")}` });
     for (const w of [...m.wins || []].reverse()) el.createDiv({ text: [`✓ ${w.done}`, w.outcome !== node.label && w.outcome, w.buff].filter(Boolean).join(" · ") });
     const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
-    const groups = /* @__PURE__ */ new Map();
-    for (const e of this.graph.edges) {
-      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
-      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
-      if (!title) continue;
-      if (!groups.has(title)) groups.set(title, /* @__PURE__ */ new Set());
-      groups.get(title).add(side ? e.source : e.target);
-    }
-    for (const [title, ids] of groups) {
+    for (const [title, ids] of this.linksOf(node)) {
       const line = el.createDiv({ cls: "rp-links" });
       line.createSpan({ cls: "rp-muted", text: `${title}: ` });
       [...ids].forEach((id, i) => {
@@ -3527,6 +3588,31 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     if (!buttons.length) return;
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
+  }
+  // What a node is linked to, by how the link reads from it: title → ids.
+  linksOf(node) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const e of this.graph.edges) {
+      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
+      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
+      if (!title) continue;
+      if (!groups.has(title)) groups.set(title, /* @__PURE__ */ new Set());
+      groups.get(title).add(side ? e.source : e.target);
+    }
+    return groups;
+  }
+  // The graph in words for a screen reader: one line per node that is shown, with what it is linked to.
+  renderList() {
+    const el = this.listEl;
+    if (!el) return;
+    el.empty();
+    const shown = this.visibleNodes(), byId = new Map(shown.map((n) => [n.id, n]));
+    if (!shown.length) el.createEl("li", { text: "Nothing to show yet." });
+    const order = Object.keys(this.filters);
+    for (const n of [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)) || fullName(a).localeCompare(fullName(b)))) {
+      const links = [...this.linksOf(n)].map(([title, ids]) => [title, [...ids].filter((id) => byId.has(id)).map((id) => fullName(byId.get(id)))]).filter(([, names]) => names.length).map(([title, names]) => `${title}: ${names.join(", ")}`);
+      el.createEl("li", { text: [`${typeName(kindOf(n))}: ${fullName(n)}`, ...links].join(". ") });
+    }
   }
   // What can be changed on the page of a tag or task: [button text, action].
   actions(node) {
