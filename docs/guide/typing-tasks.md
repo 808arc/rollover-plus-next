@@ -18,7 +18,7 @@ Type a new checkbox in a daily note. When you press Enter, or move the cursor to
 2. Commas split the line into a task and subtasks.
 3. The task moves to the [task file](tasks-and-rollover.md#where-tasks-go). Indented checkboxes stay where you typed them.
 
-A task with a later date is **held**: it is not in the Queue until that day. A message tells you so.
+A task with a later date is **held**: it is not in the Inbox until that day. A message tells you so.
 
 ![Two tasks are typed in a note, "call Anna !!" and "water the plants tomorrow". Each one leaves the note for the task list.](../images/typing.gif)
 

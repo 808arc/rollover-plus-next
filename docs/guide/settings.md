@@ -6,7 +6,7 @@ Open **Settings > Rollover Plus Next**. These are all the settings, in the same 
 
 - [Rollover](#rollover)
 - [Typing](#typing)
-- [Queue block](#queue-block)
+- [Inbox block](#inbox-block)
 - [Event log](#event-log)
 - [LLM](#llm)
 - [Several devices](#several-devices)
@@ -46,7 +46,7 @@ How this works: [Typing tasks](typing-tasks.md).
 | **Languages for date words** | `en, ru, uk, pl, he, es, de, fr` | [Languages](typing-tasks.md#languages) to check. English is always on. |
 | **Typed commands for held tasks** | On | Lets you type `cancel dentist` or `move dentist to friday`. |
 | **Guess high priority from words** | Off | Tasks with words such as rent, tax, passport or urgent get high priority, unless you set one. |
-| **Move new checkboxes to the queue** | On | Moves new tasks to the task file. Indented ones stay. |
+| **Move new checkboxes to the Inbox** | On | Moves new tasks to the task file. Indented ones stay. |
 | **Capture from folders** | Empty | Where new checkboxes are read. See below. |
 | **Commas make subtasks** | On | Splits a task at its commas. |
 | **Repeating tasks** | On | Adds the next one when you finish a repeating task. |
@@ -61,25 +61,25 @@ How this works: [Typing tasks](typing-tasks.md).
 
 Your daily notes and the task file always count, whatever you write here.
 
-**Finish tasks with the Tasks plugin** matters only if you use the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin. When you tick a task in the Queue, Tasks then writes the dates and the next repeat, by its own settings.
+**Finish tasks with the Tasks plugin** matters only if you use the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin. When you tick a task in the Inbox, Tasks then writes the dates and the next repeat, by its own settings.
 
 - Tasks counts a late repeat from its original date. To count from today, end the rule with `when done`.
 - If Tasks skips a line, for example because of its global filter, this plugin finishes it in its own way.
-- A repeating subtask does not add a next one from the Queue.
+- A repeating subtask does not add a next one from the Inbox.
 
-## Queue block
+## Inbox block
 
-How this works: [Queue and Wins](queue-and-wins.md).
+How this works: [Inbox and Wins](inbox-and-wins.md).
 
 | Setting | Default | What it does |
 |---|---|---|
 | **Task file** | `RolloverPlus/Tasks.md` | Where tasks are kept. Empty means today's daily note. `.md` is added if you leave it out. |
 | **Visible tasks** | 4 | How many tasks to show, from 1 to 99. `limit:` in a block goes before this. |
 | **Show the block** | On | Off leaves the block empty. |
-| **Wins panel** | On | Shows Wins beside the Queue. |
+| **Wins panel** | On | Shows Wins beside the Inbox. |
 | **Keep earlier wins** | On | Also shows wins from earlier days. |
 | **Rotate wins** | 30 | Seconds until the next win comes up, when not all fit. At least 5. 0 means never. |
-| **Edit in the queue** | On | Click a task to change its text. |
+| **Edit in the Inbox** | On | Click a task to change its text. |
 | **Later button** | On | Puts a task off for today. Also shows the button for all tasks at the top. |
 | **Swipe for later** | On | Swipe a task sideways to put it off. Needs the Later button. |
 | **Drop button** | On | Marks a task as dropped. |

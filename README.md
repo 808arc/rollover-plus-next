@@ -11,13 +11,13 @@ An Obsidian plugin for people who keep to-do lists in daily notes. It moves unfi
 
 ## What it does
 
-### Queue and Wins
+### Inbox and Wins
 
-A small block in your daily note. The Queue, titled **Inbox**, shows the next few tasks, the most important first. You can also sort by age or drag tasks into your own order. Tick one, and it appears under **Wins**. **Later** (the round arrow) moves a task down for today, and **Drop** (the ×) takes it off the list.
+A small block in your daily note. The Inbox shows the next few tasks, the most important first. You can also sort by age or drag tasks into your own order. Tick one, and it appears under **Wins**. **Later** (the round arrow) moves a task down for today, and **Drop** (the ×) takes it off the list.
 
 ![A button at the top of the Inbox brings up other tasks, then a task is ticked and appears under Wins](docs/images/queue.gif)
 
-More: [Queue and Wins](docs/guide/queue-and-wins.md)
+More: [Inbox and Wins](docs/guide/inbox-and-wins.md)
 
 ### Type a task with a date
 
@@ -76,7 +76,7 @@ Your notes do not change. The code block is still called `rollover-plus`, and th
    ```
    ````
 
-2. In today's note, type `- [ ] buy milk !` and press Enter. The task moves to the Queue.
+2. In today's note, type `- [ ] buy milk !` and press Enter. The task moves to the Inbox.
 3. Tomorrow, run **Rollover to today** from the command palette to collect tasks left in earlier notes. To do this without a command, turn on **Automatic rollover on daily note open** in the settings.
 
 Your tasks are kept in a normal note, `RolloverPlus/Tasks.md`. To keep them in your daily notes instead, see [Where tasks go](docs/guide/tasks-and-rollover.md#where-tasks-go).
@@ -93,7 +93,7 @@ Your tasks are kept in a normal note, `RolloverPlus/Tasks.md`. To keep them in y
 |---|---|
 | [Tasks and rollover](docs/guide/tasks-and-rollover.md) | Commands, automatic rollover, undo, how a task line is written |
 | [Typing tasks](docs/guide/typing-tasks.md) | Dates, languages, priority, repeating tasks, subtasks, quick capture |
-| [Queue and Wins](docs/guide/queue-and-wins.md) | The block in your daily note |
+| [Inbox and Wins](docs/guide/inbox-and-wins.md) | The block in your daily note |
 | [Trail](docs/guide/trail.md) | The map, tags, duplicates, history |
 | [Settings](docs/guide/settings.md) | Every setting and its default, event log, several devices |
 | [LLM](docs/guide/llm.md) | Optional AI help: providers and what is sent |
