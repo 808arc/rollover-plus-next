@@ -2000,11 +2000,12 @@ var withQueue = (Base) => class extends Base {
     }
     if (onReroll) {
       const b = head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } });
-      (0, import_obsidian9.setIcon)(b, "rotate-cw");
+      (0, import_obsidian9.setIcon)(b, "skip-forward");
       b.onclick = onReroll;
     }
     if (hidden > 0) {
-      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": "Show all" } }).onclick = () => this.openFullList(label);
+      const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
+      head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }).onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
