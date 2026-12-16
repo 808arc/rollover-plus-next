@@ -172,12 +172,12 @@ export class RolloverSettingTab extends PluginSettingTab {
         { http: "Local HTTP bridge", cli: "Command line" }, () => this.display());
     }
     if (provider.cli && s.llmBridgeMode === "cli") {
-      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program.", undefined, provider.cli);
+      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", undefined, provider.cli);
       return;
     }
     text("llmEndpoint", "Address", "", undefined, provider.endpoint);
     text("llmModel", "Model", "", undefined, provider.model);
-    new Setting(el).setName("API key").setDesc("Stored as plain text in this plugin's data.json. Leave blank for local models.")
+    new Setting(el).setName("API key").setDesc("Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.")
       .addText((t) => {
         t.inputEl.type = "password";
         t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));

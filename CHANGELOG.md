@@ -7,6 +7,11 @@
 - With **Rotate wins** on, a Wins list that shows everything stays as it is. Before, an error came up every time the wins should have changed, and an empty list lost its `Nothing yet.`
 - The same error in a block with a `limit` above 50. Its lists are now at most 50 rows high, which is what a block holds, and `+N` counts all wins that are not in it.
 
+### Changed
+
+- **Typed commands for held tasks** (`cancel dentist`, `move dentist to friday`) are now off for new installs. If you already use Rollover Plus Next, nothing changes: the setting keeps the value it had.
+- Typed commands act at once only on a single held task that has the typed words as whole words. `cancel gym` no longer cancels `gymnastics class`, and `cancel plan` no longer cancels `plant watering`. A list asks which task you mean when more than one fits, or when a word matches only with a different ending (`врача` and `врач`). Closing the list changes nothing and keeps what you typed.
+
 ## 5.6.0
 
 ### Added
