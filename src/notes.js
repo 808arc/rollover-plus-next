@@ -1,6 +1,7 @@
 // Daily notes, the task file and which notes are captured.
 import { TFile, TFolder, moment, normalizePath } from "obsidian";
-import { ISO } from "./defaults";
+import { ISO, isoOf } from "./defaults";
+import { DailyIndex } from "./daily-index";
 
 const cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
 // Reads a private Obsidian object, which an update may remove or change: undefined instead of an error.
@@ -34,19 +35,74 @@ export const withNotes = (Base) => class extends Base {
     return file instanceof TFile ? file : null;
   }
 
-  noteDate(file) {
-    const { folder, format } = this.dailyConfig();
+  noteDate(file, { folder, format } = this.dailyConfig()) {
     const prefix = folder ? `${folder}/` : "";
     if (file.extension !== "md" || !file.path.startsWith(prefix)) return null;
     const d = moment(file.path.slice(prefix.length, -3), format, true);
     return d.isValid() ? d : null;
   }
 
+  // Keeps the daily-note index up to date from vault events and builds it once the layout is ready.
+  registerDailyIndex() {
+    this.dailyIndex = new DailyIndex();
+    const index = this.dailyIndex;
+    const dateOf = (config) => (file) => this.noteDate(file, config);
+    const { vault } = this.app;
+    this.registerEvent(vault.on("create", (file) => {
+      if (index.key !== null && file instanceof TFile) index.add(file, dateOf(this.dailyConfig()));
+    }));
+    this.registerEvent(vault.on("delete", (file) => {
+      if (file instanceof TFile) index.remove(file.path); else index.invalidate();
+    }));
+    this.registerEvent(vault.on("rename", (file, oldPath) => {
+      if (!(file instanceof TFile)) return index.invalidate();
+      index.remove(oldPath);
+      if (index.key !== null) index.add(file, dateOf(this.dailyConfig()));
+    }));
+    this.app.workspace.onLayoutReady(() => {
+      this.dailyIndexReady = true;
+      this.dailyNoteIndex();
+    });
+  }
+
+  // The index for the current daily-notes settings, rebuilt when they (or the day) changed; null before the layout
+  // is ready, when the vault may still be loading.
+  dailyNoteIndex() {
+    const index = this.dailyIndex;
+    if (!index || !this.dailyIndexReady) return null;
+    const config = this.dailyConfig();
+    const key = [config.folder, config.format, isoOf(), moment.locale()].join("\n"); // a date without a year depends on today
+    if (index.key !== key) index.build(this.app.vault.getMarkdownFiles(), key, (file) => this.noteDate(file, config));
+    return index;
+  }
+
+  // Every daily note with its date, in the vault's order.
+  dailyNotes() {
+    const index = this.dailyNoteIndex();
+    if (index) return [...index.days.values()];
+    const config = this.dailyConfig();
+    return this.app.vault.getMarkdownFiles().map((file) => ({ file, d: this.noteDate(file, config) })).filter((x) => x.d);
+  }
+
+  // The daily notes and the Markdown files at `paths`, in the vault's order.
+  dailyNotesWith(paths) {
+    const index = this.dailyNoteIndex();
+    if (!index) {
+      const config = this.dailyConfig();
+      return this.app.vault.getMarkdownFiles().filter((f) => paths.includes(f.path) || this.noteDate(f, config));
+    }
+    const files = [...index.days.values()].map((x) => x.file);
+    for (const path of new Set(paths)) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile && index.place(path) !== undefined && !index.days.has(path)) files.push(file);
+    }
+    return files.sort((a, b) => index.place(a.path) - index.place(b.path));
+  }
+
   // The n most recent daily notes before day m, newest first (gaps allowed).
   notesBefore(m, n) {
-    return this.app.vault.getMarkdownFiles()
-      .map((file) => ({ file, d: this.noteDate(file) }))
-      .filter((x) => x.d?.isBefore(m, "day"))
+    return this.dailyNotes()
+      .filter((x) => x.d.isBefore(m, "day"))
       .sort((a, b) => b.d - a.d)
       .slice(0, n)
       .map((x) => x.file);
