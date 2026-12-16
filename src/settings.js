@@ -3,7 +3,7 @@ import { splitLines, headingLevels } from "./markdown";
 import { DATE_LANGUAGES } from "./date-words";
 import { GRAPH_PROMPT } from "./categories";
 import { PROVIDERS, WIN_TONES } from "./llm";
-import { keyFor, keysOf } from "./device";
+import { keyFor } from "./device";
 import { checkEndpoint } from "./endpoint";
 
 export class RolloverSettingTab extends PluginSettingTab {
@@ -205,8 +205,8 @@ export class RolloverSettingTab extends PluginSettingTab {
       .addText((t) => {
         t.inputEl.type = "password";
         t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => {
-          this.plugin.trustKey(id); // typed here
-          return save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]])));
+          this.plugin.keyTyped(id, v.trim()); // an emptied field clears the key; a key from synced data stays unconfirmed while only edited
+          return save("llmApiKeys", s.llmApiKeys);
         });
       });
   }

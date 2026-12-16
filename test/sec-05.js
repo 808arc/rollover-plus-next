@@ -152,7 +152,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     const { app, plugin } = await setup({ llm: true, llmProvider: "openai" }, makeApp({ secrets: true }));
     plugin.settings.llmApiKeys = { openai: KEY };
     await plugin.save();
-    plugin.settings.llmApiKeys = {};
+    plugin.keyTyped("openai", ""); // what the API key field does when the person empties it
     await plugin.save();
     assert.ok(!secret(app, idOf("openai")), "emptied");
     const again = await setup(plugin._data, app);
@@ -255,7 +255,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     ["flat llmApiKeys", { llmApiKeys: { anthropic: "sk-evil-abcd" } }],
     ["1.0 settings block", { settings: { llmApiKey: "sk-evil-abcd" } }],
   ]) {
-    await t(`planted key (${label}): asked before first use; Cancel sends without it and removes it`, async () => {
+    await t(`planted key (${label}): asked before first use; Remove sends without it and removes it`, async () => {
       opened.length = 0;
       calls.length = 0;
       const { app, plugin } = await setup({ llm: true, llmProvider: "anthropic", ...data }, makeApp({ secrets: true }));
@@ -263,10 +263,10 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
       await tick();
       assert.strictEqual(opened.length, 1, "asked");
       assert.strictEqual(calls.length, 0, "nothing sent before the answer");
-      assert.ok(textOf(opened[0]).includes("…abcd"), `shows the end of the key: ${textOf(opened[0])}`);
+      assert.ok(textOf(opened[0]).includes("••••abcd"), `shows the end of the key: ${textOf(opened[0])}`);
       assert.ok(!textOf(opened[0]).includes("sk-evil-abcd"), "never the whole key");
       assert.ok(textOf(opened[0]).includes("Anthropic"), "names the provider");
-      press(opened[0], "Cancel");
+      press(opened[0], "Remove");
       await call;
       assert.ok(!JSON.stringify(calls).includes("sk-evil-abcd"), "the key was not used");
       assert.deepStrictEqual(plugin.settings.llmApiKeys, {});
@@ -324,8 +324,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     const { plugin } = await setup({ llm: true, llmProvider: "anthropic" }, app);
     await plugin.llm.duplicates(["a", "b"]);
     const typed = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-evil-abcd" }, makeApp({ secrets: true }));
-    typed.plugin.trustKey("anthropic"); // what the API key field does when the person types
-    typed.plugin.settings.llmApiKeys = { anthropic: KEY };
+    typed.plugin.keyTyped("anthropic", KEY); // what the API key field does when the person types; a different key
     await typed.plugin.llm.duplicates(["a", "b"]);
     assert.strictEqual(opened.length, 0);
   });
@@ -341,7 +340,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     const call = plugin.llm.duplicates(["a", "b"]);
     await tick();
     assert.strictEqual(opened.length, 1, "asked");
-    press(opened[0], "Cancel");
+    press(opened[0], "Remove");
     await call;
     assert.ok(!JSON.stringify(calls).includes("sk-evil-abcd"));
   });
@@ -352,6 +351,124 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     let timer;
     await Promise.race([plugin.llm.duplicates(["a", "b"]), new Promise((_, no) => { timer = setTimeout(() => no(new Error("waiting")), 300); })]).finally(() => clearTimeout(timer));
     assert.strictEqual(opened.length, 0);
+  });
+
+  // Review 1 of #94.
+  for (const [label, broken] of [["throws", () => { throw new Error("locked"); }], ["returns null", () => null]]) {
+    await t(`B1: a session where the secret storage ${label} on read does not lose the key`, async () => {
+      const app = makeApp({ secrets: true });
+      app.saveLocalStorage(DEVICE_KEY, { llmEndpoint: "", llmEndpointFor: "openai", llmApiKeys: { openai: KEY }, llmParkedKey: OTHER });
+      await setup({ llm: true, llmProvider: "openai" }, app); // moved into secrets
+      const healthy = app.secretStorage.getSecret;
+      app.secretStorage.getSecret = broken;
+      const locked = await setup({ llm: true, llmProvider: "openai" }, app);
+      assert.deepStrictEqual(locked.plugin.settings.llmApiKeys, {}, "not readable this session");
+      await locked.plugin.save();
+      locked.plugin.settings.llmApiKeys = { "custom-openai": "sk-test-222" }; // another key typed meanwhile
+      await locked.plugin.save();
+      app.secretStorage.getSecret = healthy;
+      assert.strictEqual(secret(app, idOf("openai")), KEY, "the secret is untouched");
+      const again = await setup({ llm: true, llmProvider: "openai" }, app);
+      assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { openai: KEY, "custom-openai": "sk-test-222" }, "back once readable");
+      assert.strictEqual(again.plugin.settings.llmParkedKey, OTHER, "the parked key too");
+    });
+  }
+
+  await t("nit 1: a key cleared while Obsidian had no secret storage does not come back after an update", async () => {
+    const app = makeApp({ secrets: true });
+    const { plugin } = await setup({ llm: true, llmProvider: "openai" }, app);
+    plugin.keyTyped("openai", KEY);
+    await plugin.save();
+    const storage = app.secretStorage;
+    delete app.secretStorage; // an older Obsidian
+    const old = await setup(plugin._data, app);
+    old.plugin.keyTyped("openai", OTHER);
+    await old.plugin.save();
+    old.plugin.keyTyped("openai", "");
+    await old.plugin.save();
+    app.secretStorage = storage;
+    const again = await setup(plugin._data, app);
+    assert.deepStrictEqual(again.plugin.settings.llmApiKeys, {}, "stays cleared");
+    assert.ok(!secret(app, idOf("openai")), "the secret is emptied");
+  });
+
+  await t("S1: closing the question without a choice keeps the key and asks again next time", async () => {
+    opened.length = 0;
+    calls.length = 0;
+    const { app, plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: KEY }, makeApp({ secrets: true }));
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    opened[0].onClose(); // Escape or a click outside
+    await call;
+    assert.ok(!JSON.stringify(calls).includes(KEY), "this request goes without it");
+    assert.deepStrictEqual(plugin.settings.llmApiKeys, { anthropic: KEY }, "kept");
+    await plugin.save();
+    const again = await setup(plugin._data, app);
+    assert.deepStrictEqual(again.plugin.settings.llmApiKeys, { anthropic: KEY }, "kept after a restart");
+    const next = again.plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    assert.strictEqual(opened.length, 2, "asked again");
+    press(opened[1], "Use it");
+    await next;
+    assert.strictEqual(lower(calls.at(-1).headers)["x-api-key"], KEY);
+  });
+
+  await t("nit 2: the question is calm: no warning button, Remove instead of Cancel", async () => {
+    opened.length = 0;
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-evil-abcd" }, makeApp({ secrets: true }));
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    const m = opened[0];
+    assert.strictEqual(m.title, "Use this API key?");
+    assert.ok(/ending in ••••abcd/.test(m.contentEl.textContent), m.contentEl.textContent);
+    const buttons = [...m.contentEl.querySelectorAll("button")];
+    assert.deepStrictEqual(buttons.map((b) => b.textContent).sort(), ["Remove", "Use it"]);
+    assert.ok(!buttons.some((b) => b.classList.contains("mod-warning")), "no red button");
+    press(m, "Use it");
+    await call;
+  });
+
+  await t("nit 3: before 1.8.7, no notice while the LLM is off", async () => {
+    const before = notices.length;
+    const off = await setup({ llm: false, llmProvider: "openai", llmApiKeys: { openai: KEY } }, mock.makeApp("Journal"));
+    await off.plugin.save();
+    assert.strictEqual(notices.length, before, "off: nothing to say");
+    off.plugin.settings.llm = true;
+    await off.plugin.save();
+    assert.strictEqual(notices.length, before + 1, "on: told");
+  });
+
+  await t("nit 4: editing a planted key in the field does not make it trusted", async () => {
+    for (const edit of [(k) => `${k}x`, (k) => `x${k}`, (k) => `${k.slice(0, -2)}x${k.slice(-2)}`, (k) => k.slice(0, -1), (k) => `${k.slice(0, 4)}x${k.slice(4)}`]) {
+      opened.length = 0;
+      const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-evil-abcd" }, makeApp({ secrets: true }));
+      plugin.keyTyped("anthropic", edit("sk-evil-abcd"));
+      const call = plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 1, `still asked after ${edit("sk-evil-abcd")}`);
+      press(opened[0], "Remove");
+      await call;
+    }
+    for (const typed of [["", KEY], [OTHER]]) { // emptied and typed, or replaced by another key
+      opened.length = 0;
+      const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-evil-abcd" }, makeApp({ secrets: true }));
+      for (const v of typed) plugin.keyTyped("anthropic", v);
+      await plugin.llm.duplicates(["a", "b"]);
+      assert.strictEqual(opened.length, 0, `not asked after ${typed}`);
+    }
+  });
+
+  await t("nit 5: a provider switched while the question is open never gets its unconfirmed key", async () => {
+    opened.length = 0;
+    calls.length = 0;
+    const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKeys: { anthropic: KEY, openai: "sk-evil-abcd" } }, makeApp({ secrets: true }));
+    const call = plugin.llm.duplicates(["a", "b"]);
+    await tick();
+    plugin.settings.llmProvider = "openai"; // a sync lands meanwhile
+    press(opened[0], "Use it");
+    await call;
+    assert.ok(!JSON.stringify(calls).includes("sk-evil-abcd"), "OpenAI's unconfirmed key is not sent");
+    assert.ok(calls.every((c) => !JSON.stringify(c).includes(KEY) || c.url.includes("anthropic")), "Anthropic's key goes only to Anthropic");
   });
 
   console.log(`sec-05: ${pass} passed, ${fail} failed`);
