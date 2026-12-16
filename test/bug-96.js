@@ -96,5 +96,24 @@ t("every failing file is named, and the rest still run", () => {
   assert.match(r.out, /all: 4 files, 4 passed, 0 failed/);
 });
 
+t("a suite that prints a sub-count line and then stops silently with exit 0 fails the run", () => {
+  // As DAT-03 would if it printed a count line per time zone and then hung on the next zone: the last count line
+  // in the output is clean, but the suite never reached its own count line.
+  const sub = `console.log("tz A: 2 passed, 0 failed"); console.log("tz B: checking"); new Promise(() => {});`;
+  failsNaming(runWith({ "sub.js": sub }), "sub.js", /count line is not last/);
+});
+
+t("a suite with only pending tests passes, and the pending ones count as tests", () => {
+  const r = runWith({ "p.js": `console.log("p: 0 passed, 0 failed, 5 pending (DAT-01 design)");` });
+  assert.strictEqual(r.status, 0, r.out);
+  assert.match(r.out, /all: 2 files, 3 passed, 0 failed/);
+});
+
+t("blank lines and stderr after the count line do not count", () => {
+  const r = runWith({ "w.js": `console.log("w: 1 passed, 0 failed\\n\\n"); console.error("a warning on stderr");` });
+  assert.strictEqual(r.status, 0, r.out);
+  assert.match(r.out, /all: 2 files, 4 passed, 0 failed/);
+});
+
 console.log(`bug-96: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
