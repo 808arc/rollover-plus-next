@@ -1,32 +1,37 @@
 // Feature tests: the wins panel and win phrases. Run alone with `node test/features/wins.js`.
-const { run, assert, obsidian, Plugin, D, TODAY, tick, TF, setup, tickBox, claude } = require("./_helpers");
+const { run, assert, obsidian, Plugin, D, TODAY, tick, TF, setup, tickBox, claude, clockAt } = require("./_helpers");
 
 run("features/wins", async (t) => {
   await t("wins: those that do not fit take turns; a new one or an open one stops that", async () => {
-    const at = obsidian.moment(`${TODAY} 09:05`).valueOf();
-    const w = (n, day = TODAY, ts = at - n) => ({ id: `w${n}`, day, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts });
-    const old = obsidian.moment(`${D(-1)} 14:38`);
-    const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins: [w(1), w(2), w(3), w(4), w(5), w(6, D(-1), old.valueOf())] } });
-    const names = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-win .rp-text")].map((x) => x.textContent).join();
-    const when = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-when")].map((x) => x.textContent);
-    assert.strictEqual(names(), "k1,k2,k3,k4");
-    assert.deepStrictEqual(when(), Array(4).fill("09:04"));
-    plugin.autoTurnWins();
-    assert.strictEqual(names(), "k1,k2,k3,k4", "too early");
-    const wait = (sec) => { plugin.winsTurnedAt = Date.now() - sec * 1000; plugin.autoTurnWins(); return names(); };
-    assert.strictEqual(wait(29), "k1,k2,k3,k4", "too early");
-    assert.strictEqual(wait(30), "k2,k3,k4,k5", "one at a time");
-    assert.strictEqual(wait(30), "k3,k4,k5,k6");
-    assert.strictEqual(when()[3], old.format("D MMM"));
-    el.querySelectorAll(".rp-win")[3].click(); await tick();
-    assert.strictEqual(names(), "k6", "the others make room");
-    assert.strictEqual(el.querySelector(".rp-details").textContent, "First win of the day14:38", "its time, as the date is above");
-    assert.strictEqual(wait(60), "k6", "one is being read");
-    el.querySelector(".rp-win").click(); await tick();
-    plugin.settings.winSeconds = 0;
-    assert.strictEqual(wait(60), "k3,k4,k5,k6", "switched off");
-    await tickBox(el.querySelector(".rp-row input")); await tick();
-    assert.ok(names().startsWith("a,k1"), names());
+    // The wins below are at 09:05 today: before that hour they would be in the future and a new win would sort
+    // below them (#60). Noon keeps them in the past whenever the suite runs.
+    const restore = clockAt(`${TODAY} 12:00`);
+    try {
+      const at = obsidian.moment(`${TODAY} 09:05`).valueOf();
+      const w = (n, day = TODAY, ts = at - n) => ({ id: `w${n}`, day, key: `k${n}`, title: `k${n}`, outcome: `k${n}`, path: TF, ts });
+      const old = obsidian.moment(`${D(-1)} 14:38`);
+      const { plugin, el } = await setup("## Tasks\n- [ ] a\n", { _state: { wins: [w(1), w(2), w(3), w(4), w(5), w(6, D(-1), old.valueOf())] } });
+      const names = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-win .rp-text")].map((x) => x.textContent).join();
+      const when = () => [...el.querySelectorAll(".rp-item:not(.is-more) .rp-when")].map((x) => x.textContent);
+      assert.strictEqual(names(), "k1,k2,k3,k4");
+      assert.deepStrictEqual(when(), Array(4).fill("09:04"));
+      plugin.autoTurnWins();
+      assert.strictEqual(names(), "k1,k2,k3,k4", "too early");
+      const wait = (sec) => { plugin.winsTurnedAt = Date.now() - sec * 1000; plugin.autoTurnWins(); return names(); };
+      assert.strictEqual(wait(29), "k1,k2,k3,k4", "too early");
+      assert.strictEqual(wait(30), "k2,k3,k4,k5", "one at a time");
+      assert.strictEqual(wait(30), "k3,k4,k5,k6");
+      assert.strictEqual(when()[3], old.format("D MMM"));
+      el.querySelectorAll(".rp-win")[3].click(); await tick();
+      assert.strictEqual(names(), "k6", "the others make room");
+      assert.strictEqual(el.querySelector(".rp-details").textContent, "First win of the day14:38", "its time, as the date is above");
+      assert.strictEqual(wait(60), "k6", "one is being read");
+      el.querySelector(".rp-win").click(); await tick();
+      plugin.settings.winSeconds = 0;
+      assert.strictEqual(wait(60), "k3,k4,k5,k6", "switched off");
+      await tickBox(el.querySelector(".rp-row input")); await tick();
+      assert.ok(names().startsWith("a,k1"), names());
+    } finally { restore(); }
   });
   await t("win text: effect, stock phrase, or plain title", async () => {
     const { plugin } = await setup();
