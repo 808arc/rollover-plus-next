@@ -44,7 +44,7 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.settings = { ...DEFAULTS, ...(rotateWins === 0 && { winSeconds: 0 }), ...saved };
     // 4.0 kept its toggles in `features`; 1.0 kept its options in `settings`. Newer flat keys win.
     for (const [k, v] of Object.entries({ ...saved.settings, ...features })) if (k in DEFAULTS && !(k in saved)) this.settings[k] = v;
-    // Typed commands used to be on by default. An install that saved data without the key had them on: keep it so.
+    // An install that saved data without the key had typed commands on: write that down, so a later default can't change it.
     if (data && !("futureCommands" in saved) && !("futureCommands" in { ...saved.settings, ...features })) {
       this.settings.futureCommands = true;
       await this.saveData({ ...data, futureCommands: true }).catch((error) => console.warn("Rollover Plus Next: could not save settings", error)); // kept next time anyway

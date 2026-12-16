@@ -38,7 +38,7 @@ export const DEFAULTS = {
   undoToast: true,
   implicitDates: true,
   dateLanguages: DATE_LANGUAGES,
-  futureCommands: false, // off for new installs; installs that already had data.json keep it on (see onload)
+  futureCommands: true, // on for new installs (DAT-02b); a saved value is kept as it is
   completionStamp: true,
   smartPriority: false,
   dashboard: true,
