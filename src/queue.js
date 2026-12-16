@@ -5,7 +5,7 @@ import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLi
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
-import { attachDrag } from "./drag";
+import { attachDrag, HOLD } from "./drag";
 import { GRAINS, sandTimer, still } from "./sand-timer";
 
 const EMPTY = "The Inbox is clear for today."; // a command found nothing to act on
@@ -432,21 +432,18 @@ export const withQueue = (Base) => class extends Base {
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
-    const text = row.createSpan({
-      cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title,
-      attr: { title: task.title, ...(s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` }) },
-    });
-    if (s.inlineEditing) {
-      text.dataset.control = "edit";
-      noClickFocus(text);
-      this.attachEdit(text, file, task);
-    }
+    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
     item.toggleClass("is-folded", !open);
     if (task.children.length) { // one line per task: the subtasks are behind their count
       const done = task.children.filter((c) => c.status !== "todo").length;
       this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
     const actions = row.createDiv({ cls: "rp-actions" });
+    if (s.inlineEditing) {
+      const b = pressable(actions.createEl("button", { cls: "clickable-icon rp-edit", attr: { "aria-label": `Edit ${task.title}` } }), "edit");
+      setIcon(b, "pencil");
+      this.attachEdit(item, text, b, file, task);
+    }
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)],
@@ -476,37 +473,65 @@ export const withQueue = (Base) => class extends Base {
     b.onclick = (e) => { e.stopPropagation(); onFold(); };
   }
 
-  // Click a title, or Enter on it, to edit it. Enter or leaving the field saves, Escape cancels.
-  attachEdit(text, file, task) {
+  // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
+  // easily while scrolling. Enter saves and Escape cancels. Leaving the field saves, except for an edit begun by touch,
+  // where it is often a stray tap. After an edit begun from the edit button without a pointer (a key, or a screen
+  // reader's click) the focus goes back to that button; one begun with the mouse or a finger leaves no focus behind.
+  attachEdit(item, text, button, file, task) {
     const editing = () => text.matches(EDITING);
-    let byKey = false; // an edit begun with the mouse leaves no focus behind
+    let from = "key", pointer = null, ending = false; // from: "key", "mouse", "pen" or "touch"
     const finish = (save) => {
-      if (!editing()) return;
+      if (!editing() || ending) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
-      text.removeAttribute("contenteditable");
-      if (!byKey) text.blur();
+      ending = true; // the blur below is this ending, not a second one
+      if (from === "key" && button.isConnected) button.focus();
+      else text.blur(); // while the text can still have the focus
+      ending = false;
+      from = "key"; pointer = null; // the next edit starts afresh
+      for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
       if (save && value && value !== task.title) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (key = false) => {
+    const start = (how) => {
       if (editing()) return;
-      byKey = key;
+      from = how;
       text.setAttribute("contenteditable", "true");
       text.setAttribute("role", "textbox");
+      text.setAttribute("aria-label", `Edit ${task.title}`);
       text.focus();
     };
-    text.addEventListener("click", () => start());
+    // How the button was pressed: the pointer that went down on it, else a key or a screen reader (no pointer).
+    // A press that never became a click (a scroll that started on it, the focus going elsewhere) is forgotten.
+    button.addEventListener("pointerdown", (e) => { pointer = e.pointerType || "mouse"; });
+    button.addEventListener("pointercancel", () => { pointer = null; });
+    button.addEventListener("keydown", () => { pointer = null; }, true); // before pressable() clicks it
+    button.addEventListener("blur", () => { pointer = null; });
+    button.onclick = (e) => { e.stopPropagation(); const how = pointer || "key"; pointer = null; start(how); };
+    // A long-press: a finger held still on the text for HOLD ms, then lifted. Held and moved, it drags the task instead
+    // (src/drag.js lifts the row after the same hold). Listened to on the row in the capture phase, because a drag
+    // captures the pointer on the row and stops its moves from going further.
+    let down = null;
+    item.addEventListener("pointerdown", (e) => {
+      down = e.pointerType === "touch" && e.button <= 0 && text.contains(e.target) && !editing() ? { x: e.clientX, y: e.clientY, at: Date.now() } : null;
+    }, true);
+    item.addEventListener("pointermove", (e) => {
+      if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) down = null;
+    }, true);
+    item.addEventListener("pointerup", (e) => {
+      const held = down && Date.now() - down.at >= HOLD;
+      down = null;
+      if (!held) return;
+      e.preventDefault();
+      start("touch"); // here, not after a timer: a phone shows its keyboard only for a focus during the touch
+    }, true);
+    item.addEventListener("pointercancel", () => { down = null; }, true);
+    item.addEventListener("contextmenu", (e) => { if (down) e.preventDefault(); }, true); // Android's long-press menu
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing) return;
-      if (!editing()) { // Enter or Space on the title starts the edit, as on a button
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(true); }
-        return;
-      }
-      if (e.key !== "Enter" && e.key !== "Escape") return;
+      if (e.isComposing || !editing() || (e.key !== "Enter" && e.key !== "Escape")) return;
       e.preventDefault();
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(true));
+    text.addEventListener("blur", () => finish(from !== "touch"));
   }
 
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
