@@ -25,10 +25,12 @@ if (!chosen.length) {
   process.exit(1);
 }
 
-// A file passes only if it exits 0 within the time limit, prints a count line "N passed, M failed"
-// (the last one counts; ", K pending …" or ", K skipped" may follow), reports at least one test, and 0 failed.
+// A file passes only if it exits 0 within the time limit, its last non-empty line of stdout is a count line
+// "N passed, M failed" (", K pending …" or ", K skipped" may follow), it reports at least one test, and 0 failed.
+// A count line earlier in the output (a sub-count) is not enough: the suite may have stopped after it.
+// Only stdout is read: stderr is a separate stream, so its order against stdout is lost, and warnings land there.
 // TEST_FILE_TIMEOUT (seconds, default 120) is the limit per file; a file that runs past it is killed.
-const COUNTS = /(\d+) passed, (\d+) failed(?:, (\d+) pending)?/g;
+const COUNT = /(\d+) passed, (\d+) failed(?:, (\d+) pending)?/;
 const limit = Number(process.env.TEST_FILE_TIMEOUT) > 0 ? Number(process.env.TEST_FILE_TIMEOUT) : 120;
 
 let pass = 0, fail = 0;
@@ -40,13 +42,14 @@ for (const file of chosen) {
   });
   process.stdout.write(r.stdout || "");
   process.stderr.write(r.stderr || "");
-  const counts = [...(r.stdout || "").matchAll(COUNTS)].at(-1);
+  const lines = (r.stdout || "").split(/\r?\n/).filter((l) => l.trim());
+  const counts = lines.length ? COUNT.exec(lines[lines.length - 1]) : null;
   if (counts) { pass += +counts[1]; fail += +counts[2]; }
   const why = [];
   if (r.error?.code === "ETIMEDOUT") why.push(`timed out after ${limit} s (TEST_FILE_TIMEOUT)`);
   else if (r.error) why.push(`stopped: ${r.error.message}`);
   else if (r.status !== 0) why.push(`exit ${r.status ?? r.signal}`);
-  if (!counts) why.push("printed no count line (\"N passed, M failed\")");
+  if (!counts) why.push(lines.some((l) => COUNT.test(l)) ? "count line is not last" : "printed no count line (\"N passed, M failed\")");
   else if (+counts[2] > 0) why.push(`${counts[2]} failed`);
   else if (+counts[1] + +(counts[3] || 0) === 0) why.push("ran 0 tests");
   if (why.length) failed.push(`${name}: ${why.join("; ")}`);
