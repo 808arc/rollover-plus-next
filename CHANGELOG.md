@@ -9,6 +9,10 @@
 - **Going back to an earlier plugin version and updating again:** an earlier version does not see the keys kept on this device, and a key you enter there is saved in `data.json`. After updating, you are asked **Replace this device's API key?**, with the last four characters of both keys. The key this device had stays in use until you answer. **Replace** switches to the key from `data.json`; **Keep this device's key** drops the other one. Replace it only if you changed the key while on the earlier version: a key put into `data.json` by someone else is asked about the same way.
 - A key left in the old 1.0 `settings` block of `data.json` is now moved to this device like any other key and removed from `data.json`. Before, it stayed there and was synced.
 
+### Changed
+
+- **Replace this device's API key?** now says to replace the key only if you entered it yourself, for example in an older version of the plugin or on another device. Before, it said only "if you changed the key on another device", which missed the usual case. After you choose **Keep this device's key**, you are no longer asked about that same key on every start while an older plugin version keeps writing it to `data.json`; a different key is still asked about. This device remembers only a short fingerprint of the key you turned down, never the key or its last characters, and it is not synced.
+
 ### Removed
 
 - **The command-line bridge for Claude Code and Google Antigravity** (the **Connection** and **Command** settings). The plugin no longer starts any program on your computer. If you used it, the provider stays selected and goes through its local HTTP bridge (`127.0.0.1:8787` for Claude Code, `127.0.0.1:8899` for Google Antigravity), and a message tells you once. You can also choose Anthropic or an OpenAI-compatible provider. The stored command and the programs you had allowed to run are deleted from this device.
