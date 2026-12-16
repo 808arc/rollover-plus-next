@@ -21,6 +21,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | `test/` | Tests (see below) | yes, except `test/test.js` |
 | `CHANGELOG.md`, `README.md`, `docs/guide/` | User-facing docs | yes |
 | `reference/` | This guide plus the read-only 5.2 snapshot (see `reference/README.md`) | only `AGENTS.md` and `README.md` |
+| `tools/test-vault.mjs` | `npm run test-vault`: scratch vault for checks by hand (see "Test vault" below) | yes |
 | `tools/gate.js`, `docs/ROADMAP.md`, `docs/issues/` | Step gate and record of the 5.2 rewrite | no |
 | `rollover-plus-agent-kit/` | Earlier agent kit (history) | no |
 | `.github/workflows/check.yml` | CI: `npm ci`, advisory lint, `npm run check` | only inside a matrix item about CI |
@@ -96,6 +97,27 @@ npm ci --ignore-scripts && npm run build && git diff --exit-code -- main.js && n
 | `npm run lint` | no more problems than `main` (50 after #74), none new in touched files. CI runs it as advisory |
 
 `npm run check` is the CI part (build, diff, test). After a rebase, rebuild `main.js`: never resolve a conflict in it by hand.
+
+### Test vault
+
+For checks by hand in Obsidian (a11y, drag, settings flows) run `npm run test-vault` (`tools/test-vault.mjs`, Node built-ins only, tested by `test/tool-01.js`). It builds, installs `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/rollover-plus-next/`, enables the plugin, sets the core daily notes to `Journal` / `YYYY-MM-DD`, seeds sample notes and a `README.md` checklist, and opens the vault through `obsidian://open?path=…` (or `obsidian://choose-vault` while Obsidian does not know the vault yet).
+
+| Flag | Effect |
+|---|---|
+| `--vault <path>` | Folder to use; default `.test-vault/` in the repo (git-ignored) |
+| `--reset` | Seed the notes and the plugin's `data.json` again; dated notes in `Journal/` that are not samples are deleted |
+| `--watch` | Rebuild on change in `src/`, `styles.css`, `manifest.json` and copy into the vault |
+| `--with-tasks`, `--with-hot-reload` | Download the latest release of obsidian-tasks-group/obsidian-tasks or pjeby/hot-reload; each file must answer 200 and be non-empty |
+| `--no-open`, `--help` | Do not start Obsidian; show the options |
+
+| Safety rule | How |
+|---|---|
+| Never a real vault | Writes only into a new or empty folder, or one holding the marker `.rollover-test-vault`; otherwise it stops with "Refusing …" and changes nothing. A folder given as a link, or a link inside the vault, is refused |
+| `--reset` stays inside | Only in a marked vault, only on the sample files and old dated notes in its `Journal/` |
+| No keys, no real data | Sample notes only; the settings check uses the dummy key `sk-test-000` |
+| No network by default | Only `--with-*` downloads |
+| No shell | `execFile` with a fixed program and fixed args: `process.execPath build.mjs`; `open` / `rundll32 url.dll,FileProtocolHandler` / `xdg-open` with the encoded URI |
+| Tests | `test/tool-01.js` runs it with `TEST_VAULT_SKIP_BUILD=1 --no-open --vault <tmpdir>`; no network, no Obsidian |
 
 ## 3. Work rules
 

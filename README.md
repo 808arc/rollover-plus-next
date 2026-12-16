@@ -109,6 +109,24 @@ What is new in each version is in the [changelog](CHANGELOG.md).
 
 The source is in `src/`. Run `npm install`, then `npm run build` to make `main.js`, the one file Obsidian loads. Commit both. `npm run check` builds again, confirms that `main.js` is up to date, and runs the tests.
 
+### Test vault
+
+`npm run test-vault` builds the plugin, puts it into a scratch vault with sample notes and opens that vault in Obsidian, for checks by hand. The vault is `.test-vault/` in the repository (git-ignored); `--vault <path>` picks another folder. Its `README.md` has the checklist: keyboard, mouse, text selection, typed dates and commands, drag, quick capture, Trail, the dummy-key settings flow and mobile.
+
+| Option | What it does |
+|---|---|
+| `--vault <path>` | Use this folder instead of `.test-vault/` |
+| `--reset` | Write the sample notes and the plugin's sample data again |
+| `--watch` | Rebuild when `src/`, `styles.css` or `manifest.json` change, and copy the result into the vault |
+| `--with-tasks` | Also install the Tasks plugin from its latest GitHub release |
+| `--with-hot-reload` | Also install Hot Reload, so Obsidian reloads the plugin after each copy |
+| `--no-open` | Do not open Obsidian; print the folder to open by hand |
+| `--help` | Show the options |
+
+Options go after `--`: `npm run test-vault -- --reset --watch --with-hot-reload`.
+
+Safety: it writes only into a folder that is new, empty, or holds the file `.rollover-test-vault`, which it leaves there; any other folder is refused, so a real vault is never touched. `--reset` works only in such a marked vault and deletes nothing outside it. The sample notes hold no real data and no keys. It goes online only with a `--with-*` option. It starts programs with `execFile`, a fixed program and fixed arguments (`open` on macOS, `rundll32 url.dll,FileProtocolHandler` on Windows, `xdg-open` on Linux) and no shell. If Obsidian does not open, use **Open folder as vault** with the printed path.
+
 `rollover-plus-agent-kit/` is a separate copy of the plan, tests and target code used for the 5.2 rewrite.
 
 ## Attribution and licence
