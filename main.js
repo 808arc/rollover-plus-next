@@ -4706,7 +4706,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     toggle("removeEmptyTodos", "Remove empty tasks in rollover", "Skip empty task boxes (and clean them from the source when moving).");
     toggle("rolloverChildren", "Roll over task children", "Move indented lines beneath a task together with it.");
     text("doneStatusMarkers", "Done status markers", "Checkbox characters that mean done. [-] always means dropped.", (v) => v || "xX-");
-    toggle("undoToast", "Undo link in notices", "Rollover, move and queue notices include a one-click undo.");
+    toggle("undoToast", "Undo link in notices", "Rollover, move and Inbox notices include a one-click undo.");
     toggle("holdScheduled", "Hold scheduled tasks", "A task with [scheduled:: date] later than the destination day stays put until due.");
     toggle("prioritySort", "Most important first", "Rolled tasks are ordered by [priority::]; equal ones keep their order.");
     new import_obsidian19.Setting(el).setHeading().setName("Typing");
@@ -4735,7 +4735,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     toggle("smartPriority", "Guess high priority from words", "Typed tasks that mention rent, tax, passport, urgent and similar get high priority unless you set one.");
     toggle(
       "moveToQueue",
-      "Move new checkboxes to the queue",
+      "Move new checkboxes to the Inbox",
       "A checkbox typed in note text moves under the Tasks heading of today's note. Indented subtasks stay."
     );
     text("captureFolders", "Capture from folders", "Blank = daily notes folder; / = whole vault; or a comma list, e.g. Journal, Inbox.", void 0, "Daily notes folder");
@@ -4748,14 +4748,14 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     toggle(
       "tasksHandover",
       "Finish tasks with the Tasks plugin",
-      "When Tasks is on, ticking in the queue lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
+      "When Tasks is on, ticking in the Inbox lets it write the dates and the next occurrence, by its own settings. Off uses the two options around this one."
     );
     toggle("completionStamp", "Completion date", "Finishing a task adds [completion:: date]. Repeating tasks always get it.");
-    new import_obsidian19.Setting(el).setHeading().setName("Queue block");
+    new import_obsidian19.Setting(el).setHeading().setName("Inbox block");
     text(
       "taskFile",
       "Task file",
-      "Typed checkboxes move here and the queue reads from here, so daily notes keep only text. Blank = tasks stay under today's Tasks heading.",
+      "Typed checkboxes move here and the Inbox reads from here, so daily notes keep only text. Blank = tasks stay under today's Tasks heading.",
       void 0,
       "Today's daily note"
     );
@@ -4766,17 +4766,17 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4))
     );
     toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
-    toggle("winsPanel", "Wins panel", "Show finished tasks beside the queue.");
+    toggle("winsPanel", "Wins panel", "Show finished tasks beside the Inbox.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     text("winSeconds", "Rotate wins", "Seconds until the next win comes up, when not all fit. 0 = never.", (v) => {
       const n = parseInt(v, 10) || 0;
       return n > 0 ? Math.max(5, n) : 0;
     });
-    toggle("inlineEditing", "Edit in the queue", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
-    toggle("queueRotation", "Later button", "Move a task down today's queue without changing the note.");
+    toggle("inlineEditing", "Edit in the Inbox", "Click a task's text to change it. Enter saves, Escape cancels; @dates and ! work.");
+    toggle("queueRotation", "Later button", "Move a task down today's Inbox without changing the note.");
     toggle("swipeGestures", "Swipe for later", "Swipe a task sideways to move it down. Needs the later button.");
     toggle("dropTasks", "Drop button", "Mark a task [-] so it stops rolling over.");
-    toggle("completeParent", "Finish the parent with its last subtask", "Ticking the last open subtask in the queue also finishes the task above it.");
+    toggle("completeParent", "Finish the parent with its last subtask", "Ticking the last open subtask in the Inbox also finishes the task above it.");
     toggle("winPhrases", "Win phrases", "Show a win's %%fx: outcome%% (or the LLM's phrase) instead of the task text.");
     toggle("tonePhrases", "Stock phrase for other wins", "Wins without an outcome show a fixed phrase in the win tone, such as Open loop closed.");
     dropdown("winTone", "Win tone", "Used by stock phrases and by the LLM.", WIN_TONES, () => this.display());
