@@ -2,6 +2,7 @@
 // None of it is in data.json, so a synced file from another device cannot change which program is started.
 import { Modal, Platform } from "obsidian";
 import { DEFAULTS } from "./defaults";
+import { checkEndpoint } from "./endpoint";
 
 // llmApiKeys: {provider: key}, each key only ever sent to its own provider. llmEndpointFor: the provider llmEndpoint was set for.
 // llmApiKey: older versions kept one key for all providers, kept here only so it never goes back into data.json.
@@ -134,10 +135,11 @@ export const withDevice = (Base) => class extends Base {
     const url = this.device?.pendingEndpoint;
     const id = this.device?.pendingFor;
     if (!url || id !== this.settings.llmProvider) return;
+    const refused = checkEndpoint(url);
     this.askingEndpoint ||= ask(this.app, {
       title: `Use this address for ${labelOf(id)}?`, yes: "Use it", code: `${hostOf(url)}\n${url}`,
       before: `The ${labelOf(id)} address below came from the synced plugin data, not from this device. Task text and your ${labelOf(id)} API key are sent to it.`,
-      after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address.",
+      after: `${refused.ok ? "" : `It will not be used even if you agree: ${refused.reason}. `}Use it only if you set it up yourself. Cancel goes back to the provider's own address.`,
     }).then((yes) => {
       if (yes) Object.assign(this.settings, { llmEndpoint: url, llmEndpointFor: id });
       delete this.device.pendingEndpoint;

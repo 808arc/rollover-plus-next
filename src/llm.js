@@ -1,6 +1,7 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
-import { Platform, requestUrl } from "obsidian";
+import { Notice, Platform, requestUrl } from "obsidian";
 import { keyFor, resolveCommand } from "./device";
+import { RefusedAddress, checkEndpoint } from "./endpoint";
 import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
 
 export const PROVIDERS = {
@@ -92,6 +93,7 @@ export class LLM {
     this.allowProgram = device.allowProgram || (async () => false); // (full path) => whether it may run on this device
     this.confirmEndpoint = device.confirmEndpoint || (async () => {}); // an address from synced data waits for the person
     this.warnedAt = 0;
+    this.refusedHosts = new Set(); // hosts already named in a notice this session
     this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
   }
@@ -133,6 +135,10 @@ export class LLM {
       const json = await this.post(endpoint, key ? { Authorization: `Bearer ${key}` } : {}, body);
       return parseJSON(json.choices?.[0]?.message?.content);
     } catch (error) {
+      if (error instanceof RefusedAddress && !this.refusedHosts.has(error.host)) {
+        this.refusedHosts.add(error.host);
+        new Notice(`Rollover Plus Next: LLM request ${error.message}. Nothing was sent; the offline result is used.`, 10000);
+      }
       if (Date.now() - this.warnedAt > 60000) {
         this.warnedAt = Date.now();
         console.warn(`Rollover Plus Next: LLM unavailable, using the offline result. ${error?.message || error}`);
@@ -150,12 +156,23 @@ export class LLM {
     return second && graphFaults(second).length < faults.length ? second : first; // what is still wrong is dropped by the checks
   }
 
-  async post(url, headers, body) {
+  // The one place requests are sent. The address is checked first, so a refused one never gets the key or the task text.
+  // requestUrl follows redirects itself and does not report where it ended up; only a 3xx it hands back can be checked here.
+  async post(address, headers, body) {
+    const target = checkEndpoint(address);
+    if (!target.ok) throw new RefusedAddress(target);
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0;) await this.sleep(left + Math.random() * 1000); // not all at once
       const res = await within(this.timeout, requestUrl({
-        url, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+        url: target.href, method: "POST", throw: false, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
       }));
+      if (res.status >= 300 && res.status < 400) { // not followed: the key would go along to wherever it points
+        const location = Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "location")?.[1];
+        let next = null;
+        try { next = location && checkEndpoint(new URL(location, target.href).href); } catch { /* no usable Location */ }
+        if (next && !next.ok) throw new RefusedAddress(next);
+        throw new Error(`HTTP ${res.status} redirect not followed`);
+      }
       if (res.status < 400) return res.json || {};
       const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1000 || 0;
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);

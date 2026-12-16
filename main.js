@@ -1040,6 +1040,30 @@ var import_obsidian7 = require("obsidian");
 
 // src/device.js
 var import_obsidian6 = require("obsidian");
+
+// src/endpoint.js
+var loopback = (hostname) => hostname === "localhost" || hostname === "localhost." || hostname === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(hostname);
+function checkEndpoint(address) {
+  let url;
+  try {
+    url = new URL(String(address ?? "").trim());
+  } catch {
+    return { ok: false, host: "", reason: "it is not a full web address (https://…)" };
+  }
+  const host = url.host;
+  if (url.protocol !== "https:" && url.protocol !== "http:") return { ok: false, host, reason: `${url.protocol} addresses are not allowed; use https://` };
+  if (url.username || url.password) return { ok: false, host, reason: "it has a user name before @" };
+  if (url.protocol === "http:" && !loopback(url.hostname)) return { ok: false, host, reason: "http:// is unencrypted; use https:// (http:// is allowed for this computer only)" };
+  return { ok: true, host, href: url.href };
+}
+var RefusedAddress = class extends Error {
+  constructor({ host, reason }) {
+    super(`not sent to ${host || "this address"}: ${reason}`);
+    this.host = host;
+  }
+};
+
+// src/device.js
 var DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
 var TEXT_ONLY = ["llmCliCommand", "llmEndpoint", "llmParkedKey"];
 var DEVICE_KEY = "rollover-plus-next-device";
@@ -1168,13 +1192,14 @@ var withDevice = (Base) => class extends Base {
     const url = this.device?.pendingEndpoint;
     const id = this.device?.pendingFor;
     if (!url || id !== this.settings.llmProvider) return;
+    const refused = checkEndpoint(url);
     this.askingEndpoint ||= ask(this.app, {
       title: `Use this address for ${labelOf2(id)}?`,
       yes: "Use it",
       code: `${hostOf(url)}
 ${url}`,
       before: `The ${labelOf2(id)} address below came from the synced plugin data, not from this device. Task text and your ${labelOf2(id)} API key are sent to it.`,
-      after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address."
+      after: `${refused.ok ? "" : `It will not be used even if you agree: ${refused.reason}. `}Use it only if you set it up yourself. Cancel goes back to the provider's own address.`
     }).then((yes) => {
       if (yes) Object.assign(this.settings, { llmEndpoint: url, llmEndpointFor: id });
       delete this.device.pendingEndpoint;
@@ -1296,6 +1321,7 @@ var LLM = class {
     this.confirmEndpoint = device.confirmEndpoint || (async () => {
     });
     this.warnedAt = 0;
+    this.refusedHosts = /* @__PURE__ */ new Set();
     this.timeout = 12e4;
     this.pausedUntil = 0;
   }
@@ -1343,6 +1369,10 @@ ${user}` }] }],
       const json = await this.post(endpoint, key ? { Authorization: `Bearer ${key}` } : {}, body);
       return parseJSON(json.choices?.[0]?.message?.content);
     } catch (error) {
+      if (error instanceof RefusedAddress && !this.refusedHosts.has(error.host)) {
+        this.refusedHosts.add(error.host);
+        new import_obsidian7.Notice(`Rollover Plus Next: LLM request ${error.message}. Nothing was sent; the offline result is used.`, 1e4);
+      }
       if (Date.now() - this.warnedAt > 6e4) {
         this.warnedAt = Date.now();
         console.warn(`Rollover Plus Next: LLM unavailable, using the offline result. ${error?.message || error}`);
@@ -1362,16 +1392,30 @@ Your last answer broke the rules:
 Return the whole answer again, corrected.`);
     return second && graphFaults(second).length < faults.length ? second : first;
   }
-  async post(url, headers, body) {
+  // The one place requests are sent. The address is checked first, so a refused one never gets the key or the task text.
+  // requestUrl follows redirects itself and does not report where it ended up; only a 3xx it hands back can be checked here.
+  async post(address, headers, body) {
+    const target = checkEndpoint(address);
+    if (!target.ok) throw new RefusedAddress(target);
     for (let tries = 0; ; tries++) {
       for (let left; (left = this.pausedUntil - Date.now()) > 0; ) await this.sleep(left + Math.random() * 1e3);
       const res = await within(this.timeout, (0, import_obsidian7.requestUrl)({
-        url,
+        url: target.href,
         method: "POST",
         throw: false,
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body)
       }));
+      if (res.status >= 300 && res.status < 400) {
+        const location = Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "location")?.[1];
+        let next = null;
+        try {
+          next = location && checkEndpoint(new URL(location, target.href).href);
+        } catch {
+        }
+        if (next && !next.ok) throw new RefusedAddress(next);
+        throw new Error(`HTTP ${res.status} redirect not followed`);
+      }
       if (res.status < 400) return res.json || {};
       const asked = Number(Object.entries(res.headers || {}).find(([k]) => k.toLowerCase() === "retry-after")?.[1]) * 1e3 || 0;
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
@@ -4334,12 +4378,22 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", void 0, provider.cli);
       return;
     }
-    new import_obsidian19.Setting(el).setName("Address").setDesc("Used with this provider only.").addText((t) => {
-      t.setPlaceholder(provider.endpoint).setValue(s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "").onChange((v) => {
+    const address = new import_obsidian19.Setting(el).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");
+    const where = address.descEl.createDiv({ cls: "rp-endpoint" });
+    const show = (v) => {
+      const r = checkEndpoint(v || provider.endpoint);
+      where.textContent = r.ok ? `Sends to ${r.host}` : `Not sent${r.host ? ` to ${r.host}` : ""}: ${r.reason}.`;
+      where.toggleClass("is-refused", !r.ok);
+    };
+    address.addText((t) => {
+      const value = s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "";
+      t.setPlaceholder(provider.endpoint).setValue(value).onChange((v) => {
         this.saveLater("llmEndpoint", v.trim());
         this.saveLater("llmEndpointFor", s.llmProvider);
+        show(v.trim());
       });
       t.inputEl.addEventListener("change", () => void this.saveTyped());
+      show(value);
     });
     text("llmModel", "Model", "", void 0, provider.model);
     const id = s.llmProvider;
@@ -4495,7 +4549,8 @@ RolloverPlusNextPlugin.helpers = {
   short,
   blockGuard,
   takeBack,
-  labelOf
+  labelOf,
+  checkEndpoint
 };
 var plugin_default = RolloverPlusNextPlugin;
 module.exports = module.exports.default;
