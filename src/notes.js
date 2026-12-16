@@ -3,11 +3,13 @@ import { TFile, TFolder, moment, normalizePath } from "obsidian";
 import { ISO } from "./defaults";
 
 const cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
+// Reads a private Obsidian object, which an update may remove or change: undefined instead of an error.
+const privateApi = (read) => { try { return read(); } catch { return undefined; } };
 
 export const withNotes = (Base) => class extends Base {
   dailyConfig() {
-    const periodic = this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily;
-    const core = this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
+    const periodic = privateApi(() => this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily);
+    const core = privateApi(() => this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options) || {};
     const o = periodic?.enabled ? periodic : core;
     const folder = cleanFolder(this.settings.dailyNoteFolder || o.folder);
     return { folder, blankFolder: cleanFolder(o.folder), format: o.format || ISO, template: (o.template || "").trim() };

@@ -574,10 +574,17 @@ function splitSubtasks(title) {
 // src/notes.js
 var import_obsidian4 = require("obsidian");
 var cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
+var privateApi = (read) => {
+  try {
+    return read();
+  } catch {
+    return void 0;
+  }
+};
 var withNotes = (Base) => class extends Base {
   dailyConfig() {
-    const periodic = this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily;
-    const core = this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
+    const periodic = privateApi(() => this.app.plugins?.getPlugin?.("periodic-notes")?.settings?.daily);
+    const core = privateApi(() => this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options) || {};
     const o = periodic?.enabled ? periodic : core;
     const folder = cleanFolder(this.settings.dailyNoteFolder || o.folder);
     return { folder, blankFolder: cleanFolder(o.folder), format: o.format || ISO, template: (o.template || "").trim() };
@@ -1770,10 +1777,10 @@ var import_obsidian10 = require("obsidian");
 // src/tasks-plugin.js
 var DATES = ["scheduled", "due", "start"];
 function finishWithTasks(app, file, task, markers) {
-  const api = app.plugins?.plugins?.["obsidian-tasks-plugin"]?.apiV1;
-  if (!api?.executeToggleTaskDoneCommand) return null;
   let text;
   try {
+    const api = app.plugins?.plugins?.["obsidian-tasks-plugin"]?.apiV1;
+    if (!api?.executeToggleTaskDoneCommand) return null;
     text = api.executeToggleTaskDoneCommand(task.raw, file.path);
   } catch (error) {
     console.warn("Rollover Plus Next: the Tasks plugin could not finish the task", error);
@@ -4409,7 +4416,12 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.registerCapture();
     this.registerEditorExtension?.(blockGuard());
     for (const event of ["file-open", "layout-change"]) {
-      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
+      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => {
+        try {
+          leaveBlock(this.app.workspace.activeEditor?.editor?.cm);
+        } catch {
+        }
+      }, 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian20.moment)())?.path && file.path !== this.taskFilePath()) return;

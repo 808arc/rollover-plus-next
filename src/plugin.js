@@ -88,7 +88,8 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.registerCapture();
     this.registerEditorExtension?.(blockGuard());
     for (const event of ["file-open", "layout-change"]) {
-      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => leaveBlock(this.app.workspace.activeEditor?.editor?.cm), 0)));
+      // editor.cm is private: if an update removes or changes it, the cursor is simply left where it is.
+      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => { try { leaveBlock(this.app.workspace.activeEditor?.editor?.cm); } catch { /* see above */ } }, 0)));
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || (file.path !== this.dailyNote(moment())?.path && file.path !== this.taskFilePath())) return;
