@@ -19,7 +19,7 @@ Trail is a map of your tasks, their tags and when you added them. Open it with t
 
 *The pictures show made-up example data, with an LLM turned on.*
 
-Trail is made from the [event log](settings.md#event-log). It is empty at first and grows as you use tasks, so keep **Record events** on. Trail never changes the text of your notes.
+Trail is made from the [event log](settings.md#history). It is empty at first and grows as you use tasks, so keep **Record events** on. Trail never changes the text of your notes.
 
 ## Look around
 

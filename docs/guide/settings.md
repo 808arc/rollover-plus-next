@@ -4,16 +4,19 @@
 
 Open **Settings > Rollover Plus Next**. These are all the settings, in the same order, with their defaults.
 
-- [Rollover](#rollover)
-- [Typing](#typing)
-- [Inbox block](#inbox-block)
-- [Event log](#event-log)
-- [LLM](#llm)
+- [Daily notes](#daily-notes): [rollover](#rollover) and [typing](#typing)
+- [Inbox](#inbox)
+- [History](#history)
+- [AI](#ai)
 - [Several devices](#several-devices)
 
 ![The settings tab of Rollover Plus Next](../images/settings.png)
 
-## Rollover
+## Daily notes
+
+The first part of this group is about rollover, the second about typing tasks. In the tab they are one list, in this order.
+
+### Rollover
 
 How this works: [Tasks and rollover](tasks-and-rollover.md).
 
@@ -22,7 +25,7 @@ How this works: [Tasks and rollover](tasks-and-rollover.md).
 | **Automatic rollover on daily note open** | Off | Brings in open tasks when you open today's daily note, once a day. |
 | **Automatic rollover source** | Yesterday | **Yesterday** looks only at yesterday's note. **Past week** looks at the seven most recent notes before today. |
 | **Daily note folder** | Empty | Empty means the folder from Daily notes or Periodic Notes. A warning appears here if the folder you typed does not exist. |
-| **Rollover to today source** | Yesterday | **Yesterday** here means your last daily note before today. **Past week** means the last seven. |
+| **Rollover to today source** | Last daily note | **Last daily note** is your last daily note before today, even if that is not yesterday. **Past week** means the last seven. Used by **Rollover to today**. |
 | **Roll over from heading** | All headings | Takes only tasks under this heading. The list comes from your daily template. |
 | **Roll over to heading** | `### ⭐ Tasks:` | Tasks go to the end of this section. If the note does not have it, the first heading with the word "task" is used, or the end of the note. **Auto-detect Tasks heading** always does that. |
 | **Delete tasks from source note** | On | Moves tasks. Off copies them. **Send selection to tomorrow** always moves. |
@@ -30,12 +33,12 @@ How this works: [Tasks and rollover](tasks-and-rollover.md).
 | **Roll over task children** | On | Moves the indented lines under a task with it. |
 | **Done status markers** | `xX-` | Marks that mean "done". `[-]` always means dropped. |
 | **Undo link in notices** | On | Shows **Undo** in messages. |
-| **Hold scheduled tasks** | On | A task with a later date stays hidden and does not move until that day. |
+| **Hold scheduled tasks** | On | A task with a later scheduled date does not move, and stays out of the Inbox, until that day. |
 | **Most important first** | On | Sorts moved tasks by priority. |
 
 If your template does not have the heading `### ⭐ Tasks:`, the setting shows it as "(saved setting)". This is fine.
 
-## Typing
+### Typing
 
 How this works: [Typing tasks](typing-tasks.md).
 
@@ -46,7 +49,7 @@ How this works: [Typing tasks](typing-tasks.md).
 | **Languages for date words** | `en, ru, uk, pl, he, es, de, fr` | [Languages](typing-tasks.md#languages) to check. English is always on. |
 | **Typed commands for held tasks** | On | Lets you type `cancel dentist` or `move dentist to friday`. |
 | **Guess high priority from words** | Off | Tasks with words such as rent, tax, passport or urgent get high priority, unless you set one. |
-| **Move new checkboxes to the Inbox** | On | Moves new tasks to the task file. Indented ones stay. |
+| **Move new checkboxes to the Inbox** | On | Moves new tasks to the task file, or under the Tasks heading of today's note if **Task file** is empty. Indented ones stay. |
 | **Capture from folders** | Empty | Where new checkboxes are read. See below. |
 | **Commas make subtasks** | On | Splits a task at its commas. |
 | **Repeating tasks** | On | Adds the next one when you finish a repeating task. |
@@ -67,13 +70,13 @@ Your daily notes and the task file always count, whatever you write here.
 - If Tasks skips a line, for example because of its global filter, this plugin finishes it in its own way.
 - A repeating subtask does not add a next one from the Inbox.
 
-## Inbox block
+## Inbox
 
 How this works: [Inbox and Wins](inbox-and-wins.md).
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Task file** | `RolloverPlus/Tasks.md` | Where tasks are kept. Empty means today's daily note. `.md` is added if you leave it out. |
+| **Task file** | `RolloverPlus/Tasks.md` | Where tasks are kept: typed tasks and tasks rolled over to today go here. Empty means today's daily note. `.md` is added if you leave it out. |
 | **Visible tasks** | 4 | How many tasks to show, from 1 to 99. `limit:` in a block goes before this. |
 | **Show the block** | On | Off leaves the block empty. |
 | **Wins panel** | On | Shows Wins beside the Inbox. |
@@ -87,23 +90,24 @@ How this works: [Inbox and Wins](inbox-and-wins.md).
 | **Win phrases** | On | Shows what got better: the result in `%%fx: ...%%`, the LLM's text, or a fixed text for the task's area. Off shows the task text. |
 | **Stock phrase for other wins** | Off | Wins without a result show a fixed text, such as `Open loop closed`. |
 | **Win tone** | Plain | The style of these texts: Plain, RPG / gamified, Warm / encouraging, or Custom prompt. |
-| **Custom win prompt** | A short example | Shown only for **Custom prompt**. Tells the LLM which style you want. |
+| **Custom win prompt** | A short example | Shown only for **Custom prompt**, while **Use an LLM** is on. Tells the LLM which style you want. |
 
-## Event log
+## History
 
 The log is a list of what happened to your tasks: added, changed, moved, put off, finished or dropped. [Trail](trail.md) is made from it. The log and your wins are kept in the plugin's `data.json`, the newest 5,000 of each.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Record events** | On | Keeps the log. Off stops new entries. Old ones stay. |
+| **Record events** | On | Keeps the log of tasks added, edited, rolled over, moved, put off, finished, dropped or reopened. Off stops new entries. Old ones stay. |
 | **Export folder** | `RolloverPlus` | Where exports and earlier versions of Trail are saved. |
 | **Trail** | On | Shows the icon and the commands for Trail. |
 | **Time in Trail** | On | Shows the time points when Trail opens. |
-| **Clear event log** | | Deletes the log, all wins, and all tags and saved versions of Trail. It asks for a second click. **This cannot be undone.** Your tasks stay in your notes. |
+| **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). Names already translated show without the LLM, and English needs none. **Rename everything** changes the names you already have, and needs **Use an LLM**. |
+| **Clear event log** | | Deletes the log, all wins, Trail's tags, links and names, its saved versions, and the task order you set by hand in the Inbox. It asks for a second click. **This cannot be undone.** Your tasks stay in your notes. |
 
 The command **Export event log (JSON)** saves the log and wins as `rollover-plus-log-YYYY-MM-DD.json` in the export folder. If you run it again the same day, the file is replaced.
 
-## LLM
+## AI
 
 How this works, and what is sent: [LLM](llm.md).
 
@@ -111,12 +115,11 @@ How this works, and what is sent: [LLM](llm.md).
 |---|---|---|
 | **Use an LLM** | Off | Off means nothing is sent. |
 | **Provider** | Offline (no LLM) | The service to use. Choosing one fills in its address and model. |
-| **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). **Rename everything** changes the names you already have. |
 | **Graph prompt** | Built-in rules | The rules for sorting tasks. The arrow brings the built-in rules back. |
 | **Address**, **Model** | From the provider | Change them if you need another address or model. |
 | **API key** | Empty | Your key from the provider, one per provider. It stays on this device: encrypted in Obsidian's secret storage on Obsidian 1.11.4 or later, plain text on older versions. Leave it empty for models on your own computer. |
 
-The last four rows are shown only when they are needed.
+Everything below **Use an LLM** is shown only while it is on; turning it on shows the rows at once. **Address**, **Model** and **API key** are shown only for a provider that has an address. **Trail language** is under [History](#history), because it works without the LLM.
 
 ## Several devices
 

@@ -72,4 +72,4 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **The arrow at the top** switches between newest first (↓) and oldest first (↑).
 - **To see them all,** click `+N`. They open in a window.
 
-To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#inbox-block).
+To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#inbox).

@@ -40,6 +40,7 @@ EP.toggleClass = function (c, v) { this.classList.toggle(c, !!v); };
 EP.addClass = function (...c) { this.classList.add(...c); };
 EP.removeClass = function (...c) { this.classList.remove(...c); };
 EP.setText = function (t) { this.textContent = t; };
+EP.toggle = function (show) { this.style.display = show ? "" : "none"; }; // Obsidian's HTMLElement.toggle
 dom.window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
 
 const notices = [];
@@ -166,6 +167,9 @@ function chain(extra = {}) {
       if (k in t) return t[k];
       if (k === "inputEl") return (t.inputEl = document.createElement("input"));
       if (k === "buttonEl") return (t.buttonEl = document.createElement("button"));
+      if (k === "onChange") return (fn) => { t.changed = fn; return obj; };
+      if (k === "setValue") return (v) => { t.value = v; return obj; };
+      if (k === "addOptions") return (o) => { t.options = { ...t.options, ...o }; return obj; };
       return () => obj;
     },
   });
@@ -174,9 +178,12 @@ function chain(extra = {}) {
 class Setting {
   constructor(el) { this.settingEl = el.createDiv({ cls: "setting-item" }); this.descEl = this.settingEl.createDiv(); }
   setName(n) { this.settingEl.dataset.name = typeof n === "string" ? n : ""; return this; }
-  setDesc() { return this; } setHeading() { return this; } setClass() { return this; }
-  addToggle(f) { f(chain()); return this; } addText(f) { f(chain()); return this; }
-  addTextArea(f) { f(chain()); return this; } addDropdown(f) { f(chain()); return this; }
+  // The description is kept in data-desc, the control (with its onChange) on settingEl.control.
+  setDesc(d) { this.settingEl.dataset.desc = typeof d === "string" ? d : d?.textContent ?? ""; return this; }
+  setHeading() { this.settingEl.classList.add("setting-item-heading"); return this; } setClass() { return this; }
+  add(f) { const c = chain(); f(c); this.settingEl.control ||= c; return this; }
+  addToggle(f) { return this.add(f); } addText(f) { return this.add(f); }
+  addTextArea(f) { return this.add(f); } addDropdown(f) { return this.add(f); }
   addButton(f) { f(chain()); return this; } addExtraButton(f) { f(chain()); return this; }
 }
 
