@@ -85,7 +85,7 @@ jobs:
           action="$(BUMPED="$bumped" TAG_SHA="$tag_sha" RELEASE_EXISTS="$exists" node tools/release-bump.mjs decide)"
           echo "v$version: bumped=$bumped tag=${tag_sha:-none} release=$exists -> $action"
           if [ "$action" = fail ]; then
-            echo "::error::Tag v$version exists on ${tag_sha:-nothing} but main is at $HEAD_SHA and the release is missing. Look at the tag before releasing again."
+            echo "::error::Cannot release v$version: tag on ${tag_sha:-nothing}, main at $HEAD_SHA, release exists: $exists. Look at the tag and release before releasing again."
             exit 1
           fi
           if [ "$action" = skip ]; then

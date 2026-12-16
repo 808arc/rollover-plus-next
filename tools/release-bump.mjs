@@ -95,14 +95,15 @@ export function releaseOfSubject(subject) {
 //   releaseExists: a GitHub release for the tag exists
 // create:  push the commit and the tag together (--atomic), then publish
 // publish: the tag is on this commit but its release is missing (an earlier run failed after the push)
-// skip:    the version is already released; nothing is pushed or published
+// skip:    the tag is on this commit and released (a queued run after the release); nothing to do
 // fail:    state nobody can explain (a tag on another commit, a Release commit without its tag, a release
 //          without its tag): stop and look
 export function decide({ bumped, headSha, tagSha, releaseExists }) {
   if (!tagSha) return bumped && !releaseExists ? "create" : "fail";
-  if (releaseExists) return "skip";
-  if (!bumped && tagSha === headSha) return "publish";
-  return "fail";
+  // A tag on any other commit is never "already released": a bumped commit is new, so its tag cannot exist yet,
+  // and skipping here would make every later merge release nothing.
+  if (bumped || tagSha !== headSha) return "fail";
+  return releaseExists ? "skip" : "publish";
 }
 
 export function release({ dir = process.cwd(), level, version, title } = {}) {

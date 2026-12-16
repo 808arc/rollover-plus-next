@@ -183,7 +183,8 @@ const EMPTY = "# Changelog\n\n## Unreleased\n\n## 5.6.0\n\n- Old notes.\n";
       [{ bumped: true, headSha: H, tagSha: "", releaseExists: true }, "fail"],      // a release without its tag
       [{ bumped: false, headSha: H, tagSha: H, releaseExists: false }, "publish"],  // pushed, Publish failed: re-run publishes
       [{ bumped: false, headSha: H, tagSha: H, releaseExists: true }, "skip"],      // a queued run after the release
-      [{ bumped: true, headSha: H, tagSha: O, releaseExists: true }, "skip"],       // version already out
+      [{ bumped: true, headSha: H, tagSha: O, releaseExists: true }, "fail"],       // next version already tagged and released elsewhere: never a silent skip
+      [{ bumped: false, headSha: H, tagSha: O, releaseExists: true }, "fail"],      // Release commit whose tag and release sit on another commit
       [{ bumped: true, headSha: H, tagSha: O, releaseExists: false }, "fail"],      // stray tag on another commit
       [{ bumped: false, headSha: H, tagSha: O, releaseExists: false }, "fail"],     // tag moved away from the Release commit
       [{ bumped: false, headSha: H, tagSha: "", releaseExists: false }, "fail"],    // Release commit without its tag
