@@ -1032,8 +1032,8 @@ function takeBack(before, after, now) {
   const { lines, nl } = splitLines(now);
   const base = splitLines(after).lines;
   const since = diff(base, lines);
-  const same2 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
-  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same2(s, u)));
+  const same3 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
+  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same3(s, u)));
   if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
   const out = [...base];
   for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
@@ -1074,7 +1074,17 @@ var TEXT_ONLY = ["llmEndpoint", "llmParkedKey"];
 var RETIRED = ["llmBridgeMode", "llmCliCommand"];
 var RETIRED_DEVICE = ["llmCliCommand", "approved"];
 var DEVICE_KEY = "rollover-plus-next-device";
-var withoutDevice = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => !DEVICE_ONLY.includes(k)));
+var ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+var secretId = (tag, name) => ID.test(`${tag}-${name}`) ? `rollover-plus-next-${tag}-${name}` : "";
+var newTag = () => Math.random().toString(36).slice(2, 10) || "vault";
+var PARKED = "parked-key";
+var keyName = (provider) => `key-${provider}`;
+var without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+var withoutDevice = (settings) => {
+  const out = without(settings, DEVICE_ONLY);
+  if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
+  return out;
+};
 var AskModal = class extends import_obsidian6.Modal {
   constructor(app, { title, before, code, after, yes }, done) {
     super(app);
@@ -1111,21 +1121,82 @@ var hostOf = (url) => {
     return String(url);
   }
 };
+var withKey = (keys, provider, key) => keysOf(Object.fromEntries([...Object.entries(keysOf(keys)), [provider, key]]));
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var withDevice = (Base) => class extends Base {
   deviceStore() {
     const app = this.app;
     if (app.loadLocalStorage && app.saveLocalStorage) return { load: (k) => app.loadLocalStorage(k), save: (k, v) => app.saveLocalStorage(k, v) };
     return null;
   }
+  // Obsidian's secret storage (1.11.4+), or null.
+  secretStore() {
+    const secrets = this.app.secretStorage;
+    return secrets && typeof secrets.getSecret === "function" && typeof secrets.setSecret === "function" ? secrets : null;
+  }
+  // Where API keys are kept: "secret" (Obsidian's secret storage), "device" (this device, unencrypted), "synced" (data.json).
+  keyHome() {
+    if (!this.deviceStore()) return "synced";
+    return this.secretStore() ? "secret" : "device";
+  }
+  // A secret by name, "" when there is none or it cannot be read.
+  readSecret(tag, name) {
+    const id = typeof tag === "string" && secretId(tag, name);
+    try {
+      const v = id && this.secretStore()?.getSecret(id);
+      return typeof v === "string" ? v : "";
+    } catch {
+      return "";
+    }
+  }
+  // Writes a secret; true only if it reads back the same.
+  writeSecret(tag, name, value) {
+    const id = secretId(tag, name), secrets = this.secretStore();
+    if (!id || !secrets) return false;
+    try {
+      secrets.setSecret(id, value);
+      return (secrets.getSecret(id) || "") === value;
+    } catch (error) {
+      console.warn("Rollover Plus Next: secret not saved", error);
+      return false;
+    }
+  }
+  // The device record as stored: each key that reads back from the secret storage is left out of it.
+  // secretKeys: providers whose key is a secret; secretParked: the parked key is.
+  sealed(device) {
+    const record = { ...device };
+    if (!this.secretStore()) return record;
+    const tag = typeof device.secretTag === "string" && ID.test(device.secretTag) ? device.secretTag : newTag();
+    const plain2 = {}, inSecrets = [];
+    for (const [provider, key] of Object.entries(keysOf(device.llmApiKeys))) {
+      if (this.writeSecret(tag, keyName(provider), key)) inSecrets.push(provider);
+      else plain2[provider] = key;
+    }
+    for (const provider of device.secretKeys || []) if (!inSecrets.includes(provider)) this.writeSecret(tag, keyName(provider), "");
+    const parked = typeof device.llmParkedKey === "string" ? device.llmParkedKey : "";
+    const parkedSealed = Boolean(parked) && this.writeSecret(tag, PARKED, parked);
+    if (!parked && device.secretParked) this.writeSecret(tag, PARKED, "");
+    return { ...record, secretTag: tag, llmApiKeys: plain2, secretKeys: inSecrets, llmParkedKey: parkedSealed ? "" : parked, secretParked: parkedSealed };
+  }
+  // The device record with the keys from the secret storage put back. A key also in the record is newer (typed on an older Obsidian).
+  unsealed(record) {
+    const tag = record.secretTag;
+    const fromSecrets = Object.fromEntries((Array.isArray(record.secretKeys) ? record.secretKeys : []).map((p) => [p, this.readSecret(tag, keyName(p))]));
+    const parked = typeof record.llmParkedKey === "string" && record.llmParkedKey ? record.llmParkedKey : record.secretParked ? this.readSecret(tag, PARKED) : "";
+    return { ...record, llmApiKeys: keysOf({ ...keysOf(fromSecrets), ...keysOf(record.llmApiKeys) }), llmParkedKey: parked };
+  }
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
   // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`), for the provider chosen then (`pendingFor`).
   // `preset`: the chosen provider's own address; none for offline.
   loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
-    let local = store?.load(DEVICE_KEY);
-    const first = !local || typeof local !== "object";
+    const raw = store?.load(DEVICE_KEY);
+    const first = !raw || typeof raw !== "object";
+    let local = first ? null : this.unsealed(raw);
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
+      const legacy = saved.settings?.llmApiKey;
+      if (!(typeof local.llmApiKey === "string" && local.llmApiKey) && typeof legacy === "string") local.llmApiKey = legacy;
       const endpoint = local.llmEndpoint;
       if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
       delete local.llmEndpointFor;
@@ -1142,7 +1213,12 @@ var withDevice = (Base) => class extends Base {
     this.settings.llmApiKeys = shared && preset && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
-    if (retired || first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
+    if (first && store) {
+      this.device.unconfirmedKeys = Object.keys(this.settings.llmApiKeys);
+      this.device.parkedUnconfirmed = Boolean(this.settings.llmParkedKey);
+    }
+    const plain2 = !first && this.secretStore() && (Object.keys(keysOf(raw.llmApiKeys)).length || raw.llmParkedKey);
+    if (retired || first || plain2 || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
   }
   // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
@@ -1157,20 +1233,71 @@ var withDevice = (Base) => class extends Base {
       delete this.device.pendingFor;
     }
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
+    this.warnPlainKeys();
     const store = this.deviceStore();
     if (!store) return false;
     try {
-      store.save(DEVICE_KEY, this.device);
-      return JSON.stringify(store.load(DEVICE_KEY)) === JSON.stringify(this.device);
+      const record = this.sealed(this.device);
+      store.save(DEVICE_KEY, record);
+      if (!same(store.load(DEVICE_KEY), record)) return false;
+      if ("secretTag" in record) Object.assign(this.device, { secretTag: record.secretTag, secretKeys: record.secretKeys, secretParked: record.secretParked });
+      return true;
     } catch (error) {
       console.warn("Rollover Plus Next: device settings not saved", error);
       return false;
     }
   }
+  // Once per device (per session before 1.8.7): keys are kept unencrypted when Obsidian has no secret storage.
+  warnPlainKeys() {
+    const home = this.keyHome();
+    if (home === "secret" || this.device.plainKeysWarned) return;
+    if (!Object.keys(keysOf(this.settings.llmApiKeys)).length && !this.settings.llmParkedKey) return;
+    this.device.plainKeysWarned = true;
+    new import_obsidian6.Notice(home === "synced" ? "Rollover Plus Next: Your LLM API key is saved unencrypted in the plugin's data.json, which syncs with the vault. Update Obsidian to keep it on this device only." : "Rollover Plus Next: Your LLM API key is saved unencrypted on this device. Update Obsidian to 1.11.4 or later to keep it in its secret storage.");
+  }
+  // The person typed this provider's key here: it is theirs, nothing to confirm.
+  trustKey(provider) {
+    if (this.device?.unconfirmedKeys) this.device.unconfirmedKeys = this.device.unconfirmedKeys.filter((p) => p !== provider);
+  }
+  // The key from before SEC-02 goes to the first provider the person picks that has none. One from synced data.json still waits for a yes.
+  giveParkedKey(provider) {
+    const s = this.settings;
+    if (!s.llmParkedKey || keyFor(s.llmApiKeys, provider)) return;
+    s.llmApiKeys = withKey(s.llmApiKeys, provider, s.llmParkedKey);
+    s.llmParkedKey = "";
+    if (this.device?.parkedUnconfirmed) this.device.unconfirmedKeys = [...this.device.unconfirmedKeys || [], provider];
+    if (this.device) this.device.parkedUnconfirmed = false;
+  }
+  // A key that came from synced data.json is used only once the person agrees; Cancel removes it from this device.
+  async confirmKey(labelOf2 = (id) => id) {
+    const id = this.settings.llmProvider;
+    if (!this.device?.unconfirmedKeys?.includes(id)) return;
+    const key = keyFor(this.settings.llmApiKeys, id);
+    if (!key) return this.trustKey(id);
+    const name = labelOf2(id);
+    this.askingKey ||= ask(this.app, {
+      title: `Use this API key for ${name}?`,
+      yes: "Use it",
+      code: `…${key.slice(-4)}`,
+      before: `This ${name} API key came from the synced plugin data, not from this device. Whoever owns the key can see what is sent with it, task text included.`,
+      after: "Use it only if it is your own key. Cancel removes it from this device; you can enter your key in Settings → LLM."
+    }).then((yes) => {
+      if (!yes && keyFor(this.settings.llmApiKeys, id) === key) this.settings.llmApiKeys = keysOf(without(this.settings.llmApiKeys, [id]));
+      this.trustKey(id);
+      this.askingKey = null;
+      this.keepDevice();
+    });
+    await this.askingKey;
+  }
   // An address taken over from data.json is used only once the person agrees; until then nothing is sent.
   // It is for the provider chosen when it came; another provider never uses it, so it is not asked about then.
   // labelOf: provider id → name shown in the question.
+  // The key is confirmed after it, the same way (confirmKey).
   async confirmEndpoint(labelOf2 = (id) => id) {
+    await this.confirmAddress(labelOf2);
+    await this.confirmKey(labelOf2);
+  }
+  async confirmAddress(labelOf2) {
     const url = this.device?.pendingEndpoint;
     const id = this.device?.pendingFor;
     if (!url || id !== this.settings.llmProvider) return;
@@ -1527,15 +1654,15 @@ function mergeState(a = {}, b = {}) {
     cleared
   };
 }
-var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
   absorb(data) {
     const { _state, features, ...saved } = data || {};
-    for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && !RETIRED.includes(k) && same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
+    for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && !RETIRED.includes(k) && same2(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
     this.savedSettings = structuredClone(this.settings);
     Object.assign(this.state, mergeState(_state, this.state));
-    return !same(mergeState(_state), mergeState(this.state));
+    return !same2(mergeState(_state), mergeState(this.state));
   }
   // Brings wins back if a sync replaced data.json while Obsidian was closed.
   restoreLocal() {
@@ -1543,7 +1670,7 @@ var withSync = (Base) => class extends Base {
     if (!local) return;
     const before = mergeState(this.state);
     Object.assign(this.state, mergeState(this.state, local));
-    if (!same(before, mergeState(this.state))) this.saveSoon();
+    if (!same2(before, mergeState(this.state))) this.saveSoon();
   }
   keepLocal() {
     try {
@@ -2522,7 +2649,7 @@ var sameStem = (a, b) => {
 };
 function fitTasks(query, items) {
   const q = words2(query);
-  const share = (title, same2) => q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
+  const share = (title, same3) => q.filter((a) => title.some((b) => same3(a, b))).length / (q.length || 1);
   return items.map((item) => {
     const title = words2(item.title);
     return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: q.length > 0 && share(title, (a, b) => a === b) === 1 };
@@ -2826,14 +2953,14 @@ ${t.key}` : t.key;
     }
     const dest = target || await this.ensureDailyNote((0, import_obsidian13.moment)());
     const added = await this.addTasks(dest, block), removed = { file, content: before };
-    const without = (text) => {
+    const without2 = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
       if (at >= 0) now.splice(at, block.length);
       return removed.after = now.join(nl);
     };
-    if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
-    else await this.app.vault.process(file, without);
+    if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without2(editor.getValue())));
+    else await this.app.vault.process(file, without2);
     this.log("moved", typed, dest, { from: file.path });
     this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
     return dest;
@@ -3556,17 +3683,17 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
       ];
     }
     if (node.type === "Task") {
-      const same2 = node.meta.tasks;
-      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same2.map((t) => t.key) });
+      const same3 = node.meta.tasks;
+      const again = redo("Redo with LLM", { tags: true, wins: true, keys: same3.map((t) => t.key) });
       if (node.meta.wins && plugin.settings.winPhrases) again.push(...redo("New phrase", { wins: true, keys: [...new Set(node.meta.wins.map((w) => w.key))] }));
-      again.push(...same2.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
+      again.push(...same3.filter((t) => links[t.key]?.fixed?.same).map((t) => [`Separate ${t.title}`, () => plugin.splitTask(t.key)]));
       if (ownTag(node.label)) return again;
       const { area, spends } = categorize(node.label, key, links, topics);
       const mine = subjectsOf(node.label, key, links, topics);
       return [
         ["Area…", async () => {
           const to = await pick(app, [...areas, { text: "None", area: null }], "This task is about…");
-          if (to) for (const t of same2) plugin.fixTask(t.key, t.title, { area: to.area });
+          if (to) for (const t of same3) plugin.fixTask(t.key, t.title, { area: to.area });
         }],
         ["Tags…", async () => {
           const known = others().map((id) => ({ text: `${mine.includes(id) ? "Remove" : "Add"} ${tagName(id)}`, id })).sort((a, b) => mine.includes(b.id) - mine.includes(a.id));
@@ -3576,9 +3703,9 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
           });
           if (!tag) return;
           const under = tag.isNew && !area ? (await pick(app, areas, `${tag.id} belongs to…`))?.area : area;
-          if (!tag.isNew || under) for (const t of same2) plugin.toggleSubject(t.key, t.title, tag.id, under);
+          if (!tag.isNew || under) for (const t of same3) plugin.toggleSubject(t.key, t.title, tag.id, under);
         }],
-        [spends ? "Not an expense" : "Mark as expense", () => same2.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
+        [spends ? "Not an expense" : "Mark as expense", () => same3.forEach((t) => plugin.fixTask(t.key, t.title, { spends: !spends }))],
         ...again
       ];
     }
@@ -4285,10 +4412,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       async (id2) => {
         const p = PROVIDERS[id2];
         Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id2, llmModel: p.model || "" });
-        if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id2)) {
-          s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id2, s.llmParkedKey]]));
-          s.llmParkedKey = "";
-        }
+        if (p.endpoint) this.plugin.giveParkedKey(id2);
         await this.plugin.save();
         await this.display();
       }
@@ -4340,9 +4464,17 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     });
     text("llmModel", "Model", "", void 0, provider.model);
     const id = s.llmProvider;
-    new import_obsidian19.Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.`).addText((t) => {
+    const kept = {
+      secret: "Kept in Obsidian's secret storage on this device, not in the synced data.json.",
+      device: "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
+      synced: "Stored as plain text in the synced data.json: this version of Obsidian cannot keep it on this device only."
+    }[this.plugin.keyHome()];
+    new import_obsidian19.Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. ${kept} Leave blank for local models.`).addText((t) => {
       t.inputEl.type = "password";
-      t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]]))));
+      t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => {
+        this.plugin.trustKey(id);
+        return save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]])));
+      });
     });
   }
   // First click arms the button for three seconds, the second clears.

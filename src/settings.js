@@ -159,10 +159,7 @@ export class RolloverSettingTab extends PluginSettingTab {
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];
         Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id, llmModel: p.model || "" });
-        if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id)) { // the key from before SEC-02, picked by the person
-          s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, s.llmParkedKey]]));
-          s.llmParkedKey = "";
-        }
+        if (p.endpoint) this.plugin.giveParkedKey(id); // the key from before SEC-02, picked by the person
         await this.plugin.save();
         await this.display();
       });
@@ -199,10 +196,18 @@ export class RolloverSettingTab extends PluginSettingTab {
     });
     text("llmModel", "Model", "", undefined, provider.model);
     const id = s.llmProvider;
-    new Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.`)
+    const kept = {
+      secret: "Kept in Obsidian's secret storage on this device, not in the synced data.json.",
+      device: "Stored as plain text on this device only, not in the synced data.json. Obsidian 1.11.4 or later keeps it encrypted.",
+      synced: "Stored as plain text in the synced data.json: this version of Obsidian cannot keep it on this device only.",
+    }[this.plugin.keyHome()];
+    new Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. ${kept} Leave blank for local models.`)
       .addText((t) => {
         t.inputEl.type = "password";
-        t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]]))));
+        t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => {
+          this.plugin.trustKey(id); // typed here
+          return save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]])));
+        });
       });
   }
 

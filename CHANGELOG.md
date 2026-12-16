@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- **API keys are encrypted in Obsidian's secret storage** on Obsidian 1.11.4 or later. Before, they were plain text on this device. Keys you already have move there by themselves the next time the plugin loads; the plain copy is removed only after the key reads back from the secret storage. On older Obsidian versions keys stay plain text on this device, and a message tells you once. Before Obsidian 1.8.7 they stay in `data.json`, and the message says so each time Obsidian starts. Going back to an earlier plugin version loses the stored keys: enter them again there.
+- **A key found in the synced `data.json` is used only after you confirm it.** Anyone who can write to your vault could put their own key there and see what is sent with it. The first time such a key would be used, you are asked about it, with its last four characters; **Cancel** removes it from this device. If you already use an LLM with a key, you are asked once too: 5.6.0 and earlier kept the key in `data.json`, and the plugin cannot tell your key from a planted one. Keys you type in settings are never asked about.
+- A key left in the old 1.0 `settings` block of `data.json` is now moved to this device like any other key and removed from `data.json`. Before, it stayed there and was synced.
+
 ### Removed
 
 - **The command-line bridge for Claude Code and Google Antigravity** (the **Connection** and **Command** settings). The plugin no longer starts any program on your computer. If you used it, the provider stays selected and goes through its local HTTP bridge (`127.0.0.1:8787` for Claude Code, `127.0.0.1:8899` for Google Antigravity), and a message tells you once. You can also choose Anthropic or an OpenAI-compatible provider. The stored command and the programs you had allowed to run are deleted from this device.

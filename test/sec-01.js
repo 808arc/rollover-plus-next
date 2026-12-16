@@ -147,6 +147,9 @@ const pick = (s) => ({ ...Object.fromEntries(DEVICE.map((k) => [k, s[k]])), llmA
     assert.strictEqual(opened.length, 1, "asked");
     assert.ok(opened[0].contentEl.textContent.includes("openrouter.ai"));
     press(opened[0], "Cancel");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 2, "then the key from data.json is asked about (SEC-05)");
+    press(opened[1], "Use it");
     await call;
     assert.ok(reply.calls.every((r) => !r.url.includes("openrouter.ai")), "the key never went there");
   });

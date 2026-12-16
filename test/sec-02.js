@@ -58,6 +58,12 @@ const ask = async (plugin) => {
   assert.strictEqual(calls.length, 1, "one request");
   return calls[0];
 };
+// SEC-05: a key that came from synced data.json is used once the person agrees to it. These tests agree.
+const agree = async (plugin) => {
+  const open = obsidian.Modal.prototype.open;
+  obsidian.Modal.prototype.open = function () { this.onOpen?.(); [...this.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Use it").click(); };
+  try { await plugin.confirmKey(); } finally { obsidian.Modal.prototype.open = open; }
+};
 const IDS = Object.keys(PROVIDERS);
 const keyOf = (id) => `sk-test-${id}-000`;
 const allKeys = () => Object.fromEntries(IDS.map((id) => [id, keyOf(id)]));
@@ -104,6 +110,7 @@ const authHeaders = (req) => Object.fromEntries(Object.entries(lower(req.headers
     const { app, plugin } = await setup({ llm: true, llmProvider: "openrouter", llmApiKey: "sk-test-old-000" });
     assert.deepStrictEqual(plugin.settings.llmApiKeys, { openrouter: "sk-test-old-000" });
     assert.ok(!("llmApiKey" in plugin.settings), "the shared key is gone");
+    await agree(plugin);
     let req = await ask(plugin);
     assert.strictEqual(lower(req.headers).authorization, "Bearer sk-test-old-000");
     await plugin.save();
@@ -140,6 +147,7 @@ const authHeaders = (req) => Object.fromEntries(Object.entries(lower(req.headers
 
   await t("synced switch: data.json changes the provider; the request uses that provider's key, address, or none", async () => {
     const { plugin } = await setup({ llm: true, llmProvider: "anthropic", llmApiKey: "sk-test-anthropic-000", llmEndpoint: PROVIDERS.anthropic });
+    await agree(plugin);
     await plugin.save();
     plugin._data = { ...plugin._data, llmProvider: "openai" };
     await plugin.onExternalSettingsChange();

@@ -1,5 +1,6 @@
 // What only this device decides: the LLM address and key.
 // None of it is in data.json, so a synced file from another device cannot change where task text and keys go.
+// Keys are kept in Obsidian's secret storage where it has one (1.11.4+); otherwise in this device's store, unencrypted.
 import { Modal, Notice } from "obsidian";
 import { DEFAULTS } from "./defaults";
 import { checkEndpoint } from "./endpoint";
@@ -14,8 +15,21 @@ export const RETIRED = ["llmBridgeMode", "llmCliCommand"];
 const RETIRED_DEVICE = ["llmCliCommand", "approved"]; // the command and the programs approved to run
 const DEVICE_KEY = "rollover-plus-next-device";
 
-// data.json without what stays on this device.
-export const withoutDevice = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => !DEVICE_ONLY.includes(k)));
+// Secrets are named rollover-plus-next-<tag>-<name>; Obsidian takes lowercase letters, digits and dashes only.
+// The tag is this vault's, kept in the device record, in case Obsidian shares one secret storage between vaults.
+const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const secretId = (tag, name) => (ID.test(`${tag}-${name}`) ? `rollover-plus-next-${tag}-${name}` : "");
+const newTag = () => Math.random().toString(36).slice(2, 10) || "vault"; // a name, not a secret
+const PARKED = "parked-key";
+const keyName = (provider) => `key-${provider}`;
+
+const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+// data.json without what stays on this device, also out of the 1.0 `settings` block that is saved back with it.
+export const withoutDevice = (settings) => {
+  const out = without(settings, DEVICE_ONLY);
+  if (out.settings && typeof out.settings === "object") out.settings = without(out.settings, [...DEVICE_ONLY, ...RETIRED]);
+  return out;
+};
 
 // Asks one yes/no question; closing the window counts as no.
 class AskModal extends Modal {
@@ -47,6 +61,8 @@ export const keysOf = (keys) => Object.fromEntries(Object.entries(keys && typeof
 // The key that may go to `provider`: its own, or none.
 export const keyFor = (keys, provider) => (keys && Object.hasOwn(keys, provider) && typeof keys[provider] === "string" ? keys[provider] : "");
 const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url); } };
+const withKey = (keys, provider, key) => keysOf(Object.fromEntries([...Object.entries(keysOf(keys)), [provider, key]]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const withDevice = (Base) => class extends Base {
   deviceStore() {
@@ -55,15 +71,76 @@ export const withDevice = (Base) => class extends Base {
     return null; // Obsidian before 1.8.7: still kept in data.json, but never taken over from a sync while running
   }
 
+  // Obsidian's secret storage (1.11.4+), or null.
+  secretStore() {
+    const secrets = this.app.secretStorage;
+    return secrets && typeof secrets.getSecret === "function" && typeof secrets.setSecret === "function" ? secrets : null;
+  }
+
+  // Where API keys are kept: "secret" (Obsidian's secret storage), "device" (this device, unencrypted), "synced" (data.json).
+  keyHome() {
+    if (!this.deviceStore()) return "synced";
+    return this.secretStore() ? "secret" : "device";
+  }
+
+  // A secret by name, "" when there is none or it cannot be read.
+  readSecret(tag, name) {
+    const id = typeof tag === "string" && secretId(tag, name);
+    try { const v = id && this.secretStore()?.getSecret(id); return typeof v === "string" ? v : ""; }
+    catch { return ""; }
+  }
+
+  // Writes a secret; true only if it reads back the same.
+  writeSecret(tag, name, value) {
+    const id = secretId(tag, name), secrets = this.secretStore();
+    if (!id || !secrets) return false;
+    try {
+      secrets.setSecret(id, value);
+      return (secrets.getSecret(id) || "") === value;
+    } catch (error) {
+      console.warn("Rollover Plus Next: secret not saved", error);
+      return false;
+    }
+  }
+
+  // The device record as stored: each key that reads back from the secret storage is left out of it.
+  // secretKeys: providers whose key is a secret; secretParked: the parked key is.
+  sealed(device) {
+    const record = { ...device };
+    if (!this.secretStore()) return record; // stays as it was; keys already in secrets come back with a newer Obsidian
+    const tag = typeof device.secretTag === "string" && ID.test(device.secretTag) ? device.secretTag : newTag();
+    const plain = {}, inSecrets = [];
+    for (const [provider, key] of Object.entries(keysOf(device.llmApiKeys))) {
+      if (this.writeSecret(tag, keyName(provider), key)) inSecrets.push(provider);
+      else plain[provider] = key;
+    }
+    for (const provider of device.secretKeys || []) if (!inSecrets.includes(provider)) this.writeSecret(tag, keyName(provider), ""); // cleared here
+    const parked = typeof device.llmParkedKey === "string" ? device.llmParkedKey : "";
+    const parkedSealed = Boolean(parked) && this.writeSecret(tag, PARKED, parked);
+    if (!parked && device.secretParked) this.writeSecret(tag, PARKED, "");
+    return { ...record, secretTag: tag, llmApiKeys: plain, secretKeys: inSecrets, llmParkedKey: parkedSealed ? "" : parked, secretParked: parkedSealed };
+  }
+
+  // The device record with the keys from the secret storage put back. A key also in the record is newer (typed on an older Obsidian).
+  unsealed(record) {
+    const tag = record.secretTag;
+    const fromSecrets = Object.fromEntries((Array.isArray(record.secretKeys) ? record.secretKeys : []).map((p) => [p, this.readSecret(tag, keyName(p))]));
+    const parked = typeof record.llmParkedKey === "string" && record.llmParkedKey ? record.llmParkedKey : record.secretParked ? this.readSecret(tag, PARKED) : "";
+    return { ...record, llmApiKeys: keysOf({ ...keysOf(fromSecrets), ...keysOf(record.llmApiKeys) }), llmParkedKey: parked };
+  }
+
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
   // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`), for the provider chosen then (`pendingFor`).
   // `preset`: the chosen provider's own address; none for offline.
   loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
-    let local = store?.load(DEVICE_KEY);
-    const first = !local || typeof local !== "object";
+    const raw = store?.load(DEVICE_KEY);
+    const first = !raw || typeof raw !== "object";
+    let local = first ? null : this.unsealed(raw);
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
+      const legacy = saved.settings?.llmApiKey; // 1.0 kept it in its settings block; 5.3 to 5.6 copied it out, newer ones did not
+      if (!(typeof local.llmApiKey === "string" && local.llmApiKey) && typeof legacy === "string") local.llmApiKey = legacy;
       const endpoint = local.llmEndpoint;
       if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
       delete local.llmEndpointFor; // data.json does not say which provider an address is for: the one it was checked against is
@@ -83,7 +160,14 @@ export const withDevice = (Base) => class extends Base {
     // Older versions set the address for the provider chosen then, which is the one chosen now.
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
-    if (retired || first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
+    // Keys found in synced data.json: anyone who can write that file could have put them there. Each is used only once
+    // the person agrees (confirmKey). Before 1.8.7 data.json is where this device keeps them, so they are not asked about.
+    if (first && store) {
+      this.device.unconfirmedKeys = Object.keys(this.settings.llmApiKeys);
+      this.device.parkedUnconfirmed = Boolean(this.settings.llmParkedKey);
+    }
+    const plain = !first && this.secretStore() && (Object.keys(keysOf(raw.llmApiKeys)).length || raw.llmParkedKey); // to move into secrets
+    if (retired || first || plain || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
 
@@ -97,21 +181,77 @@ export const withDevice = (Base) => class extends Base {
     if (!this.device) return false;
     if (this.settings.llmEndpoint) { delete this.device.pendingEndpoint; delete this.device.pendingFor; } // typed by hand
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
+    this.warnPlainKeys();
     const store = this.deviceStore();
     if (!store) return false;
     try {
-      store.save(DEVICE_KEY, this.device);
-      return JSON.stringify(store.load(DEVICE_KEY)) === JSON.stringify(this.device);
+      const record = this.sealed(this.device); // secrets first: the plain copy leaves only with a record that reads back
+      store.save(DEVICE_KEY, record);
+      if (!same(store.load(DEVICE_KEY), record)) return false;
+      if ("secretTag" in record) Object.assign(this.device, { secretTag: record.secretTag, secretKeys: record.secretKeys, secretParked: record.secretParked });
+      return true;
     } catch (error) {
       console.warn("Rollover Plus Next: device settings not saved", error); // storage full
       return false;
     }
   }
 
+  // Once per device (per session before 1.8.7): keys are kept unencrypted when Obsidian has no secret storage.
+  warnPlainKeys() {
+    const home = this.keyHome();
+    if (home === "secret" || this.device.plainKeysWarned) return;
+    if (!Object.keys(keysOf(this.settings.llmApiKeys)).length && !this.settings.llmParkedKey) return;
+    this.device.plainKeysWarned = true;
+    new Notice(home === "synced"
+      ? "Rollover Plus Next: Your LLM API key is saved unencrypted in the plugin's data.json, which syncs with the vault. Update Obsidian to keep it on this device only."
+      : "Rollover Plus Next: Your LLM API key is saved unencrypted on this device. Update Obsidian to 1.11.4 or later to keep it in its secret storage.");
+  }
+
+  // The person typed this provider's key here: it is theirs, nothing to confirm.
+  trustKey(provider) {
+    if (this.device?.unconfirmedKeys) this.device.unconfirmedKeys = this.device.unconfirmedKeys.filter((p) => p !== provider);
+  }
+
+  // The key from before SEC-02 goes to the first provider the person picks that has none. One from synced data.json still waits for a yes.
+  giveParkedKey(provider) {
+    const s = this.settings;
+    if (!s.llmParkedKey || keyFor(s.llmApiKeys, provider)) return;
+    s.llmApiKeys = withKey(s.llmApiKeys, provider, s.llmParkedKey);
+    s.llmParkedKey = "";
+    if (this.device?.parkedUnconfirmed) this.device.unconfirmedKeys = [...(this.device.unconfirmedKeys || []), provider];
+    if (this.device) this.device.parkedUnconfirmed = false;
+  }
+
+  // A key that came from synced data.json is used only once the person agrees; Cancel removes it from this device.
+  async confirmKey(labelOf = (id) => id) {
+    const id = this.settings.llmProvider;
+    if (!this.device?.unconfirmedKeys?.includes(id)) return;
+    const key = keyFor(this.settings.llmApiKeys, id);
+    if (!key) return this.trustKey(id);
+    const name = labelOf(id);
+    this.askingKey ||= ask(this.app, {
+      title: `Use this API key for ${name}?`, yes: "Use it", code: `…${key.slice(-4)}`,
+      before: `This ${name} API key came from the synced plugin data, not from this device. Whoever owns the key can see what is sent with it, task text included.`,
+      after: "Use it only if it is your own key. Cancel removes it from this device; you can enter your key in Settings → LLM.",
+    }).then((yes) => {
+      if (!yes && keyFor(this.settings.llmApiKeys, id) === key) this.settings.llmApiKeys = keysOf(without(this.settings.llmApiKeys, [id]));
+      this.trustKey(id);
+      this.askingKey = null;
+      this.keepDevice();
+    });
+    await this.askingKey;
+  }
+
   // An address taken over from data.json is used only once the person agrees; until then nothing is sent.
   // It is for the provider chosen when it came; another provider never uses it, so it is not asked about then.
   // labelOf: provider id → name shown in the question.
+  // The key is confirmed after it, the same way (confirmKey).
   async confirmEndpoint(labelOf = (id) => id) {
+    await this.confirmAddress(labelOf);
+    await this.confirmKey(labelOf);
+  }
+
+  async confirmAddress(labelOf) {
     const url = this.device?.pendingEndpoint;
     const id = this.device?.pendingFor;
     if (!url || id !== this.settings.llmProvider) return;

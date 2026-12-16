@@ -55,7 +55,9 @@ Requests that sort tasks also contain the names of your tags, so that the LLM ca
 
 To stop sending finished tasks, turn off **Win phrases**. To stop everything, turn off **Use an LLM**.
 
-**Your API key** is saved as plain text in the plugin's `data.json`. Be careful if you sync or share the `.obsidian` folder.
+**Your API key** stays on this device and is not synced. On Obsidian 1.11.4 or later it is encrypted in Obsidian's secret storage. On older versions it is plain text on this device, and a message tells you so once. Before Obsidian 1.8.7 it is plain text in the plugin's `data.json`: be careful if you sync or share the `.obsidian` folder.
+
+A key found in the synced `data.json` is used only after you confirm it. You see its last four characters; **Cancel** removes it from this device.
 
 ## Claude Code or Google Antigravity
 

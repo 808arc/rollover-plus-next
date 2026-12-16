@@ -85,7 +85,7 @@ Your tasks are kept in a normal note, `RolloverPlus/Tasks.md`. To keep them in y
 
 - **The plugin sends nothing over the network by default.** It only does so if you turn on **Use an LLM** (an AI model) and choose a provider. Then the text of your tasks is sent to that provider. See [what is sent](docs/guide/llm.md#what-is-sent).
 - **What is stored:** settings, a log of what happened to your tasks, and your wins are in the plugin's `data.json`. Earlier versions of Trail are files in your vault. See [Event log](docs/guide/settings.md#event-log).
-- **Your API key is plain text** in `data.json`. Be careful if you sync or share the `.obsidian` folder.
+- **Your API key stays on this device**, not in the synced `data.json`. On Obsidian 1.11.4 or later it is encrypted in Obsidian's secret storage; on older versions it is plain text on this device. Before Obsidian 1.8.7 it is plain text in `data.json`: be careful if you sync or share the `.obsidian` folder.
 
 ## Guide
 
