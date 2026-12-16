@@ -3,6 +3,7 @@ import { splitLines, headingLevels } from "./markdown";
 import { DATE_LANGUAGES } from "./date-words";
 import { GRAPH_PROMPT } from "./categories";
 import { PROVIDERS, WIN_TONES } from "./llm";
+import { keyFor, keysOf } from "./device";
 
 export class RolloverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
@@ -156,7 +157,11 @@ export class RolloverSettingTab extends PluginSettingTab {
     dropdown("llmProvider", "Provider", "Choosing one fills in its address and model.",
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];
-        Object.assign(s, { llmEndpoint: p.endpoint || "", llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id, llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id)) { // the key from before SEC-02, picked by the person
+          s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, s.llmParkedKey]]));
+          s.llmParkedKey = "";
+        }
         await this.plugin.save();
         await this.display();
       });
@@ -185,12 +190,17 @@ export class RolloverSettingTab extends PluginSettingTab {
       text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", undefined, provider.cli);
       return;
     }
-    text("llmEndpoint", "Address", "", undefined, provider.endpoint);
+    new Setting(el).setName("Address").setDesc("Used with this provider only.").addText((t) => {
+      t.setPlaceholder(provider.endpoint).setValue(s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "")
+        .onChange((v) => { this.saveLater("llmEndpoint", v.trim()); this.saveLater("llmEndpointFor", s.llmProvider); });
+      t.inputEl.addEventListener("change", () => void this.saveTyped());
+    });
     text("llmModel", "Model", "", undefined, provider.model);
-    new Setting(el).setName("API key").setDesc("Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.")
+    const id = s.llmProvider;
+    new Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.`)
       .addText((t) => {
         t.inputEl.type = "password";
-        t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
+        t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]]))));
       });
   }
 

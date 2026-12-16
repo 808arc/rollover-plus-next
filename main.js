@@ -319,7 +319,12 @@ var DEFAULTS = {
   llmBridgeMode: "http",
   llmCliCommand: "",
   llmEndpoint: "",
-  llmApiKey: "",
+  llmEndpointFor: "",
+  // the provider llmEndpoint was set for; another provider uses its own address
+  llmApiKeys: {},
+  // {provider: key}, on this device only
+  llmParkedKey: "",
+  // a key from before SEC-02 with no provider chosen; the first one picked in settings gets it
   llmModel: "",
   winTone: "clinical",
   graphPrompt: "",
@@ -1035,7 +1040,8 @@ var import_obsidian7 = require("obsidian");
 
 // src/device.js
 var import_obsidian6 = require("obsidian");
-var DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmApiKey"];
+var DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
+var TEXT_ONLY = ["llmCliCommand", "llmEndpoint", "llmParkedKey"];
 var DEVICE_KEY = "rollover-plus-next-device";
 var withoutDevice = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => !DEVICE_ONLY.includes(k)));
 function resolveCommand(command) {
@@ -1089,6 +1095,8 @@ var AskModal = class extends import_obsidian6.Modal {
   }
 };
 var ask = (app, question) => new Promise((resolve) => new AskModal(app, question, resolve).open());
+var keysOf = (keys) => Object.fromEntries(Object.entries(keys && typeof keys === "object" ? keys : {}).filter(([, v]) => typeof v === "string" && v));
+var keyFor = (keys, provider) => keys && Object.hasOwn(keys, provider) && typeof keys[provider] === "string" ? keys[provider] : "";
 var hostOf = (url) => {
   try {
     return new URL(url).host;
@@ -1103,7 +1111,8 @@ var withDevice = (Base) => class extends Base {
     return null;
   }
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
-  // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`).
+  // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`), for the provider chosen then (`pendingFor`).
+  // `preset`: the chosen provider's own address; none for offline.
   loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
     let local = store?.load(DEVICE_KEY);
@@ -1111,13 +1120,22 @@ var withDevice = (Base) => class extends Base {
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
       const endpoint = local.llmEndpoint;
-      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
+      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
+      delete local.llmEndpointFor;
     }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
+    for (const k of TEXT_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    const provider = this.settings.llmProvider;
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
-    for (const k of DEVICE_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    else if (typeof this.device.pendingFor !== "string") this.device.pendingFor = provider;
+    const shared = typeof local.llmApiKey === "string" ? local.llmApiKey : "";
+    const keys = keysOf(local.llmApiKeys);
+    if (shared && !preset) this.settings.llmParkedKey ||= shared;
+    this.settings.llmApiKeys = shared && preset && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
+    this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
+    delete this.settings.llmApiKey;
     this.denied = /* @__PURE__ */ new Set();
-    if (first) this.keepDevice();
+    if (first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
   }
   // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
@@ -1128,7 +1146,10 @@ var withDevice = (Base) => class extends Base {
   keepDevice() {
     if (!this.device) return false;
     if (this.device.llmCliCommand !== this.settings.llmCliCommand) this.denied?.clear();
-    if (this.settings.llmEndpoint) delete this.device.pendingEndpoint;
+    if (this.settings.llmEndpoint) {
+      delete this.device.pendingEndpoint;
+      delete this.device.pendingFor;
+    }
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
     const store = this.deviceStore();
     if (!store) return false;
@@ -1141,19 +1162,23 @@ var withDevice = (Base) => class extends Base {
     }
   }
   // An address taken over from data.json is used only once the person agrees; until then nothing is sent.
-  async confirmEndpoint() {
+  // It is for the provider chosen when it came; another provider never uses it, so it is not asked about then.
+  // labelOf: provider id → name shown in the question.
+  async confirmEndpoint(labelOf2 = (id) => id) {
     const url = this.device?.pendingEndpoint;
-    if (!url) return;
+    const id = this.device?.pendingFor;
+    if (!url || id !== this.settings.llmProvider) return;
     this.askingEndpoint ||= ask(this.app, {
-      title: "Use this address?",
+      title: `Use this address for ${labelOf2(id)}?`,
       yes: "Use it",
       code: `${hostOf(url)}
 ${url}`,
-      before: "The LLM address below came from the synced plugin data, not from this device. Task text and your API key are sent to it.",
+      before: `The ${labelOf2(id)} address below came from the synced plugin data, not from this device. Task text and your ${labelOf2(id)} API key are sent to it.`,
       after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address."
     }).then((yes) => {
-      if (yes) this.settings.llmEndpoint = url;
+      if (yes) Object.assign(this.settings, { llmEndpoint: url, llmEndpointFor: id });
       delete this.device.pendingEndpoint;
+      delete this.device.pendingFor;
       this.askingEndpoint = null;
       this.keepDevice();
     });
@@ -1287,7 +1312,8 @@ var LLM = class {
     if (!cli) await this.confirmEndpoint();
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
-    const endpoint = s.llmEndpoint || preset.endpoint;
+    const endpoint = s.llmEndpointFor === s.llmProvider && s.llmEndpoint || preset.endpoint;
+    const key = keyFor(s.llmApiKeys, s.llmProvider);
     const model = s.llmModel || preset.model;
     try {
       if (preset.cli && s.llmBridgeMode === "cli") return parseJSON(await this.runCli(s, preset, `${system}
@@ -1297,13 +1323,13 @@ Respond ONLY with valid JSON.`));
       if (s.llmProvider === "anthropic") {
         const json2 = await this.post(
           endpoint,
-          { "x-api-key": s.llmApiKey, "anthropic-version": "2023-06-01" },
+          { "x-api-key": key, "anthropic-version": "2023-06-01" },
           { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] }
         );
         return parseJSON(json2.content?.find((b) => b.type === "text")?.text);
       }
       if (s.llmProvider === "gemini") {
-        const json2 = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": s.llmApiKey }, {
+        const json2 = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": key }, {
           contents: [{ parts: [{ text: `${system}
 
 ${user}` }] }],
@@ -1314,7 +1340,7 @@ ${user}` }] }],
       const body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
       if (s.llmProvider === "openai" || s.llmProvider === "openrouter") body.response_format = { type: "json_object" };
       if (s.llmProvider === "ollama") body.think = false;
-      const json = await this.post(endpoint, s.llmApiKey ? { Authorization: `Bearer ${s.llmApiKey}` } : {}, body);
+      const json = await this.post(endpoint, key ? { Authorization: `Bearer ${key}` } : {}, body);
       return parseJSON(json.choices?.[0]?.message?.content);
     } catch (error) {
       if (Date.now() - this.warnedAt > 6e4) {
@@ -4255,10 +4281,14 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       "llmProvider",
       "Provider",
       "Choosing one fills in its address and model.",
-      Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])),
-      async (id) => {
-        const p = PROVIDERS[id];
-        Object.assign(s, { llmEndpoint: p.endpoint || "", llmModel: p.model || "", llmCliCommand: p.cli || "" });
+      Object.fromEntries(Object.entries(PROVIDERS).map(([id2, p]) => [id2, p.label])),
+      async (id2) => {
+        const p = PROVIDERS[id2];
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id2, llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id2)) {
+          s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id2, s.llmParkedKey]]));
+          s.llmParkedKey = "";
+        }
         await this.plugin.save();
         await this.display();
       }
@@ -4304,11 +4334,18 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", void 0, provider.cli);
       return;
     }
-    text("llmEndpoint", "Address", "", void 0, provider.endpoint);
+    new import_obsidian19.Setting(el).setName("Address").setDesc("Used with this provider only.").addText((t) => {
+      t.setPlaceholder(provider.endpoint).setValue(s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "").onChange((v) => {
+        this.saveLater("llmEndpoint", v.trim());
+        this.saveLater("llmEndpointFor", s.llmProvider);
+      });
+      t.inputEl.addEventListener("change", () => void this.saveTyped());
+    });
     text("llmModel", "Model", "", void 0, provider.model);
-    new import_obsidian19.Setting(el).setName("API key").setDesc("Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.").addText((t) => {
+    const id = s.llmProvider;
+    new import_obsidian19.Setting(el).setName("API key").setDesc(`For ${provider.label} only; each provider has its own. Stored as plain text on this device only, not in the synced data.json. Leave blank for local models.`).addText((t) => {
       t.inputEl.type = "password";
-      t.setValue(s.llmApiKey).onChange((v) => save("llmApiKey", v.trim()));
+      t.setValue(keyFor(s.llmApiKeys, id)).onChange((v) => save("llmApiKeys", keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, v.trim()]]))));
     });
   }
   // First click arms the button for three seconds, the second clears.
@@ -4348,7 +4385,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
+    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = /* @__PURE__ */ new Set();
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;

@@ -3,7 +3,11 @@
 import { Modal, Platform } from "obsidian";
 import { DEFAULTS } from "./defaults";
 
-export const DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmApiKey"];
+// llmApiKeys: {provider: key}, each key only ever sent to its own provider. llmEndpointFor: the provider llmEndpoint was set for.
+// llmApiKey: older versions kept one key for all providers, kept here only so it never goes back into data.json.
+// llmParkedKey: that key, when no provider was chosen at the upgrade; the first provider picked in settings gets it.
+export const DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
+const TEXT_ONLY = ["llmCliCommand", "llmEndpoint", "llmParkedKey"];
 const DEVICE_KEY = "rollover-plus-next-device";
 
 // data.json without what stays on this device.
@@ -56,6 +60,10 @@ class AskModal extends Modal {
   }
 }
 const ask = (app, question) => new Promise((resolve) => new AskModal(app, question, resolve).open());
+// {provider: key} with text keys only, as own properties (a provider named __proto__ stays a plain entry).
+export const keysOf = (keys) => Object.fromEntries(Object.entries(keys && typeof keys === "object" ? keys : {}).filter(([, v]) => typeof v === "string" && v));
+// The key that may go to `provider`: its own, or none.
+export const keyFor = (keys, provider) => (keys && Object.hasOwn(keys, provider) && typeof keys[provider] === "string" ? keys[provider] : "");
 const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url); } };
 
 export const withDevice = (Base) => class extends Base {
@@ -66,7 +74,8 @@ export const withDevice = (Base) => class extends Base {
   }
 
   // Takes this device's values. The first time, the ones data.json had (they leave it with the next save);
-  // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`).
+  // an address that is not a provider's own waits until the person confirms it (`pendingEndpoint`), for the provider chosen then (`pendingFor`).
+  // `preset`: the chosen provider's own address; none for offline.
   loadDevice(saved = {}, preset = "") {
     const store = this.deviceStore();
     let local = store?.load(DEVICE_KEY);
@@ -74,13 +83,25 @@ export const withDevice = (Base) => class extends Base {
     if (first) {
       local = Object.fromEntries(DEVICE_ONLY.map((k) => [k, this.settings[k]]));
       const endpoint = local.llmEndpoint;
-      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint });
+      if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
+      delete local.llmEndpointFor; // data.json does not say which provider an address is for: the one it was checked against is
     }
     this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
+    for (const k of TEXT_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    const provider = this.settings.llmProvider;
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
-    for (const k of DEVICE_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
+    else if (typeof this.device.pendingFor !== "string") this.device.pendingFor = provider; // waiting since before SEC-02
+    // Older versions had one key for every provider: it stays with the provider chosen now, the others start empty.
+    // With none chosen (offline), it waits for the first provider the person picks.
+    const shared = typeof local.llmApiKey === "string" ? local.llmApiKey : "";
+    const keys = keysOf(local.llmApiKeys);
+    if (shared && !preset) this.settings.llmParkedKey ||= shared;
+    this.settings.llmApiKeys = shared && preset && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
+    // Older versions set the address for the provider chosen then, which is the one chosen now.
+    this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
+    delete this.settings.llmApiKey;
     this.denied = new Set(); // programs refused in this session
-    if (first) this.keepDevice();
+    if (first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
 
@@ -93,7 +114,7 @@ export const withDevice = (Base) => class extends Base {
   keepDevice() {
     if (!this.device) return false;
     if (this.device.llmCliCommand !== this.settings.llmCliCommand) this.denied?.clear(); // a new command may be asked about again
-    if (this.settings.llmEndpoint) delete this.device.pendingEndpoint; // typed by hand
+    if (this.settings.llmEndpoint) { delete this.device.pendingEndpoint; delete this.device.pendingFor; } // typed by hand
     for (const k of DEVICE_ONLY) this.device[k] = this.settings[k];
     const store = this.deviceStore();
     if (!store) return false;
@@ -107,16 +128,20 @@ export const withDevice = (Base) => class extends Base {
   }
 
   // An address taken over from data.json is used only once the person agrees; until then nothing is sent.
-  async confirmEndpoint() {
+  // It is for the provider chosen when it came; another provider never uses it, so it is not asked about then.
+  // labelOf: provider id → name shown in the question.
+  async confirmEndpoint(labelOf = (id) => id) {
     const url = this.device?.pendingEndpoint;
-    if (!url) return;
+    const id = this.device?.pendingFor;
+    if (!url || id !== this.settings.llmProvider) return;
     this.askingEndpoint ||= ask(this.app, {
-      title: "Use this address?", yes: "Use it", code: `${hostOf(url)}\n${url}`,
-      before: "The LLM address below came from the synced plugin data, not from this device. Task text and your API key are sent to it.",
+      title: `Use this address for ${labelOf(id)}?`, yes: "Use it", code: `${hostOf(url)}\n${url}`,
+      before: `The ${labelOf(id)} address below came from the synced plugin data, not from this device. Task text and your ${labelOf(id)} API key are sent to it.`,
       after: "Use it only if you set it up yourself. Cancel goes back to the provider's own address.",
     }).then((yes) => {
-      if (yes) this.settings.llmEndpoint = url;
+      if (yes) Object.assign(this.settings, { llmEndpoint: url, llmEndpointFor: id });
       delete this.device.pendingEndpoint;
+      delete this.device.pendingFor;
       this.askingEndpoint = null;
       this.keepDevice();
     });
