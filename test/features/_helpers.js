@@ -139,9 +139,7 @@ const drag = async (el, from, to, type = "mouse", wait = 0) => {
   item.querySelector(".rp-text").click();
   await tick();
 };
-const deletable = (app) => { // the mock vault has no delete
-  app.vault.delete = async (f) => { app.vault.files.delete(f.path); const dir = app.vault.getAbstractFileByPath(f.path.split("/").slice(0, -1).join("/")); dir.children = dir.children.filter((x) => x !== f); };
-};
+const deletable = () => {}; // the mock vault now deletes files itself (with a "delete" event)
 const task = (...titles) => titles.map((title, i) => ({ ts: i + 1, day: TODAY, type: "created", key: title.toLowerCase(), title, path: TF }));
 // Moves the clock to a local time (it keeps ticking from there), as faketime would; returns the undo.
 // For tests whose fixtures are at a set hour of TODAY and must not be in the future.

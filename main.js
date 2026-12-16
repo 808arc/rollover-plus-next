@@ -573,6 +573,44 @@ function splitSubtasks(title) {
 
 // src/notes.js
 var import_obsidian4 = require("obsidian");
+
+// src/daily-index.js
+var DailyIndex = class {
+  constructor() {
+    this.key = null;
+    this.order = /* @__PURE__ */ new Map();
+    this.days = /* @__PURE__ */ new Map();
+    this.next = 0;
+  }
+  // From the vault's Markdown files; `dateOf(file)` is the note's date, or null when it is not a daily note.
+  build(files, key, dateOf) {
+    this.order.clear();
+    this.days.clear();
+    this.next = 0;
+    for (const file of files) this.add(file, dateOf);
+    this.key = key;
+  }
+  add(file, dateOf) {
+    if (file.extension !== "md") return;
+    this.days.delete(file.path);
+    if (!this.order.has(file.path)) this.order.set(file.path, this.next++);
+    const d = dateOf(file);
+    if (d) this.days.set(file.path, { file, d });
+  }
+  remove(path) {
+    this.order.delete(path);
+    this.days.delete(path);
+  }
+  // Rebuilt from the vault at the next lookup (a whole folder moved or went away).
+  invalidate() {
+    this.key = null;
+  }
+  place(path) {
+    return this.order.get(path);
+  }
+};
+
+// src/notes.js
 var cleanFolder = (path) => (path || "").trim().replace(/^\/+|\/+$/g, "");
 var privateApi = (read) => {
   try {
@@ -605,16 +643,69 @@ var withNotes = (Base) => class extends Base {
     const file = this.app.vault.getAbstractFileByPath(this.notePath(m));
     return file instanceof import_obsidian4.TFile ? file : null;
   }
-  noteDate(file) {
-    const { folder, format } = this.dailyConfig();
+  noteDate(file, { folder, format } = this.dailyConfig()) {
     const prefix = folder ? `${folder}/` : "";
     if (file.extension !== "md" || !file.path.startsWith(prefix)) return null;
     const d = (0, import_obsidian4.moment)(file.path.slice(prefix.length, -3), format, true);
     return d.isValid() ? d : null;
   }
+  // Keeps the daily-note index up to date from vault events and builds it once the layout is ready.
+  registerDailyIndex() {
+    this.dailyIndex = new DailyIndex();
+    const index = this.dailyIndex;
+    const dateOf = (config) => (file) => this.noteDate(file, config);
+    const { vault } = this.app;
+    this.registerEvent(vault.on("create", (file) => {
+      if (index.key !== null && file instanceof import_obsidian4.TFile) index.add(file, dateOf(this.dailyConfig()));
+    }));
+    this.registerEvent(vault.on("delete", (file) => {
+      if (file instanceof import_obsidian4.TFile) index.remove(file.path);
+      else index.invalidate();
+    }));
+    this.registerEvent(vault.on("rename", (file, oldPath) => {
+      if (!(file instanceof import_obsidian4.TFile)) return index.invalidate();
+      index.remove(oldPath);
+      if (index.key !== null) index.add(file, dateOf(this.dailyConfig()));
+    }));
+    this.app.workspace.onLayoutReady(() => {
+      this.dailyIndexReady = true;
+      this.dailyNoteIndex();
+    });
+  }
+  // The index for the current daily-notes settings, rebuilt when they (or the day) changed; null before the layout
+  // is ready, when the vault may still be loading.
+  dailyNoteIndex() {
+    const index = this.dailyIndex;
+    if (!index || !this.dailyIndexReady) return null;
+    const config = this.dailyConfig();
+    const key = [config.folder, config.format, isoOf(), import_obsidian4.moment.locale()].join("\n");
+    if (index.key !== key) index.build(this.app.vault.getMarkdownFiles(), key, (file) => this.noteDate(file, config));
+    return index;
+  }
+  // Every daily note with its date, in the vault's order.
+  dailyNotes() {
+    const index = this.dailyNoteIndex();
+    if (index) return [...index.days.values()];
+    const config = this.dailyConfig();
+    return this.app.vault.getMarkdownFiles().map((file) => ({ file, d: this.noteDate(file, config) })).filter((x) => x.d);
+  }
+  // The daily notes and the Markdown files at `paths`, in the vault's order.
+  dailyNotesWith(paths) {
+    const index = this.dailyNoteIndex();
+    if (!index) {
+      const config = this.dailyConfig();
+      return this.app.vault.getMarkdownFiles().filter((f) => paths.includes(f.path) || this.noteDate(f, config));
+    }
+    const files = [...index.days.values()].map((x) => x.file);
+    for (const path of new Set(paths)) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof import_obsidian4.TFile && index.place(path) !== void 0 && !index.days.has(path)) files.push(file);
+    }
+    return files.sort((a, b) => index.place(a.path) - index.place(b.path));
+  }
   // The n most recent daily notes before day m, newest first (gaps allowed).
   notesBefore(m, n) {
-    return this.app.vault.getMarkdownFiles().map((file) => ({ file, d: this.noteDate(file) })).filter((x) => x.d?.isBefore(m, "day")).sort((a, b) => b.d - a.d).slice(0, n).map((x) => x.file);
+    return this.dailyNotes().filter((x) => x.d.isBefore(m, "day")).sort((a, b) => b.d - a.d).slice(0, n).map((x) => x.file);
   }
   async ensureDailyNote(m) {
     const existing = this.dailyNote(m);
@@ -2761,6 +2852,7 @@ var withCapture = (Base) => class extends Base {
     this.fresh = null;
     this.lastLine = null;
     const { workspace } = this.app;
+    this.registerDailyIndex();
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     this.registerDomEvent(document, "focusout", (e) => {
@@ -2934,8 +3026,7 @@ ${t.key}` : t.key;
   async heldTasks(file = null, text = "") {
     const today = isoOf();
     const held = [];
-    for (const f of this.app.vault.getMarkdownFiles()) {
-      if (f.path !== file?.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
+    for (const f of this.dailyNotesWith([file?.path, this.taskFilePath()].filter(Boolean))) {
       const content = f.path === file?.path ? text : await this.app.vault.cachedRead(f);
       for (const t of parseTasks(content, this.settings.doneStatusMarkers)) {
         if (t.status === "todo" && t.scheduled > today) held.push({ ...t, file: f });

@@ -67,9 +67,34 @@ function makeVault() {
       const f = new TFile(p); files.set(p, { file: f, content: c });
       const dir = p.split("/").slice(0, -1).join("/");
       (folders.get(dir) || folders.get("")).children.push(f);
+      vault.emit("create", f);
       return f;
     },
-    async createFolder(p) { const f = new TFolder(p); folders.set(p, f); folders.get("").children.push(f); return f; },
+    async createFolder(p) { const f = new TFolder(p); folders.set(p, f); folders.get("").children.push(f); vault.emit("create", f); return f; },
+    // As in Obsidian: the file keeps its object, its path changes, and it goes to the end of the vault's order.
+    // A folder moves its files, with one event for each of them and one for the folder.
+    async rename(f, p) {
+      const old = f.path;
+      if (f instanceof TFolder) {
+        for (const e of [...files.values()].filter((x) => x.file.path.startsWith(`${old}/`))) await vault.rename(e.file, p + e.file.path.slice(old.length));
+        folders.delete(old); f.path = p; folders.set(p, f);
+      } else {
+        const e = files.get(old); files.delete(old);
+        Object.assign(f, new TFile(p)); files.set(p, e);
+        for (const d of folders.values()) d.children = d.children.filter((x) => x !== f);
+        (folders.get(p.split("/").slice(0, -1).join("/")) || folders.get("")).children.push(f);
+      }
+      vault.emit("rename", f, old);
+    },
+    // A folder takes its files with it, with one event for each of them and one for the folder.
+    async delete(f) {
+      if (f instanceof TFolder) {
+        for (const e of [...files.values()].filter((x) => x.file.path.startsWith(`${f.path}/`))) await vault.delete(e.file);
+        folders.delete(f.path);
+      } else files.delete(f.path);
+      for (const d of folders.values()) d.children = d.children.filter((x) => x !== f);
+      vault.emit("delete", f);
+    },
     set(p, c) { if (files.has(p)) files.get(p).content = c; else vault.create(p, c); },
     get(p) { return files.get(p)?.content; },
   };
