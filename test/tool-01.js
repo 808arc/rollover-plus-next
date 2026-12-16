@@ -7,10 +7,12 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { pathToFileURL } = require("url");
-const { obsidian } = require("./mock-obsidian");
+const { obsidian, makeApp } = require("./mock-obsidian");
 const load = Module._load;
 Module._load = function (req, ...rest) { return req === "obsidian" ? obsidian : load.call(this, req, ...rest); };
-const { helpers } = require(path.join(__dirname, "..", "main.js"));
+const Plugin = require(path.join(__dirname, "..", "main.js"));
+const { helpers } = Plugin;
+console.warn = () => {};
 
 const ROOT = path.join(__dirname, "..");
 const SCRIPT = path.join(ROOT, "tools", "test-vault.mjs");
@@ -195,6 +197,78 @@ function snapshot(dir) {
     const pkg = json(ROOT, "package.json");
     assert.strictEqual(pkg.scripts["test-vault"], "node tools/test-vault.mjs");
     assert.ok(read(ROOT, ".gitignore").split(/\r?\n/u).includes(".test-vault/"));
+  });
+
+  await t("TOOL-01: a folder inside a real vault (any parent holds .obsidian/) is refused, nothing written", () => {
+    const realv = path.join(tmp, "realv");
+    fs.mkdirSync(path.join(realv, ".obsidian"), { recursive: true });
+    fs.writeFileSync(path.join(realv, "Note.md"), "real\n");
+    const before = snapshot(realv);
+    for (const sub of [path.join(realv, "scratch"), path.join(realv, "deep", "er", "scratch")]) {
+      const r = run("--no-open", "--vault", sub);
+      assert.strictEqual(r.status, 1, sub);
+      assert.match(r.stderr, /Refusing .*inside the vault .*realv.*--vault/su);
+    }
+    fs.mkdirSync(path.join(realv, "empty"));
+    const r = run("--no-open", "--reset", "--vault", path.join(realv, "empty"));
+    assert.strictEqual(r.status, 1);
+    assert.deepStrictEqual(snapshot(realv), before, "nothing written into the real vault");
+    assert.deepStrictEqual(fs.readdirSync(path.join(realv, "empty")), []);
+  });
+
+  await t("TOOL-01: a hard-linked file inside the vault is not written through", () => {
+    const hv = path.join(tmp, "hv");
+    assert.strictEqual(run("--no-open", "--vault", hv).status, 0);
+    const outside = path.join(tmp, "hard-outside.md");
+    fs.writeFileSync(outside, "outside\n");
+    fs.rmSync(path.join(hv, "README.md"));
+    fs.linkSync(outside, path.join(hv, "README.md"));
+    const r = run("--no-open", "--reset", "--vault", hv);
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stderr, /hard link/u);
+    assert.strictEqual(read(outside), "outside\n");
+  });
+
+  await t("TOOL-01: downloads follow only GitHub hosts", () => {
+    for (const ok of ["https://github.com/pjeby/hot-reload/releases/latest/download/main.js",
+      "https://objects.githubusercontent.com/x", "https://release-assets.githubusercontent.com/x"]) assert.ok(tool.allowedUrl(ok), ok);
+    for (const bad of ["http://github.com/x", "https://evil.example/x", "https://github.com.evil.example/x",
+      "https://user@github.com/x", "https://raw.githubusercontent.com/x", "notaurl"]) assert.ok(!tool.allowedUrl(bad), bad);
+    assert.ok(tool.MAX_DOWNLOAD <= 20 * 1024 * 1024);
+  });
+
+  await t("TOOL-01: the seeded vault in the built plugin does what checklist step 1 says", async () => {
+    const files = tool.seedFiles(TODAY);
+    const app = makeApp("Journal");
+    for (const dir of ["Journal", "RolloverPlus", "Templates"]) await app.vault.createFolder(dir);
+    for (const [rel, text] of Object.entries(files)) await app.vault.create(rel, text);
+    const plugin = new Plugin(app, { id: PID });
+    plugin._data = tool.seedData(TODAY);
+    await plugin.onload();
+    const TF = "RolloverPlus/Tasks.md";
+    const keys = (p) => helpers.parseTasks(app.vault.get(p), MARKERS).filter((x) => x.status === "todo").map((x) => x.title);
+    const count = (p, title) => keys(p).filter((k) => k === title).length;
+    const before = keys(TF);
+    assert.strictEqual(count(TF, tool.ROLL.same), 0, "the same-title task is not in the Inbox before rollover");
+
+    await plugin.rolloverToToday();
+    const y = `Journal/${tool.addDays(TODAY, -1)}.md`;
+    assert.deepStrictEqual(keys(TF).slice(before.length).sort(), [...tool.ROLL.yesterday].sort(), "from yesterday into the task file");
+    assert.deepStrictEqual(keys(y).sort(), tool.HELD.map((h) => h.title).sort(), "only held tasks stay in yesterday's note");
+    assert.ok(helpers.parseTasks(app.vault.get(y), MARKERS).some((x) => x.status === "done"), "done task stays");
+    assert.strictEqual(count(TF, tool.ROLL.same), 1);
+    for (const n of [-2, -3]) assert.ok(keys(`Journal/${tool.addDays(TODAY, n)}.md`).length > 0, `day ${n} untouched`);
+    assert.ok(!app.vault.get(`Journal/${TODAY}.md`).includes(tool.ROLL.yesterday[0]), "not into today's note");
+
+    await plugin.rolloverToToday(7);
+    const added = keys(TF).slice(before.length + tool.ROLL.yesterday.length);
+    assert.deepStrictEqual(added.sort(), [...tool.ROLL.pastWeek].sort(), "past week brings the older days");
+    for (const n of [-2, -3]) assert.deepStrictEqual(keys(`Journal/${tool.addDays(TODAY, n)}.md`), [], `day ${n} emptied`);
+    assert.strictEqual(count(TF, tool.ROLL.same), 2, "the same title is then in the Inbox twice, as the checklist says");
+    const readme = files["README.md"];
+    for (const title of [...tool.ROLL.yesterday, ...tool.ROLL.pastWeek]) assert.ok(readme.includes(title), `README names ${title}`);
+    assert.ok(readme.includes("Rollover to-dos from the past week") && readme.includes("twice"));
+    assert.ok(readme.includes("Use this address for") && readme.includes("#94"), "API step matches main");
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

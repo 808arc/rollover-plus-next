@@ -31,10 +31,12 @@ Builds the plugin, installs it into a scratch vault with sample notes and opens 
 
 Options:
   --vault <path>     Vault folder (default: <repo>/.test-vault). It must be new, empty, or made by this command
-                     (it holds the file ${MARKER}); any other folder is refused.
+                     (it holds the file ${MARKER}); any other folder is refused, and so is a folder
+                     inside a vault (a parent holds .obsidian/).
   --reset            Write the sample notes and the plugin's test data again. Dated notes in Journal/ that are not
                      sample notes are deleted (so they do not roll over); other notes stay. Only in a marked vault.
-  --watch            Rebuild when src/, styles.css or manifest.json change, and copy the result into the vault.
+  --watch            Rebuild when src/, styles.css or manifest.json change, and copy the result into the vault
+                     (Node 20 or newer).
   --with-tasks       Also install the Tasks plugin from its latest GitHub release (needs the network).
   --with-hot-reload  Also install Hot Reload, so Obsidian reloads the plugin after each copy (needs the network).
   --no-open          Do not open Obsidian.
@@ -95,6 +97,15 @@ export const PRIORITY = [
   { phrase: "Reply to Anna !!", title: "Reply to Anna", priority: "high" },
   { phrase: "Clean the desk !", title: "Clean the desk", priority: "medium" },
 ];
+// What "Rollover to today" does with the default settings (task file on, source = the previous note): open tasks
+// from yesterday's note go into the task file; then "Rollover to-dos from the past week" brings the older days.
+// test/tool-01.js runs both commands on the seeded vault in the built plugin and checks these lists.
+export const ROLL = {
+  yesterday: ["Water the plants", "Answer the landlord"],
+  pastWeek: ["Renew passport", "Call the bank", "Water the plants", "Plan the trip"],
+  same: "Water the plants", // in the notes of day -2 and day -1, not in the task file
+};
+
 const prio = (title) => { const p = PRIORITY.find((x) => x.title === title); return `- [ ] ${title} [priority:: ${p.priority}]`; };
 
 // Every seeded file: vault-relative path → text. Notes are dated relative to `today` (YYYY-MM-DD).
@@ -131,7 +142,6 @@ export function seedFiles(today) {
     [TASK_FILE]: [
       "## Tasks",
       "- [ ] Write the report [priority:: highest]",
-      "- [ ] Water the plants",
       prio("Clean the desk"),
       "- [ ] Sort the photos",
       "- [ ] Fix the leaking tap",
@@ -181,8 +191,13 @@ The first time, Obsidian asks whether you trust this vault's plugins: choose **T
 
 Open today's note: \`${JOURNAL}/${today}.md\`. The Inbox reads \`${TASK_FILE}\`.
 
-1. **Rollover.** Command palette → **Rollover to today**. Open tasks from the last notes move under **${HEADING}**.
-   Held tasks stay. **Water the plants** is in two notes and in the Inbox: check what happens to the same title.
+1. **Rollover.** Command palette → **Rollover to today**. With the default settings it takes open tasks from
+   yesterday's note (\`${JOURNAL}/${addDays(today, -1)}.md\`) only and moves them into the Inbox (\`${TASK_FILE}\`),
+   not into today's note: ${ROLL.yesterday.map((x) => `**${x}**`).join(" and ")}. The held tasks and the done task stay
+   in yesterday's note; the notes of the two days before are not touched.
+   Then **Rollover to-dos from the past week**: ${ROLL.pastWeek.map((x) => `**${x}**`).join(", ")} (with its subtasks)
+   move from those older notes. **${ROLL.same}** was in two notes, so the Inbox now has it twice: the plugin does not
+   merge tasks with the same title. Check that both rows work (tick one, drag one).
 2. **Keyboard.** Tab through the Inbox and Wins block. Enter and Space work each control; focus stays visible.
    Tick a task with the keyboard: it shows up under Wins.
 3. **Mouse.** Start editing an Inbox title, then click a win. The edit is saved or cancelled cleanly, nothing jumps.
@@ -200,8 +215,11 @@ ${typed}
    full list and drag a row there too: it must move up and down, not only sideways (#105).
 9. **Quick capture.** Command palette → **Quick capture task**. Try a date word and a command.
 10. **Trail.** Ribbon icon or **Open Trail**. Filters, click a node, close it.
-11. **Settings → LLM.** Keep **Use an LLM** off. Pick a provider and paste the dummy key \`sk-test-000\`.
-    If a **Use this API key?** prompt appears, it names the provider; check both answers. Never use a real key here.
+11. **Settings → LLM.** Keep **Use an LLM** off. Pick a provider and paste the dummy key \`sk-test-000\`: it is kept
+    for that provider only. On \`main\` the confirmation that exists is **Use this address for …?**, shown only for an
+    address that came from another device through sync, so a fresh vault does not show it. The **Use this API key?**
+    question arrives with SEC-05 (#94); once that is merged, check that it names the provider and test both answers.
+    Never use a real key here.
 12. **Mobile.** Narrow the window (or open the vault on a phone): the block fits, rows are big enough to tap,
     swipe means Later, long press drags.
 
@@ -211,8 +229,25 @@ Note anything odd with the issue number it belongs to.
 
 // ------------------------------------------------------------------ safe file writing
 
-// Throws unless `dir` is a real folder (not a link) that is empty or carries the marker. Creates it when missing.
+// The nearest folder above `dir` that holds .obsidian/ (a real vault), or null. Checks the path as given and, for
+// the part that exists, the real path behind any links.
+function enclosingVault(dir) {
+  const above = (p) => { const out = []; for (let d = path.dirname(p); ; d = path.dirname(d)) { out.push(d); if (d === path.dirname(d)) return out; } };
+  let existing = dir;
+  while (!fs.existsSync(existing) && existing !== path.dirname(existing)) existing = path.dirname(existing);
+  const real = existing === dir ? fs.realpathSync(dir) : path.join(fs.realpathSync(existing), path.relative(existing, dir));
+  for (const d of new Set([...above(dir), ...above(real)])) if (fs.existsSync(path.join(d, ".obsidian"))) return d;
+  return null;
+}
+
+// Throws unless `dir` is a real folder (not a link) that is empty or carries the marker, and is not inside a
+// vault. Creates it when missing.
 export function claimVault(dir) {
+  const parent = enclosingVault(dir);
+  if (parent) {
+    throw new Refusal(`Refusing ${dir}: it is inside the vault ${parent} (that folder holds .obsidian/), so the sample notes `
+      + "would show up in that vault.\nNothing was changed. Give a folder outside any vault with --vault <path>.");
+  }
   let st = null;
   try { st = fs.lstatSync(dir); } catch (e) { if (e.code !== "ENOENT") throw e; }
   if (!st) {
@@ -245,6 +280,7 @@ function inside(vault, rel, { mkdir = true } = {}) {
     const last = i === parts.length - 1;
     if (!st && !last && mkdir) fs.mkdirSync(at);
     else if (st && !last && !st.isDirectory()) throw new Refusal(`Refusing: ${at} is not a folder.`);
+    else if (st && last && st.isFile() && st.nlink > 1) throw new Refusal(`Refusing to write through the hard link ${at}: the file also lives elsewhere.`);
   }
   if (path.relative(vault, at).startsWith("..")) throw new Refusal(`Refusing a path outside the vault: ${rel}`);
   return at;
@@ -322,9 +358,18 @@ function seed(vault, today, reset) {
 
 // ------------------------------------------------------------------ downloads (only with --with-*)
 
+// Release files come from github.com and are served from these hosts after a redirect.
+const DOWNLOAD_HOSTS = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+export const MAX_DOWNLOAD = 20 * 1024 * 1024; // bytes per file
+export function allowedUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  return u.protocol === "https:" && !u.username && !u.password && !u.port && DOWNLOAD_HOSTS.includes(u.hostname);
+}
+
 function get(url, redirects = 5) {
   return new Promise((resolve, reject) => {
-    if (!url.startsWith("https://")) return reject(new Error(`not https: ${url}`));
+    if (!allowedUrl(url)) return reject(new Error(`not an allowed https address: ${url}`));
     const req = https.get(url, { headers: { "User-Agent": "rollover-plus-next-test-vault", Accept: "application/octet-stream" } }, (res) => {
       const { statusCode: status, headers } = res;
       if ([301, 302, 303, 307, 308].includes(status) && headers.location && redirects > 0) {
@@ -332,7 +377,12 @@ function get(url, redirects = 5) {
         return resolve(get(new URL(headers.location, url).href, redirects - 1));
       }
       const chunks = [];
-      res.on("data", (c) => chunks.push(c));
+      let size = 0;
+      if (Number(headers["content-length"]) > MAX_DOWNLOAD) { res.destroy(); return reject(new Error(`larger than ${MAX_DOWNLOAD} bytes`)); }
+      res.on("data", (c) => {
+        size += c.length;
+        if (size > MAX_DOWNLOAD) { res.destroy(); reject(new Error(`larger than ${MAX_DOWNLOAD} bytes`)); } else chunks.push(c);
+      });
       res.on("end", () => resolve({ status, body: Buffer.concat(chunks) }));
       res.on("error", reject);
     });
@@ -397,9 +447,10 @@ function openUri(uri) {
   let program, args;
   if (process.platform === "darwin") [program, args] = ["/usr/bin/open", [uri]];
   else if (process.platform === "win32") [program, args] = [path.join(process.env.SystemRoot || "C:\\Windows", "System32", "rundll32.exe"), ["url.dll,FileProtocolHandler", uri]];
-  else [program, args] = ["xdg-open", [uri]];
+  else [program, args] = ["/usr/bin/xdg-open", [uri]];
   return new Promise((resolve) => {
-    execFile(program, args, { timeout: 15000 }, (error) => resolve(error ? `${program}: ${error.message}` : null));
+    execFile(program, args, { timeout: 15000 }, (error) => resolve(!error ? null
+      : error.code === "ENOENT" ? `${program} was not found` : `${program}: ${error.message}`));
   });
 }
 
@@ -425,6 +476,12 @@ async function open(vault) {
 
 // ------------------------------------------------------------------ watch
 
+// fs.watch with { recursive: true } works on Linux from Node 20 on.
+function checkWatch() {
+  const major = Number(process.versions.node.split(".")[0]);
+  if (major < 20) throw new UsageError(`--watch needs Node 20 or newer (this is ${process.version}).`);
+}
+
 function watch(vault) {
   let timer = null, running = false, again = false;
   const rebuild = async () => {
@@ -449,8 +506,9 @@ function watch(vault) {
 export async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.help) { console.log(HELP); return; }
+  if (opts.watch) checkWatch();
+  const vault = claimVault(opts.vault); // before the build, so a refused folder is refused at once
   await build();
-  const vault = claimVault(opts.vault);
   installPlugin(vault);
   const extra = [];
   if (opts.with.includes("--with-hot-reload")) writeIn(vault, `.obsidian/plugins/${PLUGIN_ID}/.hotreload`, ""); // hot-reload watches plugins with this file

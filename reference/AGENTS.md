@@ -106,18 +106,18 @@ For checks by hand in Obsidian (a11y, drag, settings flows) run `npm run test-va
 |---|---|
 | `--vault <path>` | Folder to use; default `.test-vault/` in the repo (git-ignored) |
 | `--reset` | Seed the notes and the plugin's `data.json` again; dated notes in `Journal/` that are not samples are deleted |
-| `--watch` | Rebuild on change in `src/`, `styles.css`, `manifest.json` and copy into the vault |
-| `--with-tasks`, `--with-hot-reload` | Download the latest release of obsidian-tasks-group/obsidian-tasks or pjeby/hot-reload; each file must answer 200 and be non-empty |
+| `--watch` | Rebuild on change in `src/`, `styles.css`, `manifest.json` and copy into the vault (Node 20 or newer) |
+| `--with-tasks`, `--with-hot-reload` | Download the latest release of obsidian-tasks-group/obsidian-tasks or pjeby/hot-reload; each file must answer 200, be non-empty and at most 20 MB, and redirects may go only to `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` |
 | `--no-open`, `--help` | Do not start Obsidian; show the options |
 
 | Safety rule | How |
 |---|---|
-| Never a real vault | Writes only into a new or empty folder, or one holding the marker `.rollover-test-vault`; otherwise it stops with "Refusing …" and changes nothing. A folder given as a link, or a link inside the vault, is refused |
+| Never a real vault | Writes only into a new or empty folder, or one holding the marker `.rollover-test-vault`; otherwise it stops with "Refusing …" and changes nothing, before the build. A folder inside a vault (any parent holds `.obsidian/`) is refused too. A folder given as a link, a link inside the vault, or a hard-linked file is refused |
 | `--reset` stays inside | Only in a marked vault, only on the sample files and old dated notes in its `Journal/` |
 | No keys, no real data | Sample notes only; the settings check uses the dummy key `sk-test-000` |
 | No network by default | Only `--with-*` downloads |
-| No shell | `execFile` with a fixed program and fixed args: `process.execPath build.mjs`; `open` / `rundll32 url.dll,FileProtocolHandler` / `xdg-open` with the encoded URI |
-| Tests | `test/tool-01.js` runs it with `TEST_VAULT_SKIP_BUILD=1 --no-open --vault <tmpdir>`; no network, no Obsidian |
+| No shell | `execFile` with a fixed program and fixed args: `process.execPath build.mjs`; `/usr/bin/open`, `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler` or `/usr/bin/xdg-open` (absolute paths) with the encoded URI. If one is missing, it prints the "Open folder as vault" step |
+| Tests | `test/tool-01.js` runs it with `TEST_VAULT_SKIP_BUILD=1 --no-open --vault <tmpdir>`, and loads the seeded notes into the built plugin with `test/mock-obsidian.js` to check that the checklist's rollover step is what happens; no network, no Obsidian |
 
 ## 3. Work rules
 
