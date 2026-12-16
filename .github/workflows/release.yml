@@ -3,17 +3,23 @@ name: Release
 on:
   push:
     tags: ['v*']
+# Read-only by default; only the release job may write, to create the release and upload its files.
 permissions:
-  contents: write
+  contents: read
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      # Publish uses gh with GH_TOKEN, not git, so the checkout keeps no token in .git/config.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # No npm cache here: a cache poisoned elsewhere must not reach a job that holds a write token.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-          cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run check
       - name: Publish
