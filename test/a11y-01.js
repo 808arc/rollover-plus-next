@@ -43,7 +43,7 @@ const press = (el, key = "Enter") => {
 const KEYS = [["Enter", "Enter"], ["Space", " "]];
 
 // Everything a mouse can click in the block.
-const CLICKABLE = "button, input, [contenteditable], .rp-win, .rp-row .rp-text";
+const CLICKABLE = "button, input, [contenteditable], .rp-win";
 const hidden = (el) => el.closest("[aria-hidden='true']");
 const focusable = (el) => el.getAttribute("tabindex") !== "-1" && el.matches("button:not([disabled]), input:not([disabled])") || el.getAttribute("tabindex") === "0";
 // The accessible name, as far as the block needs it: aria-label, then the text, then title.
@@ -55,7 +55,7 @@ const shape = (el, depth = 0) => {
   const cls = [...el.classList].sort().join(".");
   return `${"  ".repeat(depth)}${el.tagName.toLowerCase()}${cls ? `.${cls}` : ""}\n` + [...el.children].map((c) => shape(c, depth + 1)).join("");
 };
-// The shape on main before A11Y-01, from the same setup().
+// The shape on main before A11Y-01, from the same setup(), plus the edit button of UX-03.
 const BEFORE = `div
   div.rp-block.rp-dash
     div.rp-panel
@@ -70,6 +70,7 @@ const BEFORE = `div
             span.rp-text
             button.rp-fold
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
           div.is-done.rp-sub
@@ -83,6 +84,7 @@ const BEFORE = `div
             input.task-list-item-checkbox
             span.rp-text
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
         div.is-folded.rp-item
@@ -90,6 +92,7 @@ const BEFORE = `div
             input.task-list-item-checkbox
             span.rp-text
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
         div.is-folded.rp-item
@@ -97,6 +100,7 @@ const BEFORE = `div
             input.task-list-item-checkbox
             span.rp-text
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
         div.is-folded.is-more.rp-item
@@ -104,6 +108,7 @@ const BEFORE = `div
             input.task-list-item-checkbox
             span.rp-text
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
         div.is-folded.is-more.rp-item
@@ -111,6 +116,7 @@ const BEFORE = `div
             input.task-list-item-checkbox
             span.rp-text
             div.rp-actions
+              button.clickable-icon.rp-edit
               button.clickable-icon
               button.clickable-icon.rp-drop
     div.rp-panel
@@ -255,12 +261,11 @@ const BEFORE = `div
     assert.strictEqual(plugin.state.skips[TODAY].alpha, 1);
   });
 
-  await t("A11Y-01: Enter on a title starts editing it; a typed space is left alone", async () => {
+  await t("A11Y-01: Enter on the edit button starts editing the title; a typed space is left alone", async () => {
     const { el } = await setup();
     const text = el.querySelector(".rp-row .rp-text");
-    assert.strictEqual(text.getAttribute("tabindex"), "0");
-    text.focus();
-    press(text);
+    el.querySelector(".rp-row .rp-edit").focus();
+    press(document.activeElement);
     assert.strictEqual(text.getAttribute("contenteditable"), "true");
     assert.strictEqual(document.activeElement, text);
     const e = press(text, " ");
@@ -268,22 +273,24 @@ const BEFORE = `div
     press(text, "Escape");
     assert.strictEqual(text.getAttribute("contenteditable"), null);
     const other = el.querySelectorAll(".rp-row .rp-text")[1];
-    press(other, " ");
+    press(el.querySelectorAll(".rp-row .rp-edit")[1], " ");
     assert.strictEqual(other.getAttribute("contenteditable"), "true", "Space starts it too, as on a button");
   });
 
-  await t("A11Y-01: a title edited by keyboard keeps the focus; one edited with the mouse does not", async () => {
+  await t("A11Y-01: a title edited by keyboard gives the focus back to its edit button; one edited with the mouse does not", async () => {
     const { el, file } = await setup();
     let text = el.querySelector(".rp-row .rp-text");
-    text.focus();
-    press(text);
+    el.querySelector(".rp-row .rp-edit").focus();
+    press(document.activeElement);
     text.textContent = "alpha renamed";
     press(text);
     await tick(80);
     assert.match(file(), /^- \[ \] alpha renamed$/m);
-    assert.ok(document.activeElement.matches(".rp-row .rp-text"), "back on the title");
+    assert.ok(document.activeElement.matches(".rp-row .rp-edit"), "back on the edit button");
     text = el.querySelector(".rp-row .rp-text");
-    text.click();
+    const edit = el.querySelector(".rp-row .rp-edit");
+    edit.dispatchEvent(Object.assign(new window.Event("pointerdown", { bubbles: true }), { pointerType: "mouse" }));
+    edit.dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
     text.textContent = "alpha again";
     press(text);
     await tick(80);
@@ -306,7 +313,7 @@ const BEFORE = `div
     return down;
   };
 
-  await t("A11Y-01: a click on a win row or a title gives the focus back to the note", async () => {
+  await t("A11Y-01: a click on a win row gives the focus back to the note; the edit button gives it to the title", async () => {
     const { el, plugin } = await setup();
     const editor = document.body.createEl("textarea");
     editor.focus();
@@ -319,7 +326,9 @@ const BEFORE = `div
     editor.focus();
     const text = el.querySelector(".rp-row .rp-text");
     clickLikeBrowser(text);
-    assert.strictEqual(text.getAttribute("contenteditable"), "true", "the click starts the edit");
+    assert.strictEqual(text.getAttribute("contenteditable"), null, "a click on a title does not edit it (UX-03)");
+    clickLikeBrowser(el.querySelector(".rp-row .rp-edit"));
+    assert.strictEqual(text.getAttribute("contenteditable"), "true", "the edit button starts the edit");
     assert.strictEqual(document.activeElement, text, "the title being edited keeps the focus");
     editor.remove();
   });
@@ -327,8 +336,7 @@ const BEFORE = `div
   await t("A11Y-01: a click on a win while a title is edited saves the title and opens the win", async () => {
     const { el, plugin, file } = await setup();
     const text = el.querySelector(".rp-row .rp-text");
-    text.click();
-    text.focus();
+    el.querySelector(".rp-row .rp-edit").click();
     text.textContent = "alpha saved";
     const row = el.querySelector(".rp-win");
     const down = clickLikeBrowser(row);

@@ -34,7 +34,7 @@
 .rp-swiping { transform: translateX(var(--rp-swipe-x)); opacity: var(--rp-swipe-opacity); } /* follows the finger while a task is swiped */
 .rp-head button:first-of-type { margin-left: auto; }
 /* A ring for the keyboard only: a click or a tap shows nothing new. */
-.rp-dash .rp-win:focus-visible, .rp-dash .rp-row .rp-text:not([contenteditable]):focus-visible, .rp-dash .rp-fold:focus-visible, .rp-dash input:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: -2px; border-radius: var(--radius-s); }
+.rp-dash .rp-win:focus-visible, .rp-dash .rp-fold:focus-visible, .rp-dash input:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: -2px; border-radius: var(--radius-s); }
 .rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
 .rp-dash .rp-sort { font-size: var(--font-ui-medium); font-weight: var(--font-bold); }
 .rp-said { white-space: pre; color: var(--interactive-accent); animation: rp-said 2.5s ease-in forwards; }
@@ -67,7 +67,7 @@
 .rp-block .rp-list::-webkit-scrollbar-thumb:hover { background: var(--interactive-accent); }
 .rp-item.is-dragging { position: relative; z-index: 2; border-radius: var(--radius-s); background: var(--background-secondary); box-shadow: var(--shadow-s); cursor: grabbing; }
 .rp-list:has(.is-dragging) { user-select: none; }
-@media (hover: none) { .rp-row .rp-text:not([contenteditable]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } } /* holding a task moves it */
+@media (hover: none) { .rp-row .rp-text:not([contenteditable]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } } /* holding a task moves it, or edits it when let go without moving */
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
 
