@@ -33,8 +33,12 @@ export const withGraphNames = (Base) => class extends Base {
     if (!this.llm.enabled) return all && new Notice("Turn on an LLM in the Rollover Plus Next settings to rename the graph.");
     if (this.renaming) return all && new Notice("Already renaming.");
     const words = new Map();
-    for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words.set(...wordOf(node));
+    for (const node of buildGraph(this.state).nodes) {
+      if (node.type === "Task" && !this.llm.allows({ title: node.label, path: node.meta.path, source: node.meta.source })) continue; // its short name too
+      if (wordOf(node) && (all || !this.nameOf(node))) words.set(...wordOf(node));
+    }
     if (!words.size) return all && new Notice("Nothing to rename.");
+    if (all && !await this.llm.approve([...words.values()], "name")) return;
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {

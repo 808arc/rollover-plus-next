@@ -184,6 +184,10 @@ export class RolloverSettingTab extends PluginSettingTab {
       })
       .addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip("Back to the default").onClick(async () => { await this.saveTyped(); await save("graphPrompt", ""); await this.display(); }));
     rules.settingEl.addClass("rp-prompt");
+    forLlm(text("llmExcludedFolders", "Excluded folders",
+      "Tasks in these folders are never sent to the LLM. Comma list, e.g. Journal/Health, Work.", undefined, "None"));
+    forLlm(text("llmExcludedTags", "Excluded tags",
+      "Tasks with these tags are never sent to the LLM. Comma list, e.g. #health, #money. Tasks tagged #private are never sent, even when this is blank.", undefined, "None"));
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
     const address = forLlm(new Setting(el)).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");

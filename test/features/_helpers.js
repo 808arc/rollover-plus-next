@@ -41,6 +41,7 @@ async function setup(tasks = "## Tasks\n", data = null) {
   const plugin = new Plugin(app, { id: "rollover-plus-next" });
   plugin._data = data;
   await plugin.onload();
+  plugin.llm.preview = async () => true; // the send preview (SEC-08) answers Send here; test/sec-08.js tests the window
   const el = document.body.createDiv();
   await plugin.processors["rollover-plus"]("", el, {});
   const type = async (p, lines) => {

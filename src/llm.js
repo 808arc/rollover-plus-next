@@ -1,5 +1,6 @@
 // Optional LLM: short JSON answers only. Every failure returns null, and callers keep the offline result.
-import { Notice, requestUrl } from "obsidian";
+import { Modal, Notice, requestUrl } from "obsidian";
+import { count } from "./defaults";
 import { keyFor } from "./device";
 import { RefusedAddress, checkEndpoint } from "./endpoint";
 import { checkArea, checkSubjects, checkTopics, entryOf, graphRules, resolveTopic, checkAction, checkShort, graphFaults } from "./categories";
@@ -80,6 +81,55 @@ const checkTask = (t) => {
 };
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
+// Text after a "#" up to a space, lower case and without trailing punctuation: "#Private," → "#private".
+const tagsOf = (title) => (String(title ?? "").match(/(?:^|\s)#[^\s#]+/gu) || []).map((t) => t.trim().replace(/[.,;:!?)\]]+$/u, "").toLowerCase());
+const listOf = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+export const PRIVATE_TAG = "#private";
+
+// The one check before task text goes into any LLM request. False for a task tagged #private (always, nested tags too),
+// a task with a tag from Excluded tags, or one whose note (`path`, or where it came from, `source`) is in Excluded folders.
+export function sendable(task, settings = {}) {
+  const tags = [PRIVATE_TAG, ...listOf(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
+  if (tagsOf(task?.title).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const folders = listOf(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
+  const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
+  return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
+}
+const LEFT_OUT = "(left out)"; // in place of a line that is not sent, so the numbers stay the same
+
+// Before one action sends more than one task: how many, the first lines, and Send / Cancel. Closing it is Cancel.
+class SendPreview extends Modal {
+  constructor(app, lines, noun, done) {
+    super(app);
+    Object.assign(this, { lines, noun, done });
+  }
+
+  onOpen() {
+    const { contentEl, lines, noun } = this;
+    this.titleEl?.setText(`Send ${count(lines.length, noun)} to the LLM?`);
+    contentEl.createEl("p", { text: `${count(lines.length, noun)} would go to the LLM provider. Tasks tagged #private, in an excluded folder or with an excluded tag are left out.` });
+    const list = contentEl.createEl("ul", { cls: "rp-send-preview" });
+    for (const line of lines.slice(0, 5)) list.createEl("li", { text: line });
+    if (lines.length > 5) contentEl.createEl("p", { text: `And ${lines.length - 5} more.` });
+    const buttons = contentEl.createDiv({ cls: "modal-button-container" });
+    buttons.createEl("button", { text: "Send", cls: "mod-cta" }).addEventListener("click", () => this.answer(true));
+    buttons.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.answer(false));
+  }
+
+  answer(send) {
+    const { done } = this;
+    if (!done) return; // answered already
+    this.done = null;
+    done(send);
+    this.close();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    this.answer(false);
+  }
+}
+
 // A bridge that never answers must not keep a request, and with it a regeneration, open forever.
 function within(ms, promise) {
   let timer;
@@ -91,10 +141,27 @@ export class LLM {
   constructor(settings, device = {}) {
     this.settings = settings; // () => current settings
     this.confirmEndpoint = device.confirmEndpoint || (async () => {}); // an address from synced data waits for the person
+    this.app = device.app;
     this.warnedAt = 0;
     this.refusedHosts = new Set(); // hosts already named in a notice this session
     this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
+  }
+
+  // Whether this task's text may go into a request: see `sendable`.
+  allows(task) { return sendable(task, this.settings()); }
+
+  // True when the person lets one action send `lines`. One line goes without asking; more get a preview first.
+  async approve(lines, noun = "task") {
+    if (lines.length <= 1) return true;
+    const send = await this.preview(lines, noun);
+    if (!send) new Notice("Nothing was sent.");
+    return send;
+  }
+
+  preview(lines, noun) {
+    if (!this.app) return Promise.resolve(false);
+    return new Promise((resolve) => new SendPreview(this.app, lines, noun, resolve).open());
   }
 
   sleep(ms) { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
@@ -182,7 +249,9 @@ export class LLM {
   }
 
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
-  async label(title, today, topics) {
+  // paths: the notes the task is in or came from, for Excluded folders.
+  async label(title, today, topics, paths = []) {
+    if (!this.allows({ title, path: paths })) return null;
     const j = await this.graphJSON(
       'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
       + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
@@ -194,9 +263,12 @@ export class LLM {
     return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
 
-  // tasks: [{title, path, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
-  // path = known tags, general to specific
-  async describeWins(tasks, topics) {
+  // tasks: [{title, path, file, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific; file = the note it was finished in. A left-out task gets no answer.
+  async describeWins(all, topics) {
+    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file }));
+    if (!kept.length) return null;
+    const tasks = kept.map(([t]) => ({ ...t, steps: t.steps?.filter((step) => this.allows({ title: step })) }));
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.graphJSON(
@@ -213,19 +285,21 @@ export class LLM {
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    const wins = tasks.map((t, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = all.map(() => ({ ...checkTask(null), outcome: null, buff: null }));
+    tasks.forEach((t, i) => { wins[kept[i][1]] = { ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }; });
     return { wins, topics: checkTopics(j.subjects) };
   }
 
   // Pairs of lines that mean the same, as [[index, index]], or null
   async duplicates(lines) {
+    const shown = lines.map((line) => this.allows({ title: line }));
     const j = await this.callJSON(
       'These are tags and tasks of one person. Find duplicates: two lines of the same kind that mean exactly the same in other words or another language. Return ONLY JSON {"same":[[number,number]]}, [] if there are none. '
       + "luggage = baggage, renew passport = extend passport. NOT duplicates: broader and narrower (doctor, dentist), related (rent, garage rent), another occasion or object (January budget, December budget). Unsure = leave out.",
-      numbered(lines),
+      numbered(lines.map((line, i) => (shown[i] ? line : LEFT_OUT))),
     );
     if (!Array.isArray(j?.same)) return null;
-    return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && x in lines && y in lines).slice(0, 30);
+    return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && shown[x] && shown[y]).slice(0, 30);
   }
 
   // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.

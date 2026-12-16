@@ -327,6 +327,10 @@ var DEFAULTS = {
   winTone: "clinical",
   graphPrompt: "",
   // empty = GRAPH_PROMPT in categories.js
+  llmExcludedFolders: "",
+  // comma list; tasks in these folders are never sent to the LLM
+  llmExcludedTags: "",
+  // comma list; tasks with these tags are never sent. #private always counts
   customWinPrompt: "2-4 word concrete positive outcome in the same language as the task"
 };
 
@@ -1675,6 +1679,45 @@ var checkTask = (t) => {
   return { ...checkArea(t), subjects, action: checkAction(t?.action, subjects), short: short(checkShort(t?.short), 3, 24) || "" };
 };
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
+var tagsOf = (title) => (String(title ?? "").match(/(?:^|\s)#[^\s#]+/gu) || []).map((t) => t.trim().replace(/[.,;:!?)\]]+$/u, "").toLowerCase());
+var listOf2 = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+var PRIVATE_TAG = "#private";
+function sendable(task, settings = {}) {
+  const tags = [PRIVATE_TAG, ...listOf2(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
+  if (tagsOf(task?.title).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const folders = listOf2(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
+  const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
+  return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
+}
+var LEFT_OUT = "(left out)";
+var SendPreview = class extends import_obsidian7.Modal {
+  constructor(app, lines, noun, done) {
+    super(app);
+    Object.assign(this, { lines, noun, done });
+  }
+  onOpen() {
+    const { contentEl, lines, noun } = this;
+    this.titleEl?.setText(`Send ${count(lines.length, noun)} to the LLM?`);
+    contentEl.createEl("p", { text: `${count(lines.length, noun)} would go to the LLM provider. Tasks tagged #private, in an excluded folder or with an excluded tag are left out.` });
+    const list = contentEl.createEl("ul", { cls: "rp-send-preview" });
+    for (const line of lines.slice(0, 5)) list.createEl("li", { text: line });
+    if (lines.length > 5) contentEl.createEl("p", { text: `And ${lines.length - 5} more.` });
+    const buttons = contentEl.createDiv({ cls: "modal-button-container" });
+    buttons.createEl("button", { text: "Send", cls: "mod-cta" }).addEventListener("click", () => this.answer(true));
+    buttons.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.answer(false));
+  }
+  answer(send) {
+    const { done } = this;
+    if (!done) return;
+    this.done = null;
+    done(send);
+    this.close();
+  }
+  onClose() {
+    this.contentEl.empty();
+    this.answer(false);
+  }
+};
 function within(ms, promise) {
   let timer;
   const late = new Promise((_, reject) => {
@@ -1687,10 +1730,26 @@ var LLM = class {
     this.settings = settings;
     this.confirmEndpoint = device.confirmEndpoint || (async () => {
     });
+    this.app = device.app;
     this.warnedAt = 0;
     this.refusedHosts = /* @__PURE__ */ new Set();
     this.timeout = 12e4;
     this.pausedUntil = 0;
+  }
+  // Whether this task's text may go into a request: see `sendable`.
+  allows(task) {
+    return sendable(task, this.settings());
+  }
+  // True when the person lets one action send `lines`. One line goes without asking; more get a preview first.
+  async approve(lines, noun = "task") {
+    if (lines.length <= 1) return true;
+    const send = await this.preview(lines, noun);
+    if (!send) new import_obsidian7.Notice("Nothing was sent.");
+    return send;
+  }
+  preview(lines, noun) {
+    if (!this.app) return Promise.resolve(false);
+    return new Promise((resolve) => new SendPreview(this.app, lines, noun, resolve).open());
   }
   sleep(ms) {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -1787,7 +1846,9 @@ Return the whole answer again, corrected.`);
     }
   }
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
-  async label(title, today, topics) {
+  // paths: the notes the task is in or came from, for Excluded folders.
+  async label(title, today, topics, paths = []) {
+    if (!this.allows({ title, path: paths })) return null;
     const j = await this.graphJSON(
       `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`
@@ -1796,9 +1857,12 @@ Return the whole answer again, corrected.`);
     const effect = buffOf(j?.effect, title);
     return j ? { priority, effect, ...checkTask(j), topics: checkTopics(j.topics) } : null;
   }
-  // tasks: [{title, path, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
-  // path = known tags, general to specific
-  async describeWins(tasks, topics) {
+  // tasks: [{title, path, file, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
+  // path = known tags, general to specific; file = the note it was finished in. A left-out task gets no answer.
+  async describeWins(all, topics) {
+    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file }));
+    if (!kept.length) return null;
+    const tasks = kept.map(([t]) => ({ ...t, steps: t.steps?.filter((step) => this.allows({ title: step })) }));
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.graphJSON(
@@ -1810,17 +1874,21 @@ Return the whole answer again, corrected.`);
     );
     if (!Array.isArray(j?.wins)) return null;
     const byNumber = new Map(j.wins.map((w) => [Number(w?.n), w]));
-    const wins = tasks.map((t, i) => ({ ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }));
+    const wins = all.map(() => ({ ...checkTask(null), outcome: null, buff: null }));
+    tasks.forEach((t, i) => {
+      wins[kept[i][1]] = { ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) };
+    });
     return { wins, topics: checkTopics(j.subjects) };
   }
   // Pairs of lines that mean the same, as [[index, index]], or null
   async duplicates(lines) {
+    const shown = lines.map((line) => this.allows({ title: line }));
     const j = await this.callJSON(
       'These are tags and tasks of one person. Find duplicates: two lines of the same kind that mean exactly the same in other words or another language. Return ONLY JSON {"same":[[number,number]]}, [] if there are none. luggage = baggage, renew passport = extend passport. NOT duplicates: broader and narrower (doctor, dentist), related (rent, garage rent), another occasion or object (January budget, December budget). Unsure = leave out.',
-      numbered(lines)
+      numbered(lines.map((line, i) => shown[i] ? line : LEFT_OUT))
     );
     if (!Array.isArray(j?.same)) return null;
-    return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && x in lines && y in lines).slice(0, 30);
+    return j.same.filter((p) => Array.isArray(p) && p.length === 2).map((p) => p.map((n) => Number(n) - 1)).filter(([x, y]) => x !== y && shown[x] && shown[y]).slice(0, 30);
   }
   // Names for graph nodes, in the same order; null where there is no usable answer. What is missing is asked for once more.
   async translate(words3, language) {
@@ -3244,7 +3312,7 @@ ${t.key}` : t.key;
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf(), this.state.topics);
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path]);
     if (!label) return;
     this.learn(task.key, label, label.topics);
     void this.renameGraph();
@@ -3716,7 +3784,7 @@ function comparable(state) {
   const { nodes, edges } = tidyGraph(buildGraph(state));
   const links = /* @__PURE__ */ new Map();
   for (const e of edges) for (const id of [e.source, e.target]) links.set(id, (links.get(id) || 0) + 1);
-  const item = (kind) => (n) => ({ id: n.id, kind, name: n.label, links: links.get(n.id) || 0, status: n.meta.status, keys: n.meta.tasks?.map((t) => t.key) });
+  const item = (kind) => (n) => ({ id: n.id, kind, name: n.label, links: links.get(n.id) || 0, status: n.meta.status, keys: n.meta.tasks?.map((t) => t.key), path: n.meta.path, source: n.meta.source });
   return [...nodes.filter((n) => n.id.startsWith("topic:")).map(item("tag")), ...nodes.filter((n) => n.type === "Task").slice(-MAX_TASKS).map(item("task"))];
 }
 function findDuplicates(state) {
@@ -3743,14 +3811,20 @@ function findDuplicates(state) {
 }
 var withDuplicates = (Base) => class extends Base {
   // Asks the LLM about words that only mean the same ("luggage", "baggage"), once enough is new.
-  async checkDuplicates(force = false) {
+  // approved: part of an action the person already let send (Regenerate).
+  async checkDuplicates(force = false, approved = false) {
     const { state } = this;
     if (!this.llm.enabled || this.checking) return false;
     const fresh = [state.links, state.topics].flatMap((map) => Object.values(map)).filter((x) => x.at > (state.checkedAt || 0)).length;
     if (!force && fresh < NEW_ENOUGH) return false;
     this.checking = true;
     try {
-      const startedAt = Date.now(), { cleared, graphReset } = state, items = comparable(state);
+      const startedAt = Date.now(), { cleared, graphReset } = state;
+      const items = comparable(state).filter((i) => i.kind !== "task" || this.llm.allows({ title: i.name, path: i.path, source: i.source }));
+      if (items.length > 1 && !approved && !await this.llm.approve(items.filter((i) => i.kind === "task").map((i) => i.name))) {
+        if (!force) state.checkedAt = startedAt;
+        return false;
+      }
       const answer = items.length > 1 && await this.llm.duplicates(items.map((i) => `${i.kind}: ${i.name}`));
       if (!answer || state.cleared !== cleared || state.graphReset !== graphReset) return false;
       for (const [x, y] of answer) {
@@ -4463,7 +4537,7 @@ var withRegenerate = (Base) => class extends Base {
   async describeWins(wins, cleared = this.state.cleared) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), file: w.path, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
@@ -4494,10 +4568,10 @@ var withRegenerate = (Base) => class extends Base {
   regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
     const { links } = this.state;
     const wanted = (key) => !keys || keys.includes(key);
-    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task").map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task" && this.llm.allows({ title: n.label, path: n.meta.path, source: n.meta.source })).map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
     const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects || links[key].short === void 0 || links[key].action === void 0)).slice(-MAX_TASKS2) : [];
     const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS2);
-    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()];
+    const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()].filter((w) => this.llm.allows(w));
     const phrases = wins && this.settings.winPhrases ? latest.filter((w) => wanted(w.key) && (all || !(w.buff || w.describedAt))).slice(-MAX_TASKS2) : [];
     return { list: [...targets, ...rest].slice(0, MAX_TASKS2), tags: targets.length, wins: phrases };
   }
@@ -4506,7 +4580,6 @@ var withRegenerate = (Base) => class extends Base {
     if (this.regenerating) return new import_obsidian17.Notice("Already regenerating.");
     this.regenerating = true;
     try {
-      await this.commitGraph("before regenerating");
       const { list, tags, wins } = this.regenPlan(options);
       const since = options.all && !options.keys ? Date.now() : 0;
       const { cleared } = this.state;
@@ -4514,11 +4587,13 @@ var withRegenerate = (Base) => class extends Base {
       const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
       const all = connect.length + describe.length;
       if (!all) return new import_obsidian17.Notice("Nothing to regenerate.");
+      if (!await this.llm.approve([...new Set([...tags ? list : [], ...wins].map((t) => t.title))])) return;
+      await this.commitGraph("before regenerating");
       onProgress?.(0, all);
       const results = await runParallel(connect, AT_ONCE, (n) => onProgress?.(n, all));
       results.push(...await runParallel(describe, AT_ONCE, (n) => onProgress?.(connect.length + n, all)));
       await this.renameGraph();
-      await this.checkDuplicates();
+      await this.checkDuplicates(false, true);
       const failed = results.filter((ok) => !ok).length;
       const what = [tags && `tags of ${count(tags, "task")}`, wins.length && count(wins.length, "win phrase")].filter(Boolean).join(" and ");
       new import_obsidian17.Notice(failed ? `Regenerated, but ${failed} of ${all} requests failed. What they cover was left as it was.` : `Regenerated ${what}.`);
@@ -4553,8 +4628,12 @@ var withGraphNames = (Base) => class extends Base {
     if (!this.llm.enabled) return all && new import_obsidian18.Notice("Turn on an LLM in the Rollover Plus Next settings to rename the graph.");
     if (this.renaming) return all && new import_obsidian18.Notice("Already renaming.");
     const words3 = /* @__PURE__ */ new Map();
-    for (const node of buildGraph(this.state).nodes) if (wordOf(node) && (all || !this.nameOf(node))) words3.set(...wordOf(node));
+    for (const node of buildGraph(this.state).nodes) {
+      if (node.type === "Task" && !this.llm.allows({ title: node.label, path: node.meta.path, source: node.meta.source })) continue;
+      if (wordOf(node) && (all || !this.nameOf(node))) words3.set(...wordOf(node));
+    }
     if (!words3.size) return all && new import_obsidian18.Notice("Nothing to rename.");
+    if (all && !await this.llm.approve([...words3.values()], "name")) return;
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
@@ -4880,6 +4959,20 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       await this.display();
     }));
     rules.settingEl.addClass("rp-prompt");
+    forLlm(text(
+      "llmExcludedFolders",
+      "Excluded folders",
+      "Tasks in these folders are never sent to the LLM. Comma list, e.g. Journal/Health, Work.",
+      void 0,
+      "None"
+    ));
+    forLlm(text(
+      "llmExcludedTags",
+      "Excluded tags",
+      "Tasks with these tags are never sent to the LLM. Comma list, e.g. #health, #money. Tasks tagged #private are never sent, even when this is blank.",
+      void 0,
+      "None"
+    ));
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
     const address = forLlm(new import_obsidian19.Setting(el)).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");
@@ -4952,7 +5045,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.retireCliBridge(saved, PROVIDERS[this.settings.llmProvider]);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
+    this.llm = new LLM(() => this.settings, { app: this.app, confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = /* @__PURE__ */ new Set();
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;

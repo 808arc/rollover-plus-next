@@ -65,5 +65,7 @@ export const DEFAULTS = {
   llmModel: "",
   winTone: "clinical",
   graphPrompt: "", // empty = GRAPH_PROMPT in categories.js
+  llmExcludedFolders: "", // comma list; tasks in these folders are never sent to the LLM
+  llmExcludedTags: "", // comma list; tasks with these tags are never sent. #private always counts
   customWinPrompt: "2-4 word concrete positive outcome in the same language as the task",
 };

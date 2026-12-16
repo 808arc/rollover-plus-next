@@ -19,7 +19,7 @@ const GROUPS = {
     "Stock phrase for other wins", "Win tone", "Custom win prompt",
   ],
   History: ["Record events", "Export folder", "Trail", "Time in Trail", "Trail language", "Clear event log"],
-  AI: ["Use an LLM", "Provider", "Graph prompt", "Address", "Model", "API key"],
+  AI: ["Use an LLM", "Provider", "Graph prompt", "Excluded folders", "Excluded tags", "Address", "Model", "API key"],
 };
 const LLM_ONLY = ["Custom win prompt", ...GROUPS.AI.slice(1)];
 

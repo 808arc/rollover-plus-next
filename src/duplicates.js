@@ -34,7 +34,7 @@ export function comparable(state) {
   const { nodes, edges } = tidyGraph(buildGraph(state));
   const links = new Map();
   for (const e of edges) for (const id of [e.source, e.target]) links.set(id, (links.get(id) || 0) + 1);
-  const item = (kind) => (n) => ({ id: n.id, kind, name: n.label, links: links.get(n.id) || 0, status: n.meta.status, keys: n.meta.tasks?.map((t) => t.key) });
+  const item = (kind) => (n) => ({ id: n.id, kind, name: n.label, links: links.get(n.id) || 0, status: n.meta.status, keys: n.meta.tasks?.map((t) => t.key), path: n.meta.path, source: n.meta.source });
   return [...nodes.filter((n) => n.id.startsWith("topic:")).map(item("tag")), ...nodes.filter((n) => n.type === "Task").slice(-MAX_TASKS).map(item("task"))];
 }
 
@@ -62,14 +62,20 @@ export function findDuplicates(state) {
 
 export const withDuplicates = (Base) => class extends Base {
   // Asks the LLM about words that only mean the same ("luggage", "baggage"), once enough is new.
-  async checkDuplicates(force = false) {
+  // approved: part of an action the person already let send (Regenerate).
+  async checkDuplicates(force = false, approved = false) {
     const { state } = this;
     if (!this.llm.enabled || this.checking) return false;
     const fresh = [state.links, state.topics].flatMap((map) => Object.values(map)).filter((x) => x.at > (state.checkedAt || 0)).length;
     if (!force && fresh < NEW_ENOUGH) return false;
     this.checking = true;
     try {
-      const startedAt = Date.now(), { cleared, graphReset } = state, items = comparable(state);
+      const startedAt = Date.now(), { cleared, graphReset } = state;
+      const items = comparable(state).filter((i) => i.kind !== "task" || this.llm.allows({ title: i.name, path: i.path, source: i.source }));
+      if (items.length > 1 && !approved && !await this.llm.approve(items.filter((i) => i.kind === "task").map((i) => i.name))) {
+        if (!force) state.checkedAt = startedAt; // asked again only after enough is new
+        return false;
+      }
       const answer = items.length > 1 && await this.llm.duplicates(items.map((i) => `${i.kind}: ${i.name}`));
       if (!answer || state.cleared !== cleared || state.graphReset !== graphReset) return false;
       for (const [x, y] of answer) {

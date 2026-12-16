@@ -171,7 +171,7 @@ export const withCapture = (Base) => class extends Base {
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf(), this.state.topics);
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path]);
     if (!label) return;
     this.learn(task.key, label, label.topics);
     void this.renameGraph();
