@@ -84,6 +84,11 @@ export function mergeState(a = {}, b = {}) {
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A state as mergeState would give it back if nothing were added: its merged fields, in their order, with the
+// value an empty merge gives for a missing one. Comparing this with the merge result tells whether the merge
+// added anything, without merging a second time (PRF-02).
+const EMPTY = mergeState();
+const shape = (s) => JSON.stringify(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, s?.[k] ?? EMPTY[k]])));
 
 export const withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
@@ -93,17 +98,19 @@ export const withSync = (Base) => class extends Base {
     // nor a setting that no longer exists.
     for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && !RETIRED.includes(k) && same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
     this.savedSettings = structuredClone(this.settings);
-    Object.assign(this.state, mergeState(_state, this.state));
-    return !same(mergeState(_state), mergeState(this.state));
+    const merged = mergeState(_state, this.state);
+    Object.assign(this.state, merged);
+    return shape(_state) !== JSON.stringify(merged);
   }
 
   // Brings wins back if a sync replaced data.json while Obsidian was closed.
   restoreLocal() {
     const local = this.app.loadLocalStorage?.(LOCAL_KEY);
     if (!local) return;
-    const before = mergeState(this.state);
-    Object.assign(this.state, mergeState(this.state, local));
-    if (!same(before, mergeState(this.state))) this.saveSoon();
+    const before = shape(this.state);
+    const merged = mergeState(this.state, local);
+    Object.assign(this.state, merged);
+    if (before !== JSON.stringify(merged)) this.saveSoon();
   }
 
   keepLocal() {
