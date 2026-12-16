@@ -148,6 +148,10 @@ export class RolloverSettingTab extends PluginSettingTab {
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, p.label])), async (id) => {
         const p = PROVIDERS[id];
         Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id, llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id)) { // the key from before SEC-02, picked by the person
+          s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id, s.llmParkedKey]]));
+          s.llmParkedKey = "";
+        }
         await this.plugin.save();
         await this.display();
       });

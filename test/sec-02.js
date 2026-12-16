@@ -52,7 +52,9 @@ obsidian.requestUrl = async (req) => {
 };
 const ask = async (plugin) => {
   calls.length = 0;
-  await plugin.llm.duplicates(["a", "b"]);
+  let timer;
+  const stuck = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("no answer: waiting for a question?")), 500); });
+  await Promise.race([plugin.llm.duplicates(["a", "b"]), stuck]).finally(() => clearTimeout(timer));
   assert.strictEqual(calls.length, 1, "one request");
   return calls[0];
 };
@@ -198,6 +200,82 @@ const authHeaders = (req) => Object.fromEntries(Object.entries(lower(req.headers
     assert.strictEqual(req.url, PROVIDERS.openai);
   });
 
+
+  // Review of #65: what a first load takes from data.json.
+  for (const [label, data] of [
+    ["flat data.json", { llm: true, llmProvider: "openrouter", llmEndpoint: PROVIDERS.openrouter, llmEndpointFor: "anthropic" }],
+    ["legacy features block", { llm: true, llmProvider: "openrouter", features: { llmEndpoint: PROVIDERS.openrouter, llmEndpointFor: "anthropic" } }],
+  ]) {
+    for (const [store, app] of [["device store", () => makeApp("Journal")], ["no device store", () => mock.makeApp("Journal")]]) {
+      await t(`first load (${label}, ${store}): the address is bound to the provider chosen now, not to a synced llmEndpointFor`, async () => {
+        const { plugin } = await setup(data, app());
+        assert.strictEqual(plugin.settings.llmEndpointFor, "openrouter");
+        plugin.settings.llmApiKeys = { anthropic: "sk-test-anthropic-000" }; // typed on this device
+        await plugin.save();
+        plugin._data = { ...plugin._data, llmProvider: "anthropic" };
+        await plugin.onExternalSettingsChange();
+        const req = await ask(plugin);
+        assert.strictEqual(req.url, PROVIDERS.anthropic, "not openrouter.ai");
+        assert.strictEqual(lower(req.headers)["x-api-key"], "sk-test-anthropic-000");
+      });
+    }
+  }
+
+  // A synced address waits for the person; it belongs to the provider it came with.
+  const opened = [];
+  const realOpen = obsidian.Modal.prototype.open;
+  obsidian.Modal.prototype.open = function () { opened.push(this); this.onOpen?.(); };
+  const press = (modal, label) => [...modal.contentEl.querySelectorAll("button")].find((b) => b.textContent === label).click();
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const custom = "https://my-host.example/v1/chat/completions";
+  const planted = { llm: true, llmProvider: "custom-openai", llmEndpoint: custom };
+  const keys = { "custom-openai": "sk-test-custom-000", openai: "sk-test-openai-000" };
+  try {
+    await t("pending address: another provider synced in meanwhile is not asked about and never uses it", async () => {
+      opened.length = 0;
+      const { plugin } = await setup(planted);
+      plugin.settings.llmApiKeys = keys;
+      await plugin.save();
+      plugin._data = { ...plugin._data, llmProvider: "openai" };
+      await plugin.onExternalSettingsChange();
+      const req = await ask(plugin);
+      assert.strictEqual(opened.length, 0, "OpenAI does not use that address: no question");
+      assert.strictEqual(req.url, PROVIDERS.openai);
+      assert.ok(!wire(req).includes("my-host"));
+      plugin.settings.llmProvider = "custom-openai";
+      calls.length = 0;
+      const call = plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 1, "asked once it would be used");
+      const text = opened[0].contentEl.textContent + opened[0].title;
+      assert.ok(text.includes("Custom OpenAI-compatible"), `names the provider: ${text}`);
+      assert.ok(text.includes("my-host.example"), "names the host");
+      press(opened[0], "Use it");
+      await call;
+      assert.strictEqual(calls.at(-1).url, custom);
+      assert.strictEqual(lower(calls.at(-1).headers).authorization, "Bearer sk-test-custom-000");
+    });
+
+    await t("pending address: confirmed after a synced switch, it stays bound to the provider it came with", async () => {
+      opened.length = 0;
+      const { plugin } = await setup(planted);
+      plugin.settings.llmApiKeys = keys;
+      calls.length = 0;
+      const call = plugin.llm.duplicates(["a", "b"]);
+      await tick();
+      assert.strictEqual(opened.length, 1);
+      plugin.settings.llmProvider = "openai"; // a sync lands while the question is open
+      press(opened[0], "Use it");
+      await call;
+      assert.strictEqual(plugin.settings.llmEndpointFor, "custom-openai");
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0].url, PROVIDERS.openai, "OpenAI's key goes to OpenAI");
+      assert.ok(!wire(calls[0]).includes("sk-test-custom-000"));
+    });
+  } finally {
+    obsidian.Modal.prototype.open = realOpen;
+  }
+
   // Settings: the key field shows and edits the chosen provider's key.
   const RealSetting = obsidian.Setting;
   const fields = new Map();
@@ -229,6 +307,32 @@ const authHeaders = (req) => Object.fromEntries(Object.entries(lower(req.headers
       assert.strictEqual(fields.get("API key").value, "sk-test-anthropic-000");
       await fields.get("API key").change("");
       assert.deepStrictEqual(plugin.settings.llmApiKeys, { openai: "sk-test-openai-000" }, "cleared for Anthropic only");
+    });
+
+    await t("migration while offline: the key waits, unassigned, for the first provider picked in settings", async () => {
+      const { app, plugin } = await setup({ llm: true, llmProvider: "offline", llmApiKey: "sk-test-old-000" });
+      assert.deepStrictEqual(plugin.settings.llmApiKeys, {}, "not parked under offline");
+      await plugin.save();
+      assert.ok(!JSON.stringify(plugin._data).includes("sk-test-old-000"), "not in data.json");
+      // A synced switch does not assign it, live or on restart.
+      plugin._data = { ...plugin._data, llmProvider: "anthropic" };
+      await plugin.onExternalSettingsChange();
+      let req = await ask(plugin);
+      assert.ok(!wire(req).includes("sk-test-old-000"), "synced switch: not sent");
+      const again = (await setup(plugin._data, app)).plugin;
+      assert.deepStrictEqual(again.settings.llmApiKeys, {});
+      req = await ask(again);
+      assert.ok(!wire(req).includes("sk-test-old-000"), "restart: not sent");
+      // The person picks a provider: it gets the key.
+      fields.clear();
+      await again.settingTab.display();
+      await fields.get("Provider").change("openai");
+      assert.deepStrictEqual(again.settings.llmApiKeys, { openai: "sk-test-old-000" });
+      assert.strictEqual(fields.get("API key").value, "sk-test-old-000", "shown in its key field");
+      await fields.get("Provider").change("gemini");
+      assert.deepStrictEqual(again.settings.llmApiKeys, { openai: "sk-test-old-000" }, "given once");
+      const last = (await setup(again._data, app)).plugin;
+      assert.deepStrictEqual(last.settings.llmApiKeys, { openai: "sk-test-old-000" }, "kept after a restart");
     });
 
     await t("settings: the address field edits the selected provider's address", async () => {

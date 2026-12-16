@@ -53,7 +53,7 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint); // the LLM command, address and key: this device's own; only the chosen provider's address is trusted unasked
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
+    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;

@@ -63,6 +63,7 @@ export const DEFAULTS = {
   llmEndpoint: "",
   llmEndpointFor: "", // the provider llmEndpoint was set for; another provider uses its own address
   llmApiKeys: {}, // {provider: key}, on this device only
+  llmParkedKey: "", // a key from before SEC-02 with no provider chosen; the first one picked in settings gets it
   llmModel: "",
   winTone: "clinical",
   graphPrompt: "", // empty = GRAPH_PROMPT in categories.js
