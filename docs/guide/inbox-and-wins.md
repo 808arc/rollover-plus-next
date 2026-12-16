@@ -58,6 +58,18 @@ Scroll the list to see tasks that do not fit (on a phone, use `+N`). `+N` at the
 
 When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
 
+### Commands
+
+You can work the Inbox from anywhere in Obsidian, without the mouse. Run these from the command palette, or give them a hotkey in **Settings > Hotkeys**. They have none until you set one.
+
+| Command | What it does |
+|---|---|
+| **Complete top Inbox task** | Ticks the first task the Inbox shows, in its current order. The notice has **Undo**, as when you tick it. |
+| **Later top Inbox task** | Puts that task off for today, like its **Later** button. It is in the list only while the **Later button** setting is on. |
+| **Open Inbox task file** | Opens the file the Inbox shows: the [task file](tasks-and-rollover.md#where-tasks-go), or today's note if you have none. |
+
+When the Inbox is empty, a notice says so and nothing changes.
+
 When you finish a task, the plugin adds the finish date, adds the next one if the task repeats, and records a win. If you use the Tasks plugin, it [finishes the task instead](settings.md#typing), with its own rules.
 
 ## Wins
