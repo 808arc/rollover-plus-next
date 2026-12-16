@@ -482,14 +482,15 @@ export const withQueue = (Base) => class extends Base {
       if (!horizontal && Math.abs(x) > 14 && Math.abs(x) > Math.abs(y) * 1.3) horizontal = true;
       if (!horizontal) return;
       dx = Math.max(-100, Math.min(100, x));
-      el.style.transform = `translateX(${dx}px)`;
-      el.style.opacity = String(1 - Math.abs(dx) / 160);
+      el.style.setProperty("--rp-swipe-x", `${dx}px`);
+      el.style.setProperty("--rp-swipe-opacity", String(1 - Math.abs(dx) / 160));
+      el.addClass("rp-swiping");
     });
     const end = () => {
       if (!active) return;
       active = false;
       if (horizontal && Math.abs(dx) > 55) onSwipe();
-      else { el.style.transform = ""; el.style.opacity = ""; }
+      else el.removeClass("rp-swiping");
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);

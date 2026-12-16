@@ -83,8 +83,8 @@ const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 // A bridge that never answers must not keep a request, and with it a regeneration, open forever.
 function within(ms, promise) {
   let timer;
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer after ${ms / 1000} s`)), ms); });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  const late = new Promise((_, reject) => { timer = window.setTimeout(() => reject(new Error(`no answer after ${ms / 1000} s`)), ms); });
+  return Promise.race([promise, late]).finally(() => window.clearTimeout(timer));
 }
 
 export class LLM {
@@ -97,7 +97,7 @@ export class LLM {
     this.pausedUntil = 0; // shared by all requests, so parallel ones back off together
   }
 
-  sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+  sleep(ms) { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
 
   get enabled() {
     const s = this.settings();

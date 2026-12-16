@@ -377,7 +377,7 @@ export class SelfStudyGraphView extends ItemView {
   // Redraws, and warms the layout up to `heat` first (0 = draw once). The loop stops by itself when it has cooled down.
   kick(heat) {
     this.heat = Math.max(this.heat, heat);
-    if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
+    if (!this.raf) this.raf = window.requestAnimationFrame(() => this.tick());
   }
 
   tick() {
@@ -467,6 +467,6 @@ export class SelfStudyGraphView extends ItemView {
       ctx.fillText(text, box.x, p.y + 3);
     }
 
-    if (moving) this.raf = requestAnimationFrame(() => this.tick());
+    if (moving) this.raf = window.requestAnimationFrame(() => this.tick());
   }
 }

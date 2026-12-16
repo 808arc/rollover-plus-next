@@ -25,9 +25,9 @@ export const withCapture = (Base) => class extends Base {
       this.enterUp = new Promise((resolve) => {
         this.releaseEnter = () => { this.enterUp = this.releaseEnter = null; resolve(); };
       });
-      setTimeout(this.releaseEnter, 400);
+      window.setTimeout(this.releaseEnter, 400);
     }, { capture: true });
-    this.registerDomEvent(document, "keyup", (e) => { if (e.key === "Enter" && this.releaseEnter) setTimeout(this.releaseEnter, 0); });
+    this.registerDomEvent(document, "keyup", (e) => { if (e.key === "Enter" && this.releaseEnter) window.setTimeout(this.releaseEnter, 0); });
   }
 
   queueCapture(editor, file, n, info) {
@@ -113,8 +113,8 @@ export const withCapture = (Base) => class extends Base {
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
     this.trackFresh(editor, info, cursor.line, added);
-    clearTimeout(this.scanTimer);
-    this.scanTimer = setTimeout(() => { if (info.file?.path === file.path) void this.scanCompletions(editor, file); }, 500); // the pane may show another note by then
+    window.clearTimeout(this.scanTimer);
+    this.scanTimer = window.setTimeout(() => { if (info.file?.path === file.path) void this.scanCompletions(editor, file); }, 500); // the pane may show another note by then
   }
 
   // The line just finished with Enter: parse @dates / ! in place, then move it under today's Tasks heading.
