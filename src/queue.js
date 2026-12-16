@@ -24,13 +24,22 @@ export const BUSY = `${EDITING}, .is-dragging`; // not redrawn until that ends
 const TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
 
 // Enter and Space press a control, as they press a button. The browser's own click is cancelled, so it runs once.
-export function pressable(el) {
+// `kind` names the control, so the focus can find it again after a redraw whatever state its classes show.
+export function pressable(el, kind) {
+  el.dataset.control = kind;
   el.addEventListener("keydown", (e) => {
     if (e.target !== el || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
     e.stopPropagation(); // not to the note around the block
     el.click();
   });
+  return el;
+}
+
+// A row or title that Tab can reach still takes no focus from the note when it is clicked, as before.
+// While a title is being edited, a click places the caret.
+export function noClickFocus(el) {
+  el.addEventListener("mousedown", (e) => { if (!el.matches(EDITING)) e.preventDefault(); });
   return el;
 }
 
@@ -44,7 +53,7 @@ export function focusIn(el) {
   const rows = box.matches(".rp-item") ? [...box.parentElement.children] : [];
   return {
     panel: [...el.querySelectorAll(".rp-panel")].indexOf(now.closest(".rp-panel")),
-    at: rows.indexOf(box), control: [...box.querySelectorAll(TABBABLE)].indexOf(now), kind: now.className,
+    at: rows.indexOf(box), control: [...box.querySelectorAll(TABBABLE)].indexOf(now), kind: now.dataset.control,
   };
 }
 
@@ -57,7 +66,7 @@ export function giveFocusBack(el, was) {
   const rows = [...panel.querySelectorAll(".rp-list > .rp-item")];
   const box = was.at < 0 ? panel.querySelector(".rp-head") : rows[Math.min(was.at, rows.length - 1)];
   const controls = box ? [...box.querySelectorAll(TABBABLE)] : [];
-  const same = controls[was.control]?.className === was.kind ? controls[was.control] : controls.find((c) => c.className === was.kind);
+  const same = controls[was.control]?.dataset.control === was.kind ? controls[was.control] : controls.find((c) => c.dataset.control === was.kind);
   (same || controls[0] || panel.querySelector(TABBABLE))?.focus();
 }
 
@@ -287,9 +296,9 @@ export const withQueue = (Base) => class extends Base {
     const text = this.winLabel(w);
     const date = w.day !== isoOf() && moment(w.day).format("D MMM"), time = stamp(w).slice(11);
     const item = list.createDiv({ cls: "rp-item" });
-    const row = pressable(item.createDiv({
+    const row = noClickFocus(pressable(item.createDiv({
       cls: "rp-win", attr: { title: w.title, role: "button", tabindex: "0", "aria-expanded": String(Boolean(open)) },
-    }));
+    }), "win"));
     setIcon(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
@@ -324,12 +333,12 @@ export const withQueue = (Base) => class extends Base {
       said.style.animationDelay = `${-ago}ms`;
     }
     if (sort) {
-      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } }));
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } }), "sort");
       if (ICONS[order]) setIcon(b, ICONS[order]);
       else b.setText("!"); // by priority, as it is typed
       b.onclick = () => this.nextSort(sort, view);
       if (order !== this.settings[sort]) { // only in a window
-        const pin = pressable(head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } }));
+        const pin = pressable(head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } }), "pin");
         setIcon(pin, "pin");
         pin.onclick = () => this.useSort(sort, order, { sorts: this.settings, sortedAt: this.sortedAt });
       }
@@ -339,19 +348,19 @@ export const withQueue = (Base) => class extends Base {
       const b = pressable(head.createEl("button", {
         cls: "clickable-icon rp-timer",
         attr: { "aria-label": winsPaused ? "Show other wins again" : `The next win comes up every ${count(winSeconds, "second")}. Click to pause` },
-      }));
+      }), "timer");
       if (winsPaused) setIcon(b, "play");
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
     if (onReroll) {
-      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }));
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
       setIcon(b, "skip-forward"); // not the rotate-cw of Later for one task
       b.onclick = onReroll;
     }
     if (hidden > 0) { // the only count in a head: it brings up the ones not shown
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
-      pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } })).onclick = () => this.openFullList(label);
+      pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }), "more").onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
@@ -368,13 +377,17 @@ export const withQueue = (Base) => class extends Base {
     }
     if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
-    const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }));
+    const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
     const text = row.createSpan({
       cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title,
       attr: { title: task.title, ...(s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` }) },
     });
-    if (s.inlineEditing) this.attachEdit(text, file, task);
+    if (s.inlineEditing) {
+      text.dataset.control = "edit";
+      noClickFocus(text);
+      this.attachEdit(text, file, task);
+    }
     item.toggleClass("is-folded", !open);
     if (task.children.length) { // one line per task: the subtasks are behind their count
       const done = task.children.filter((c) => c.status !== "todo").length;
@@ -386,14 +399,14 @@ export const withQueue = (Base) => class extends Base {
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)],
     ].filter(Boolean);
     for (const [icon, label, fn] of buttons) {
-      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }));
+      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }), label.toLowerCase());
       setIcon(b, icon);
       b.onclick = (e) => { e.stopPropagation(); fn(); };
     }
     for (const { sub, depth } of nested(task.children)) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
       subRow.style.setProperty("--rp-depth", String(depth));
-      const cb = pressable(subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": sub.title } }));
+      const cb = pressable(subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": sub.title } }), "sub");
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
@@ -406,7 +419,7 @@ export const withQueue = (Base) => class extends Base {
     const b = pressable(row.createEl("button", {
       cls: open ? "rp-fold is-open" : "rp-fold", text: String(text),
       attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)), ...attr },
-    }));
+    }), "fold");
     b.onclick = (e) => { e.stopPropagation(); onFold(); };
   }
 

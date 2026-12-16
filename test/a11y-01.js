@@ -291,6 +291,41 @@ const BEFORE = `div
     assert.ok(!el.contains(document.activeElement), "nothing focused after a mouse edit");
   });
 
+  await t("A11Y-01: a click on a win row or a title takes no focus from the note", async () => {
+    const { el, plugin } = await setup();
+    const editor = document.body.createEl("textarea");
+    editor.focus();
+    const down = (target) => {
+      const e = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const row = el.querySelector(".rp-win"), text = el.querySelector(".rp-row .rp-text");
+    assert.ok(down(row).defaultPrevented, "win row");
+    assert.ok(down(row.querySelector(".rp-text")).defaultPrevented, "text in a win row");
+    assert.ok(down(text).defaultPrevented, "title");
+    row.click();
+    await tick(80);
+    assert.strictEqual(plugin.focusedWin, "ks", "the click still opens the win");
+    assert.strictEqual(document.activeElement, editor, "the note keeps the focus");
+    text.click(); // starts the edit: now a click places the caret
+    assert.strictEqual(text.getAttribute("contenteditable"), "true");
+    assert.ok(!down(text).defaultPrevented, "caret can be placed while editing");
+    editor.remove();
+  });
+
+  await t("A11Y-01: the subtask count keeps the focus when it opens and closes", async () => {
+    const { el } = await setup();
+    for (const open of [true, false]) {
+      el.querySelector(".rp-row .rp-fold").focus();
+      press(document.activeElement);
+      await tick(80);
+      const now = document.activeElement;
+      assert.ok(now.matches(".rp-row .rp-fold"), `${open ? "open" : "closed"}: focus on ${now.className}`);
+      assert.strictEqual(now.getAttribute("aria-expanded"), String(open));
+    }
+  });
+
   await t("A11Y-01: no title to tab to when inline editing is off", async () => {
     const { el } = await setup({ inlineEditing: false });
     assert.strictEqual(el.querySelector(".rp-row .rp-text").getAttribute("tabindex"), null);

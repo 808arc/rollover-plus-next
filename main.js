@@ -1934,12 +1934,19 @@ var EDITING = "[contenteditable='true']";
 var NO_GRAB = `input, button, .rp-text${EDITING}`;
 var BUSY2 = `${EDITING}, .is-dragging`;
 var TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
-function pressable(el) {
+function pressable(el, kind) {
+  el.dataset.control = kind;
   el.addEventListener("keydown", (e) => {
     if (e.target !== el || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     e.stopPropagation();
     el.click();
+  });
+  return el;
+}
+function noClickFocus(el) {
+  el.addEventListener("mousedown", (e) => {
+    if (!el.matches(EDITING)) e.preventDefault();
   });
   return el;
 }
@@ -1953,7 +1960,7 @@ function focusIn(el) {
     panel: [...el.querySelectorAll(".rp-panel")].indexOf(now.closest(".rp-panel")),
     at: rows.indexOf(box),
     control: [...box.querySelectorAll(TABBABLE)].indexOf(now),
-    kind: now.className
+    kind: now.dataset.control
   };
 }
 function giveFocusBack(el, was) {
@@ -1963,7 +1970,7 @@ function giveFocusBack(el, was) {
   const rows = [...panel.querySelectorAll(".rp-list > .rp-item")];
   const box = was.at < 0 ? panel.querySelector(".rp-head") : rows[Math.min(was.at, rows.length - 1)];
   const controls = box ? [...box.querySelectorAll(TABBABLE)] : [];
-  const same2 = controls[was.control]?.className === was.kind ? controls[was.control] : controls.find((c) => c.className === was.kind);
+  const same2 = controls[was.control]?.dataset.control === was.kind ? controls[was.control] : controls.find((c) => c.dataset.control === was.kind);
   (same2 || controls[0] || panel.querySelector(TABBABLE))?.focus();
 }
 var withQueue = (Base) => class extends Base {
@@ -2189,10 +2196,10 @@ var withQueue = (Base) => class extends Base {
     const text = this.winLabel(w);
     const date = w.day !== isoOf() && (0, import_obsidian10.moment)(w.day).format("D MMM"), time = stamp(w).slice(11);
     const item = list.createDiv({ cls: "rp-item" });
-    const row = pressable(item.createDiv({
+    const row = noClickFocus(pressable(item.createDiv({
       cls: "rp-win",
       attr: { title: w.title, role: "button", tabindex: "0", "aria-expanded": String(Boolean(open)) }
-    }));
+    }), "win"));
     (0, import_obsidian10.setIcon)(row.createSpan({ cls: "rp-check" }), "check");
     row.createSpan({ cls: "rp-text", text });
     if (w.count > 1) row.createSpan({ cls: "rp-note", text: `×${w.count}` });
@@ -2225,12 +2232,12 @@ var withQueue = (Base) => class extends Base {
       said.style.animationDelay = `${-ago}ms`;
     }
     if (sort) {
-      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } }));
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-sort", attr: { "aria-label": `Sorted ${ORDERS[order] || ORDERS.priority}. Click to change` } }), "sort");
       if (ICONS[order]) (0, import_obsidian10.setIcon)(b, ICONS[order]);
       else b.setText("!");
       b.onclick = () => this.nextSort(sort, view);
       if (order !== this.settings[sort]) {
-        const pin = pressable(head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } }));
+        const pin = pressable(head.createEl("button", { cls: "clickable-icon rp-pin", attr: { "aria-label": "Use this order in the dashboard too" } }), "pin");
         (0, import_obsidian10.setIcon)(pin, "pin");
         pin.onclick = () => this.useSort(sort, order, { sorts: this.settings, sortedAt: this.sortedAt });
       }
@@ -2240,19 +2247,19 @@ var withQueue = (Base) => class extends Base {
       const b = pressable(head.createEl("button", {
         cls: "clickable-icon rp-timer",
         attr: { "aria-label": winsPaused ? "Show other wins again" : `The next win comes up every ${count(winSeconds, "second")}. Click to pause` }
-      }));
+      }), "timer");
       if (winsPaused) (0, import_obsidian10.setIcon)(b, "play");
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
     if (onReroll) {
-      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }));
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
       (0, import_obsidian10.setIcon)(b, "skip-forward");
       b.onclick = onReroll;
     }
     if (hidden > 0) {
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
-      pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } })).onclick = () => this.openFullList(label);
+      pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }), "more").onclick = () => this.openFullList(label);
     }
     return panel.createDiv({ cls: "rp-list" });
   }
@@ -2272,14 +2279,18 @@ var withQueue = (Base) => class extends Base {
     }
     if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
     const row = item.createDiv({ cls: "rp-row" });
-    const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }));
+    const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
     const text = row.createSpan({
       cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text",
       text: task.title,
       attr: { title: task.title, ...s.inlineEditing && { tabindex: "0", role: "button", "aria-label": `Edit ${task.title}` } }
     });
-    if (s.inlineEditing) this.attachEdit(text, file, task);
+    if (s.inlineEditing) {
+      text.dataset.control = "edit";
+      noClickFocus(text);
+      this.attachEdit(text, file, task);
+    }
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
@@ -2291,7 +2302,7 @@ var withQueue = (Base) => class extends Base {
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
     ].filter(Boolean);
     for (const [icon, label, fn] of buttons) {
-      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }));
+      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }), label.toLowerCase());
       (0, import_obsidian10.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
@@ -2301,7 +2312,7 @@ var withQueue = (Base) => class extends Base {
     for (const { sub, depth } of nested(task.children)) {
       const subRow = item.createDiv({ cls: sub.status === "done" ? "rp-sub is-done" : "rp-sub" });
       subRow.style.setProperty("--rp-depth", String(depth));
-      const cb = pressable(subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": sub.title } }));
+      const cb = pressable(subRow.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": sub.title } }), "sub");
       cb.checked = sub.status === "done";
       cb.onchange = () => this.toggleSub(file, task, sub, cb.checked);
       subRow.createSpan({ text: sub.title });
@@ -2314,7 +2325,7 @@ var withQueue = (Base) => class extends Base {
       cls: open ? "rp-fold is-open" : "rp-fold",
       text: String(text),
       attr: { "aria-label": open ? "Hide subtasks" : "Show subtasks", "aria-expanded": String(Boolean(open)), ...attr }
-    }));
+    }), "fold");
     b.onclick = (e) => {
       e.stopPropagation();
       onFold();
@@ -3568,7 +3579,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     if (m.tasks?.length > 1) el.createDiv({ text: `Also: ${m.tasks.slice(1).map((t) => t.title).join(", ")}` });
     for (const w of [...m.wins || []].reverse()) el.createDiv({ text: [`✓ ${w.done}`, w.outcome !== node.label && w.outcome, w.buff].filter(Boolean).join(" · ") });
     const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
-    for (const [title, ids] of this.linksOf(node)) {
+    for (const [title, ids] of this.linkMap().get(node.id) || []) {
       const line = el.createDiv({ cls: "rp-links" });
       line.createSpan({ cls: "rp-muted", text: `${title}: ` });
       [...ids].forEach((id, i) => {
@@ -3587,28 +3598,32 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
   }
-  // What a node is linked to, by how the link reads from it: title → ids.
-  linksOf(node) {
-    const groups = /* @__PURE__ */ new Map();
-    for (const e of this.graph.edges) {
-      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
-      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
-      if (!title) continue;
+  // What each node is linked to, by how the link reads from it: id → (title → ids). One pass over the edges.
+  linkMap() {
+    const map = /* @__PURE__ */ new Map();
+    const add = (from, title, to) => {
+      if (!title) return;
+      if (!map.has(from)) map.set(from, /* @__PURE__ */ new Map());
+      const groups = map.get(from);
       if (!groups.has(title)) groups.set(title, /* @__PURE__ */ new Set());
-      groups.get(title).add(side ? e.source : e.target);
+      groups.get(title).add(to);
+    };
+    for (const e of this.graph.edges) {
+      add(e.source, LINK_TITLES[e.type]?.[0], e.target);
+      add(e.target, LINK_TITLES[e.type]?.[1], e.source);
     }
-    return groups;
+    return map;
   }
   // The graph in words for a screen reader: one line per node that is shown, with what it is linked to.
   renderList() {
     const el = this.listEl;
     if (!el) return;
     el.empty();
-    const shown = this.visibleNodes(), byId = new Map(shown.map((n) => [n.id, n]));
+    const shown = this.visibleNodes(), byId = new Map(shown.map((n) => [n.id, n])), linked = this.linkMap();
     if (!shown.length) el.createEl("li", { text: "Nothing to show yet." });
     const order = Object.keys(this.filters);
     for (const n of [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)) || fullName(a).localeCompare(fullName(b)))) {
-      const links = [...this.linksOf(n)].map(([title, ids]) => [title, [...ids].filter((id) => byId.has(id)).map((id) => fullName(byId.get(id)))]).filter(([, names]) => names.length).map(([title, names]) => `${title}: ${names.join(", ")}`);
+      const links = [...linked.get(n.id) || []].map(([title, ids]) => [title, [...ids].filter((id) => byId.has(id)).map((id) => fullName(byId.get(id)))]).filter(([, names]) => names.length).map(([title, names]) => `${title}: ${names.join(", ")}`);
       el.createEl("li", { text: [`${typeName(kindOf(n))}: ${fullName(n)}`, ...links].join(". ") });
     }
   }
