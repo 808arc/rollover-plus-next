@@ -316,8 +316,6 @@ var DEFAULTS = {
   llm: false,
   // off = no network requests at all
   llmProvider: "offline",
-  llmBridgeMode: "http",
-  llmCliCommand: "",
   llmEndpoint: "",
   llmEndpointFor: "",
   // the provider llmEndpoint was set for; another provider uses its own address
@@ -1064,34 +1062,12 @@ var RefusedAddress = class extends Error {
 };
 
 // src/device.js
-var DEVICE_ONLY = ["llmCliCommand", "llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
-var TEXT_ONLY = ["llmCliCommand", "llmEndpoint", "llmParkedKey"];
+var DEVICE_ONLY = ["llmEndpoint", "llmEndpointFor", "llmApiKeys", "llmApiKey", "llmParkedKey"];
+var TEXT_ONLY = ["llmEndpoint", "llmParkedKey"];
+var RETIRED = ["llmBridgeMode", "llmCliCommand"];
+var RETIRED_DEVICE = ["llmCliCommand", "approved"];
 var DEVICE_KEY = "rollover-plus-next-device";
 var withoutDevice = (settings) => Object.fromEntries(Object.entries(settings).filter(([k]) => !DEVICE_ONLY.includes(k)));
-function resolveCommand(command) {
-  if (!import_obsidian6.Platform.isDesktop) return null;
-  if (!import_obsidian6.Platform.isDesktopApp) return null;
-  const fs = require("fs"), path = require("path");
-  const name = String(command || "").trim();
-  if (!name) return null;
-  const isFile = (p) => {
-    try {
-      return fs.statSync(p).isFile();
-    } catch {
-      return false;
-    }
-  };
-  const { env, platform } = window.process;
-  const exts = platform === "win32" && !path.extname(name) ? [...(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean), ""] : [""];
-  const dirs = /[/\\]/.test(name) ? [""] : (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const file = path.resolve(dir, name + ext);
-      if (isFile(file)) return fs.realpathSync(file);
-    }
-  }
-  return null;
-}
 var AskModal = class extends import_obsidian6.Modal {
   constructor(app, { title, before, code, after, yes }, done) {
     super(app);
@@ -1147,7 +1123,8 @@ var withDevice = (Base) => class extends Base {
       if (typeof endpoint === "string" && endpoint && endpoint !== preset) Object.assign(local, { llmEndpoint: "", pendingEndpoint: endpoint, pendingFor: this.settings.llmProvider });
       delete local.llmEndpointFor;
     }
-    this.device = { ...local, approved: Array.isArray(local.approved) ? local.approved.filter((p) => typeof p === "string") : [] };
+    const retired = RETIRED_DEVICE.some((k) => k in local);
+    this.device = Object.fromEntries(Object.entries(local).filter(([k]) => !RETIRED_DEVICE.includes(k)));
     for (const k of TEXT_ONLY) this.settings[k] = typeof local[k] === "string" ? local[k] : DEFAULTS[k];
     const provider = this.settings.llmProvider;
     if (typeof this.device.pendingEndpoint !== "string") delete this.device.pendingEndpoint;
@@ -1158,8 +1135,7 @@ var withDevice = (Base) => class extends Base {
     this.settings.llmApiKeys = shared && preset && !Object.hasOwn(keys, provider) ? keysOf(Object.fromEntries([...Object.entries(keys), [provider, shared]])) : keys;
     this.settings.llmEndpointFor = typeof local.llmEndpointFor === "string" ? local.llmEndpointFor : provider;
     delete this.settings.llmApiKey;
-    this.denied = /* @__PURE__ */ new Set();
-    if (first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
+    if (retired || first || "llmApiKey" in local || typeof local.llmEndpointFor !== "string" || local.pendingFor !== this.device.pendingFor) this.keepDevice();
     if (this.deviceStore() && DEVICE_ONLY.some((k) => k in saved)) this.saveSoon();
   }
   // What data.json holds while this device cannot keep its own values: the settings as they were, a waiting address included.
@@ -1169,7 +1145,6 @@ var withDevice = (Base) => class extends Base {
   // Saves this device's values. True only if they can be read back, so data.json keeps them otherwise.
   keepDevice() {
     if (!this.device) return false;
-    if (this.device.llmCliCommand !== this.settings.llmCliCommand) this.denied?.clear();
     if (this.settings.llmEndpoint) {
       delete this.device.pendingEndpoint;
       delete this.device.pendingFor;
@@ -1209,31 +1184,25 @@ ${url}`,
     });
     await this.askingEndpoint;
   }
-  // True once the person agreed to run `file` on this device. Asks once per path; requests made meanwhile wait for the answer.
-  // A refusal holds for this session, until the command setting changes.
-  async allowProgram(file) {
-    if (this.device?.approved.includes(file)) return true;
-    if (this.denied?.has(file)) return false;
-    this.asking ||= /* @__PURE__ */ new Map();
-    if (!this.asking.has(file)) {
-      this.asking.set(file, ask(this.app, {
-        title: "Run this program?",
-        yes: "Run",
-        code: file,
-        before: "This plugin is about to start this program for the LLM, on this device:",
-        after: "Allow it only if you set it up yourself. You are asked again when the path changes."
-      }).then((yes) => {
-        this.asking.delete(file);
-        if (yes) {
-          this.device.approved = [...this.device.approved.filter((p) => p !== file), file];
-          this.keepDevice();
-        } else {
-          this.denied.add(file);
+  // SEC-07: the command-line bridge is gone. Its settings leave data.json. Once per device (a synced data.json from an
+  // older version may still say "cli"): a provider that used it goes on through its local HTTP bridge, and the person is told.
+  // This device's address is changed only if it has none or had one for this same bridge provider.
+  // provider: the chosen provider's {label, endpoint, bridge}.
+  retireCliBridge(saved, provider) {
+    for (const k of RETIRED) delete this.settings[k];
+    if (this.device && !this.device.cliBridgeRetired) {
+      const s = this.settings;
+      if (saved.llmBridgeMode === "cli" && provider?.bridge) {
+        if (!s.llmEndpoint || s.llmEndpointFor === s.llmProvider) Object.assign(s, { llmEndpoint: provider.endpoint, llmEndpointFor: s.llmProvider });
+        const name = provider.label.replace(/\s*\(.*\)$/, "");
+        if (s.llm) {
+          new import_obsidian6.Notice(`Rollover Plus Next: The command-line bridge was removed for safety. ${name} now uses its local HTTP bridge at ${hostOf(provider.endpoint)}; or choose Anthropic / an OpenAI-compatible provider in Settings → LLM.`, 0);
         }
-        return yes;
-      }));
+      }
+      this.device.cliBridgeRetired = true;
+      this.keepDevice();
     }
-    return this.asking.get(file);
+    if (RETIRED.some((k) => k in saved)) this.saveSoon();
   }
 };
 
@@ -1245,8 +1214,8 @@ var PROVIDERS = {
   openai: { label: "OpenAI API", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
   openrouter: { label: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions", model: "anthropic/claude-haiku-5.5" },
   ollama: { label: "Local Ollama / llama.cpp", endpoint: "http://127.0.0.1:11434/v1/chat/completions", model: "gemma3:4b" },
-  "claude-code": { label: "Claude Code (local bridge or CLI)", endpoint: "http://127.0.0.1:8787/v1/chat/completions", model: "claude-sonnet-5-5", cli: "claude" },
-  "google-antigravity": { label: "Google Antigravity (local bridge or CLI)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", cli: "antigravity" },
+  "claude-code": { label: "Claude Code (local bridge)", endpoint: "http://127.0.0.1:8787/v1/chat/completions", model: "claude-sonnet-5-5", bridge: true },
+  "google-antigravity": { label: "Google Antigravity (local bridge)", endpoint: "http://127.0.0.1:8899/v1/chat/completions", model: "gemini-3.8-flash", bridge: true },
   "custom-openai": { label: "Custom OpenAI-compatible", endpoint: "http://127.0.0.1:8080/v1/chat/completions", model: "local-model" }
 };
 var WIN_TONES = { clinical: "Plain", rpg: "RPG / gamified", warm: "Warm / encouraging", custom: "Custom prompt" };
@@ -1317,7 +1286,6 @@ function within(ms, promise) {
 var LLM = class {
   constructor(settings, device = {}) {
     this.settings = settings;
-    this.allowProgram = device.allowProgram || (async () => false);
     this.confirmEndpoint = device.confirmEndpoint || (async () => {
     });
     this.warnedAt = 0;
@@ -1334,18 +1302,13 @@ var LLM = class {
   }
   async callJSON(system, user) {
     if (!this.enabled) return null;
-    const cli = PROVIDERS[this.settings().llmProvider].cli && this.settings().llmBridgeMode === "cli";
-    if (!cli) await this.confirmEndpoint();
+    await this.confirmEndpoint();
     const s = this.settings();
     const preset = PROVIDERS[s.llmProvider];
     const endpoint = s.llmEndpointFor === s.llmProvider && s.llmEndpoint || preset.endpoint;
     const key = keyFor(s.llmApiKeys, s.llmProvider);
     const model = s.llmModel || preset.model;
     try {
-      if (preset.cli && s.llmBridgeMode === "cli") return parseJSON(await this.runCli(s, preset, `${system}
-
-${user}
-Respond ONLY with valid JSON.`));
       if (s.llmProvider === "anthropic") {
         const json2 = await this.post(
           endpoint,
@@ -1421,20 +1384,6 @@ Return the whole answer again, corrected.`);
       if (!BUSY.includes(res.status) || tries >= MAX_RETRIES || asked > MAX_PAUSE) throw new Error(`HTTP ${res.status}`);
       this.pausedUntil = Math.max(this.pausedUntil, Date.now() + (asked || 2e3 * 2 ** tries));
     }
-  }
-  async runCli(s, preset, prompt) {
-    if (!import_obsidian7.Platform.isDesktopApp) throw new Error("The CLI runner works on desktop only");
-    const file = resolveCommand(s.llmCliCommand || preset.cli);
-    if (!file) throw new Error("CLI not found");
-    if (!await this.allowProgram(file)) throw new Error("CLI not allowed on this device");
-    const { execFile } = require("child_process");
-    const args = [preset.cli === "claude" ? "-p" : "--prompt", prompt];
-    return new Promise((resolve, reject) => {
-      execFile(file, args, { timeout: this.timeout }, (error, stdout) => (
-        // error.message would repeat the prompt, and with it the task text
-        error ? reject(new Error(`CLI failed (${error.code ?? error.signal})`)) : resolve(stdout)
-      ));
-    });
   }
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
   async label(title, today, topics) {
@@ -1576,7 +1525,7 @@ var withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
   absorb(data) {
     const { _state, features, ...saved } = data || {};
-    for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
+    for (const [k, v] of Object.entries(saved)) if (!DEVICE_ONLY.includes(k) && !RETIRED.includes(k) && same(this.settings[k], this.savedSettings[k])) this.settings[k] = v;
     this.savedSettings = structuredClone(this.settings);
     Object.assign(this.state, mergeState(_state, this.state));
     return !same(mergeState(_state), mergeState(this.state));
@@ -4328,7 +4277,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
       Object.fromEntries(Object.entries(PROVIDERS).map(([id2, p]) => [id2, p.label])),
       async (id2) => {
         const p = PROVIDERS[id2];
-        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id2, llmModel: p.model || "", llmCliCommand: p.cli || "" });
+        Object.assign(s, { llmEndpoint: p.endpoint || "", llmEndpointFor: id2, llmModel: p.model || "" });
         if (s.llmParkedKey && p.endpoint && !keyFor(s.llmApiKeys, id2)) {
           s.llmApiKeys = keysOf(Object.fromEntries([...Object.entries(keysOf(s.llmApiKeys)), [id2, s.llmParkedKey]]));
           s.llmParkedKey = "";
@@ -4365,19 +4314,6 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     rules.settingEl.addClass("rp-prompt");
     const provider = PROVIDERS[s.llmProvider];
     if (!provider?.endpoint) return;
-    if (provider.cli) {
-      dropdown(
-        "llmBridgeMode",
-        "Connection",
-        "The command line runner works on desktop only.",
-        { http: "Local HTTP bridge", cli: "Command line" },
-        () => this.display()
-      );
-    }
-    if (provider.cli && s.llmBridgeMode === "cli") {
-      text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", void 0, provider.cli);
-      return;
-    }
     const address = new import_obsidian19.Setting(el).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");
     const where = address.descEl.createDiv({ cls: "rp-endpoint" });
     const show = (v) => {
@@ -4437,9 +4373,10 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId();
     this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint);
+    this.retireCliBridge(saved, PROVIDERS[this.settings.llmProvider]);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
+    this.llm = new LLM(() => this.settings, { confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = /* @__PURE__ */ new Set();
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;

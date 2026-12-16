@@ -113,8 +113,6 @@ How this works, and what is sent: [LLM](llm.md).
 | **Provider** | Offline (no LLM) | The service to use. Choosing one fills in its address and model. |
 | **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). **Rename everything** changes the names you already have. |
 | **Graph prompt** | Built-in rules | The rules for sorting tasks. The arrow brings the built-in rules back. |
-| **Connection** | Local HTTP bridge | Only for Claude Code and Google Antigravity. The other choice is **Command line**. |
-| **Command** | `claude` or `antigravity` | Only for **Command line**. |
 | **Address**, **Model** | From the provider | Change them if you need another address or model. |
 | **API key** | Empty | Your key from the provider. It is saved as plain text in `data.json`. Leave it empty for models on your own computer. |
 

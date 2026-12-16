@@ -33,8 +33,8 @@ For tasks and wins from before you turned it on, run [**Regenerate… > Fill in 
 | OpenAI API | Online | `gpt-4o-mini` |
 | OpenRouter | Online | `anthropic/claude-haiku-5.5` |
 | Local Ollama / llama.cpp | On your computer | `gemma3:4b` |
-| Claude Code (local bridge or CLI) | Through a program on your computer | `claude-sonnet-5-5` |
-| Google Antigravity (local bridge or CLI) | Through a program on your computer | `gemini-3.8-flash` |
+| Claude Code (local bridge) | Through a bridge you run on your computer | `claude-sonnet-5-5` |
+| Google Antigravity (local bridge) | Through a bridge you run on your computer | `gemini-3.8-flash` |
 | Custom OpenAI-compatible | At the address you enter | `local-model` |
 
 Online providers may charge you for use. **Regenerate…** and **Rename everything** can send many requests.
@@ -59,10 +59,9 @@ To stop sending finished tasks, turn off **Win phrases**. To stop everything, tu
 
 ## Claude Code or Google Antigravity
 
-Choose the provider, then choose how to reach it in **Connection**:
+These providers go through a local HTTP bridge that you run yourself and that accepts OpenAI-style chat requests. The address is filled in (`127.0.0.1:8787` for Claude Code, `127.0.0.1:8899` for Google Antigravity); change **Address** if your bridge listens elsewhere. A phone can use it only if it can reach that address.
 
-- **Command line** (computer only): the plugin starts the program itself. Install the program and sign in once in a terminal. Leave **Command** as `claude` or `antigravity`. If Obsidian cannot find it, enter the full path. In a terminal on macOS or Linux, `which claude` shows it.
-- **Local HTTP bridge**: for a bridge you run yourself that accepts OpenAI-style chat requests. Enter its **Address**. A phone can use it only if it can reach that address.
+The plugin no longer starts these programs itself: the command-line bridge was removed for safety. If you used it, the plugin switched you to the local HTTP bridge and told you once. You can also choose Anthropic or an OpenAI-compatible provider instead.
 
 Both programs use an online service, so your task text leaves your computer.
 

@@ -141,8 +141,4 @@ run("features/llm", async (t) => {
       assert.strictEqual(plugin.state.wins[0].outcome, "a");
     }
   });
-  await t("LLM command line: refused on mobile", async () => {
-    const { plugin } = await setup(undefined, { llm: true, llmProvider: "claude-code", llmBridgeMode: "cli" });
-    assert.strictEqual(await plugin.llm.callJSON("a", "b"), null);
-  });
 });

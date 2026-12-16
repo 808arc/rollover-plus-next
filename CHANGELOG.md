@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- **The command-line bridge for Claude Code and Google Antigravity** (the **Connection** and **Command** settings). The plugin no longer starts any program on your computer. If you used it, the provider stays selected and goes through its local HTTP bridge (`127.0.0.1:8787` for Claude Code, `127.0.0.1:8899` for Google Antigravity), and a message tells you once. You can also choose Anthropic or an OpenAI-compatible provider. The stored command and the programs you had allowed to run are deleted from this device.
+
 ### Fixed
 
 - Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
