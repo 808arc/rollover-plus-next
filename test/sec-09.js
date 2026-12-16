@@ -98,7 +98,22 @@ t("sec-09: every workflow declares top-level permissions", () => {
 
 // SEC-09b: least privilege in the workflows. Same line-based reading as above, no YAML library.
 const indentOf = (line) => /^\s*/.exec(line)[0].length;
-const meaningful = (line) => line.trim() !== "" && !/^\s*#/.test(line);
+const meaningful = (line) => line.trim() !== "";
+
+// Drops a YAML comment: `#` at the start or after a space, outside a quoted string. A quote opens a
+// string only where a value can start (after a space, `:`, `[`, `{`, `,`), so `it's` stays plain text.
+function stripComment(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i], prev = i ? line[i - 1] : " ";
+    if (quote === '"') { if (c === "\\") i++; else if (c === '"') quote = null; continue; }
+    if (quote === "'") { if (c === "'") quote = null; continue; }
+    if ((c === '"' || c === "'") && /[\s:[{,]/.test(prev)) quote = c;
+    else if (c === "#" && /\s/.test(prev)) return line.slice(0, i).replace(/\s+$/, "");
+  }
+  return line.replace(/\s+$/, "");
+}
+const clean = (text) => text.split(/\r?\n/).map(stripComment);
 
 // Lines from `from` (exclusive) while they are indented deeper than `indent`.
 function blockAfter(lines, from, indent) {
@@ -110,19 +125,20 @@ function blockAfter(lines, from, indent) {
   return out;
 }
 
-// Top-level `permissions:` (inline value or block); null when absent.
-function topPermissions(text) {
-  const lines = text.split(/\r?\n/);
-  const i = lines.findIndex(l => /^permissions\s*:/.test(l));
+// `permissions:` at `indent` among `lines` (inline value plus its block); null when absent.
+function permissionsIn(lines, indent) {
+  const i = lines.findIndex(l => indentOf(l) === indent && /^\s*permissions\s*:/.test(l));
   if (i < 0) return null;
-  return [lines[i].replace(/^permissions\s*:/, "")].concat(blockAfter(lines, i, 0)).join("\n").replace(/#.*$/gm, "");
+  return [lines[i].replace(/^\s*permissions\s*:/, "")].concat(blockAfter(lines, i, indent)).join("\n");
 }
+const topPermissions = (text) => permissionsIn(clean(text), 0);
+const grantsWrite = (p) => p !== null && /write/.test(p);
 
-// Each step that uses actions/checkout, with the lines of its step.
+// Each step that uses actions/checkout, with the lines of its step (comments removed).
 function checkoutSteps(text) {
-  const lines = text.split(/\r?\n/);
+  const lines = clean(text);
   const out = [];
-  for (const u of usesOf(text)) {
+  for (const u of usesOf(lines.join("\n"))) {
     if (!/^actions\/checkout@/.test(u.value)) continue;
     const at = u.line - 1;
     let start = at;
@@ -132,82 +148,129 @@ function checkoutSteps(text) {
   }
   return out;
 }
-const persistsOff = (step) => step.lines.some(l => /(?:^|[\s{,])["']?persist-credentials["']?\s*:\s*(["']?)false\1\s*(?:[,}#]|$)/.test(l));
+const persistsOff = (step) => step.lines.some(l => /(?:^|[\s{,])["']?persist-credentials["']?\s*:\s*(["']?)false\1\s*(?:[,}]|$)/.test(l));
 
-// The lines of jobs.<name>; null when absent.
-function job(text, name) {
-  const lines = text.split(/\r?\n/);
+// Every job under `jobs:`: { name, lines, permissions } (comments removed).
+function jobs(text) {
+  const lines = clean(text);
   const j = lines.findIndex(l => /^jobs\s*:/.test(l));
-  if (j < 0) return null;
-  for (let i = j + 1; i < lines.length; i++) {
-    if (meaningful(lines[i]) && indentOf(lines[i]) === 0) break;
-    const m = /^(\s+)["']?([A-Za-z0-9_-]+)["']?\s*:/.exec(lines[i]);
-    if (m && m[2] === name && meaningful(lines[i])) return blockAfter(lines, i, m[1].length);
-  }
-  return null;
+  if (j < 0) return [];
+  const body = blockAfter(lines, j, 0);
+  const first = body.find(meaningful);
+  if (!first) return [];
+  const indent = indentOf(first);
+  const out = [];
+  body.forEach((l, i) => {
+    const m = indentOf(l) === indent && /^\s*["']?([A-Za-z0-9_-]+)["']?\s*:/.exec(l);
+    if (!m) return;
+    const own = blockAfter(body, i, indent);
+    const keys = own.find(meaningful);
+    out.push({ name: m[1], lines: own, permissions: keys ? permissionsIn(own, indentOf(keys)) : null });
+  });
+  return out;
 }
-const npmCache = (lines) => lines.filter(l => /^\s*(?:-\s+)?cache\s*:/.test(l) || /actions\/cache[@/]/.test(l));
+const npmCache = (lines) => lines.filter(l => /^\s*(?:-\s+)?["']?cache["']?\s*:/.test(l) || /[{,]\s*["']?cache["']?\s*:/.test(l) || /actions\/cache[@/]/.test(l));
 
 for (const f of files) {
   const text = fs.readFileSync(path.join(dir, f), "utf8");
   t(`sec-09b: ${f} top-level permissions grant no write`, () => {
     const p = topPermissions(text);
     assert(p !== null, "no top-level permissions");
-    assert(!/write/.test(p), "top-level permissions grant write:" + p.replace(/\s+/g, " "));
+    assert(!grantsWrite(p), "top-level permissions grant write:" + p.replace(/\s+/g, " "));
   });
   t(`sec-09b: ${f} every checkout sets persist-credentials: false`, () => {
-    const steps = checkoutSteps(text);
-    const bad = steps.filter(s => !persistsOff(s)).map(s => `${f}:${s.line}`);
+    const bad = checkoutSteps(text).filter(s => !persistsOff(s)).map(s => `${f}:${s.line}`);
     assert(bad.length === 0, "checkout keeps the token in .git/config: " + bad.join("; "));
+  });
+  t(`sec-09b: ${f} no job with write access restores a cache`, () => {
+    const bad = jobs(text).filter(j => grantsWrite(j.permissions) && npmCache(j.lines).length).map(j => j.name);
+    assert(bad.length === 0, "cache in a job holding a write token: " + bad.join(", "));
   });
 }
 
-t("sec-09b: release.yml release job has no npm cache and holds contents: write itself", () => {
-  const text = fs.readFileSync(path.join(dir, "release.yml"), "utf8");
-  const lines = job(text, "release");
-  assert(lines, "no release job");
-  const cached = npmCache(lines);
-  assert(cached.length === 0, "cache in the release job: " + cached.map(l => l.trim()).join("; "));
-  assert(lines.some(l => /^\s*contents\s*:\s*write\s*$/.test(l.replace(/#.*$/, ""))), "release job does not declare contents: write");
+t("sec-09b: release.yml: only the release job writes, and no job uses a cache", () => {
+  const all = jobs(fs.readFileSync(path.join(dir, "release.yml"), "utf8"));
+  const release = all.find(j => j.name === "release");
+  assert(release, "no release job");
+  assert(/^\s*contents\s*:\s*write\s*$/m.test(release.permissions || ""), "release job does not declare contents: write");
+  const writers = all.filter(j => j.name !== "release" && grantsWrite(j.permissions)).map(j => j.name);
+  assert(writers.length === 0, "other jobs with write access: " + writers.join(", "));
+  const cached = all.filter(j => npmCache(j.lines).length).map(j => j.name);
+  assert(cached.length === 0, "jobs with a cache: " + cached.join(", "));
 });
 
-t("sec-09b: the checks reject a write-all workflow with a cached, credentialed checkout", () => {
+t("sec-09b: comments are stripped outside quoted strings only", () => {
+  const cases = [
+    ["          # persist-credentials: false", ""],
+    ["          persist-credentials: true # false", "          persist-credentials: true"],
+    ["          persist-credentials: false # keep off", "          persist-credentials: false"],
+    ["        run: echo \"a # b\" # c", "        run: echo \"a # b\""],
+    ["        name: 'x # y'", "        name: 'x # y'"],
+    ["        run: echo it's # done", "        run: echo it's"],
+    ["        uses: actions/checkout@abc#frag", "        uses: actions/checkout@abc#frag"],
+  ];
+  for (const [line, want] of cases) assert(stripComment(line) === want, `stripComment(${JSON.stringify(line)}) = ${JSON.stringify(stripComment(line))}`);
+});
+
+t("sec-09b: the checks reject write access, caches and persisted credentials, also behind comments", () => {
   const bad = [
     "permissions:",
-    "  contents: write",
+    "  contents: read",
+    "  # contents: read only",
+    "  actions: write # read",
     "jobs:",
     "  release:",
+    "    permissions:",
+    "      contents: write",
     "    steps:",
     "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
     "        with:",
-    "          persist-credentials: true",
+    "          # persist-credentials: false",
+    "          persist-credentials: true # false",
     "      - name: Node",
     "        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
     "        with:",
-    "          cache: npm",
-    "      - { uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 }",
+    "          cache: npm # off",
+    "      - { uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 } # persist-credentials: false",
+    "  sidecar:",
+    "    permissions: write-all",
+    "    steps:",
+    "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+    "        with: { node-version: '22', cache: npm }",
   ].join("\n");
-  assert(/write/.test(topPermissions(bad)), "block write not seen");
-  assert(/write/.test(topPermissions("permissions: write-all\njobs: {}")), "write-all not seen");
-  assert(checkoutSteps(bad).length === 2 && checkoutSteps(bad).every(s => !persistsOff(s)), "credentialed checkout not seen");
-  assert(npmCache(job(bad, "release")).length === 1, "npm cache not seen");
+  assert(grantsWrite(topPermissions(bad)), "top-level write behind a comment not seen");
+  assert(grantsWrite(topPermissions("permissions: write-all\njobs: {}")), "write-all not seen");
+  const steps = checkoutSteps(bad);
+  assert(steps.length === 2 && steps.every(s => !persistsOff(s)), "commented-out persist-credentials: false was accepted");
+  const all = jobs(bad);
+  assert(all.map(j => j.name).join() === "release,sidecar", "jobs read as " + all.map(j => j.name).join());
+  assert(all.every(j => grantsWrite(j.permissions)), "job-level write not seen");
+  assert(all.every(j => npmCache(j.lines).length === 1), "cache not seen in every job");
   const good = [
     "permissions:",
-    "  contents: read",
+    "  contents: read # never write here",
+    "  # contents: write",
     "jobs:",
+    "  build:",
+    "    steps:",
+    "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+    "        with: { node-version: '22' } # cache: npm",
     "  release:",
+    "    permissions:",
+    "      contents: write",
     "    steps:",
     "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
     "        with:",
-    "          persist-credentials: false",
-    "      - name: Node",
-    "        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
-    "        with: { node-version: '22' }",
+    "          persist-credentials: false # the Publish step uses GH_TOKEN",
+    "      # - uses: actions/cache@0123456789abcdef0123456789abcdef01234567",
     "      - { uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, with: { persist-credentials: false } }",
   ].join("\n");
-  assert(!/write/.test(topPermissions(good)), "read flagged as write");
+  assert(!grantsWrite(topPermissions(good)), "read flagged as write");
   assert(checkoutSteps(good).length === 2 && checkoutSteps(good).every(persistsOff), "persist-credentials: false not seen");
-  assert(npmCache(job(good, "release")).length === 0, "cache seen where there is none");
+  const ok = jobs(good);
+  assert(ok.map(j => j.name).join() === "build,release", "jobs read as " + ok.map(j => j.name).join());
+  assert(!grantsWrite(ok[0].permissions) && grantsWrite(ok[1].permissions), "job permissions misread");
+  assert(ok.every(j => npmCache(j.lines).length === 0), "cache seen where there is none");
 });
 
 console.log(`sec-09: ${passed} passed, ${failed} failed`);
