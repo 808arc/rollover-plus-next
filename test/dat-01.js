@@ -306,13 +306,27 @@ const saveAndReload = async (x) => {
   });
 
   // ------------------------------------------------------------------ Trail
-  await pending("Trail: two tasks with one title and two ids are two task nodes", () => {
+  await pending("Trail: two ids with one title open at the same time are two task nodes (Q9)", () => {
     const events = [
-      { ts: 1, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
-      { ts: 2, day: TODAY, type: "completed", key: "call mom", task: "bbbbbb", title: "call mom", path: TF },
+      { ts: 1, day: TODAY, type: "created", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+      { ts: 2, day: TODAY, type: "created", key: "call mom", task: "bbbbbb", title: "call mom", path: TF },
+      { ts: 3, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
+      { ts: 4, day: TODAY, type: "completed", key: "call mom", task: "bbbbbb", title: "call mom", path: TF },
     ];
     const g = buildGraph({ events, wins: [], links: {}, topics: {} });
     assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 2);
+  });
+  await guard("Trail: same-title tasks done one after another are one node, ids or not (Q9)", () => {
+    const ev = (ts, type, task) => ({ ts, day: TODAY, type, key: "call mom", ...(task && { task }), title: "call mom", path: TF });
+    const events = [ev(1, "created", "aaaaaa"), ev(2, "completed", "aaaaaa"), ev(3, "created", "bbbbbb"), ev(4, "completed", "bbbbbb"), ev(5, "completed")];
+    const g = buildGraph({ events, wins: [], links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
+  });
+  await guard("Trail: a repeating task (repeat: true) with a new id per occurrence is one node", () => {
+    const events = ["aaaaaa", "bbbbbb", "cccccc"].map((task, i) => ({ ts: i + 1, day: D(i - 2), type: "completed", key: "gym", task, repeat: true, title: "gym", path: TF }));
+    events.push({ ts: 9, day: TODAY, type: "created", key: "gym", task: "dddddd", repeat: true, title: "gym", path: TF });
+    const g = buildGraph({ events, wins: [], links: {}, topics: {} });
+    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
   });
   await pending("Trail: a rename by hand in the note (no edited event) keeps one node when the id is the same", () => {
     const events = [
@@ -331,14 +345,11 @@ const saveAndReload = async (x) => {
     const g = buildGraph({ events, wins: [], links: {}, topics: {} });
     assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 1);
   });
-  await pending("Trail: an old title-only done 'call mom' and a new one with an id are two nodes (no join at render)", () => {
-    const events = [
-      { ts: 1, day: D(-9), type: "completed", key: "call mom", title: "call mom", path: TF },
-      { ts: 2, day: TODAY, type: "created", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
-      { ts: 3, day: TODAY, type: "completed", key: "call mom", task: "aaaaaa", title: "call mom", path: TF },
-    ];
-    const g = buildGraph({ events, wins: [], links: {}, topics: {} });
-    assert.strictEqual(g.nodes.filter((n) => n.type === "Task").length, 2);
+  await pending("Trail: an old title-only done 'call mom' joins neither of two open-together id tasks (3 nodes)", () => {
+    const ev = (ts, type, task) => ({ ts, day: TODAY, type, key: "call mom", ...(task && { task }), title: "call mom", path: TF });
+    const events = [ev(1, "completed"), ev(2, "created", "aaaaaa"), ev(3, "created", "bbbbbb"), ev(4, "completed", "aaaaaa"), ev(5, "completed", "bbbbbb")];
+    const tasks = buildGraph({ events, wins: [], links: {}, topics: {} }).nodes.filter((n) => n.type === "Task");
+    assert.strictEqual(tasks.length, 3);
   });
   await guard("Trail: legacy title-keyed events still give their task node", () => {
     const events = [{ ts: 1, day: TODAY, type: "completed", key: "call mom", title: "call mom", path: TF }];
@@ -431,12 +442,48 @@ const saveAndReload = async (x) => {
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
   });
-  await pending("orphan: an id edited by hand on an open task becomes an alias of the new one", async () => {
+  await guard("orphan: an id edited by hand on an open task: no alias, nothing was undone (D1)", async () => {
     const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", was: "call", task: "aaaaaa", title: "call mom", path: TF };
     const x = await setup("## Tasks\n- [ ] call mom [id:: zzzzzz]\n", { _state: { events: [ev], wins: [] } });
     await tickBox(x.el.querySelector(".rp-row input"));
     assert.strictEqual(idOf(x.tasks()), "zzzzzz");
-    assert.strictEqual(x.plugin.state.aliases?.aaaaaa?.to, "zzzzzz");
+    assert.strictEqual(x.plugin.state.aliases?.aaaaaa, undefined);
+  });
+  await pending("orphan: dropped, line deleted, then a new task with that title: a new id (D1)", async () => {
+    const ev = { ts: 1, day: D(-1), type: "dropped", key: "call mom", task: "aaaaaa", title: "call mom", path: TF };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [ev], wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+  });
+  await pending("orphan: an id written only by 'move … to' (no finish, no drop) is not reused (D1)", async () => {
+    const ev = { ts: 1, day: D(-1), type: "scheduled", key: "call mom", task: "aaaaaa", title: "call mom", path: TF, scheduled: TODAY };
+    const x = await setup("## Tasks\n- [ ] call mom\n", { _state: { events: [ev], wins: [] } });
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.ok(idOf(x.tasks()) && idOf(x.tasks()) !== "aaaaaa", x.tasks());
+  });
+  await pending("orphan: a drop undone, then finished, keeps its id; Undo logs reopened with the id (D1)", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n");
+    const before = x.tasks();
+    const [t] = parseTasks(before, "x");
+    await x.plugin.drop(fileOf(x, TF), t);
+    const id = idOf(x.tasks());
+    assert.ok(id, "drop writes an id");
+    await x.plugin.save();
+    await x.plugin.undo([{ file: fileOf(x, TF), content: before }]);
+    assert.strictEqual(x.tasks(), before);
+    assert.ok(x.plugin.state.events.some((e) => e.type === "reopened" && e.task === id), "reopened carries the id");
+    await x.plugin.refresh(); await tick();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    assert.strictEqual(idOf(x.tasks()), id);
+  });
+  await pending("log: the reopened event of an undone finish carries win.task", async () => {
+    const x = await setup("## Tasks\n- [ ] call mom\n");
+    const before = x.tasks();
+    await tickBox(x.el.querySelector(".rp-row input"));
+    const id = idOf(x.tasks());
+    await x.plugin.undo([{ file: fileOf(x, TF), content: before }]);
+    const e = x.plugin.state.events.filter((ev) => ev.type === "reopened").pop();
+    assert.ok(id && e?.task === id, JSON.stringify(e));
   });
   await pending("two ids on one line (two devices): the first stays, the second becomes an alias", async () => {
     const ev = { ts: 1, day: D(-1), type: "edited", key: "call mom", task: "bbbbbb", title: "call mom", path: TF };
@@ -505,11 +552,24 @@ const saveAndReload = async (x) => {
     const m = mergeState({ wins: [w] }, { gone: { [`${TODAY}|bbbbbb|${TF}`]: 2 }, aliases: { bbbbbb: { to: "aaaaaa", at: 3 } } });
     assert.strictEqual(m.wins.length, 0);
   });
-  await pending("sync: aliases are capped like gone", () => {
-    const aliases = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`a${i}`, { to: `b${i}`, at: i + 1 }]));
-    const m = mergeState({ aliases }, {});
-    assert.ok(Object.keys(m.aliases).length <= 500, String(Object.keys(m.aliases).length));
-    assert.ok(m.aliases.a699 && !m.aliases.a0, "the newest stay");
+  await pending("sync: an alias is pruned only when nothing refers to its id, never by a flat count", () => {
+    const old = Date.now() - 400 * 86400000; // older than any grace period
+    const aliases = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`a${i}`, { to: `b${i}`, at: old + i }]));
+    const wins = [{ id: "w1", day: TODAY, key: "x", task: "a0", title: "x", outcome: "x", path: TF, ts: 1 }];
+    const events = [{ ts: 2, day: TODAY, type: "created", key: "y", task: "a1", title: "y", path: TF }];
+    const gone = { [`${TODAY}|a2|${TF}`]: 3 };
+    const m = mergeState({ aliases, wins, events, gone }, {});
+    assert.ok(m.aliases.a0 && m.aliases.a1 && m.aliases.a2, "referenced by a win, an event, an undone win");
+    assert.ok(!m.aliases.a3 && !m.aliases.a699, "unreferenced and old: pruned");
+  });
+  await pending("sync: an unkeyed tombstone removes a re-keyed copy, in both orders; a newer re-key survives", () => {
+    const e = { ts: 1, day: D(-3), type: "created", key: "call mom", title: "call mom", path: TF };
+    const a = { events: [e], unkeyed: { aaaaaa: 100 } };
+    const b = { events: [{ ...e, task: "aaaaaa", keyedAt: 50 }] };
+    for (const m of [mergeState(a, b), mergeState(b, a)]) assert.strictEqual(m.events[0].task, undefined);
+    const c = { events: [{ ...e, task: "aaaaaa", keyedAt: 200 }] };
+    for (const m of [mergeState(a, c), mergeState(c, a)]) assert.strictEqual(m.events[0].task, "aaaaaa");
+    assert.strictEqual(mergeState(a, c).unkeyed?.aaaaaa, 100, "the tombstone stays while an entry has the id");
   });
   await pending("sync: aliases merge, and wins under an alias and its id are one win", () => {
     const w = (id, task, ts) => ({ id, day: TODAY, key: "call mom", task, title: "call mom", outcome: "call mom", path: TF, ts });
