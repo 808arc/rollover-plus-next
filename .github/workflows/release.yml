@@ -4,6 +4,8 @@ name: Release
 # GitHub release gets main.js, manifest.json and styles.css (what Obsidian and BRAT download).
 # Minor and major releases: run this workflow by hand (Actions > Release > Run workflow) and pick the level.
 # There is no tag trigger: this workflow is the only way a release is made, so each version is released once.
+# If Publish failed after the push, re-run all jobs (or run it by hand with patch): the gate finds the tag on
+# the tip of main without a release and publishes it.
 on:
   push:
     branches: [main]
@@ -23,50 +25,83 @@ concurrency:
   cancel-in-progress: false
 jobs:
   gate:
-    # The bot's own `Release x.y.z` commit is not released again (a GITHUB_TOKEN push starts no workflow anyway).
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'Release '))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.tip.outputs.sha }}
-      skip: ${{ steps.tip.outputs.skip }}
+      action: ${{ steps.plan.outputs.action }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       # The current tip of main, not the merge that started this run: a run that waited in the queue
       # releases everything merged so far, and a later run finds the Release commit and stops.
+      # Full history and tags, to see which tags exist. No token in .git/config.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       # No npm cache in this workflow: a cache poisoned elsewhere must not reach what is released.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
+      # Only the bot's exact `Release x.y.z` subject counts as a release commit (tools/release-bump.mjs subject).
       - name: Tip of main
         id: tip
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          subject="$(git log -1 --format=%s)"
-          if [ "$EVENT" = push ] && [ "${subject#Release }" != "$subject" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "main is already released; nothing to do."
+          echo "released=$(SUBJECT="$(git log -1 --format=%s)" node tools/release-bump.mjs subject)" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts
+      - run: npm run build && git diff --exit-code -- main.js
+      - run: npm test
+      - run: npm run lint
+      # Decides what the release job does (tools/release-bump.mjs decide): create, publish, skip or fail.
+      # Last step: the trial bump changes files in this job's checkout only. The token here is read-only.
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          LEVEL: ${{ inputs.level || 'patch' }}
+          RELEASED: ${{ steps.tip.outputs.released }}
+          HEAD_SHA: ${{ steps.tip.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A tip that is already a Release commit is not bumped again, unless the owner asked for minor or major.
+          if [ -n "$RELEASED" ] && { [ "$EVENT" = push ] || [ "$LEVEL" = patch ]; }; then
+            version="$RELEASED"
+            bumped=false
           else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+            version="$(node tools/release-bump.mjs "$LEVEL")"
+            bumped=true
           fi
-      - if: steps.tip.outputs.skip != 'true'
-        run: npm ci --ignore-scripts
-      - if: steps.tip.outputs.skip != 'true'
-        run: npm run build && git diff --exit-code -- main.js
-      - if: steps.tip.outputs.skip != 'true'
-        run: npm test
-      - if: steps.tip.outputs.skip != 'true'
-        run: npm run lint
+          tag_sha="$(git rev-parse -q --verify "refs/tags/v$version^{commit}" || true)"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --silent 2> gh-error.txt; then
+            exists=true
+          elif grep -q 'HTTP 404' gh-error.txt; then
+            exists=false
+          else
+            cat gh-error.txt >&2
+            exit 1
+          fi
+          action="$(BUMPED="$bumped" TAG_SHA="$tag_sha" RELEASE_EXISTS="$exists" node tools/release-bump.mjs decide)"
+          echo "v$version: bumped=$bumped tag=${tag_sha:-none} release=$exists -> $action"
+          if [ "$action" = fail ]; then
+            echo "::error::Tag v$version exists on ${tag_sha:-nothing} but main is at $HEAD_SHA and the release is missing. Look at the tag before releasing again."
+            exit 1
+          fi
+          if [ "$action" = skip ]; then
+            echo "::notice::v$version is already released; nothing to do."
+          fi
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
   release:
     needs: gate
-    if: needs.gate.outputs.skip == 'false'
+    if: needs.gate.outputs.action == 'create' || needs.gate.outputs.action == 'publish'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      ACTION: ${{ needs.gate.outputs.action }}
+      VERSION: ${{ needs.gate.outputs.version }}
     steps:
       # Exactly the commit the gate passed. Full history and tags, to list what changed since the last release.
       # No token in .git/config: only the Push step gets one.
@@ -80,38 +115,43 @@ jobs:
         with:
           node-version: '22'
       - name: Bump version and CHANGELOG
-        id: bump
+        if: env.ACTION == 'create'
         env:
           LEVEL: ${{ inputs.level || 'patch' }}
         run: |
+          # The tag appeared after the gate (this job re-run after its push): use "Re-run all jobs" instead.
+          if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "::error::Tag v$VERSION exists now. Re-run all jobs: the gate then publishes it."
+            exit 1
+          fi
           current="$(node -p 'require("./manifest.json").version')"
           # Notes when Unreleased is empty: the titles of the merged PRs since the last release.
           if git rev-parse -q --verify "refs/tags/v$current" > /dev/null; then
-            titles="$(git log --format=%s "v$current..HEAD" | grep -v '^Release ' || true)"
+            titles="$(git log --format=%s "v$current..HEAD" | grep -Ev '^Release [0-9]+\.[0-9]+\.[0-9]+$' || true)"
           else
             titles="$(git log -1 --format=%s)"
           fi
           version="$(RELEASE_TITLE="$titles" node tools/release-bump.mjs "$LEVEL")"
-          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
-            echo "tag v$version already exists" >&2
-            exit 1
-          fi
+          test "$version" = "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -am "Release $version"
           git tag -a "v$version" -m "Release $version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # The only step with the push credential. Fails, and releases nothing, if main moved since the gate.
+      - name: Check the tag is on this commit
+        if: env.ACTION == 'publish'
+        run: test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$(git rev-parse HEAD)"
+      # The only step with the push credential. --atomic: main and the tag land together or not at all, so a
+      # push rejected because main moved since the gate leaves no stray tag behind.
       - name: Push release commit and tag
+        if: env.ACTION == 'create'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:main --follow-tags
+        run: git push --atomic "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:refs/heads/main "refs/tags/v${VERSION}"
       # Publish uses gh with GH_TOKEN, not git. A release that already exists is not made again.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.bump.outputs.version }}
         run: |
           tag="v$VERSION"
           awk -v v="## $VERSION" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md

@@ -7,6 +7,11 @@
 // empty, the note is RELEASE_TITLE (one line per title; the merged PR title), read from the environment so it
 // never passes through a shell. Prints the new version. All version fields must agree first, or nothing is written.
 // With an explicit x.y.z that is already applied, nothing changes (a re-run is safe).
+//
+//   SUBJECT=<commit subject> node tools/release-bump.mjs subject
+//     Prints x.y.z when the subject is exactly `Release x.y.z` (the bot's release commit), else nothing.
+//   BUMPED=true|false HEAD_SHA=… TAG_SHA=… RELEASE_EXISTS=true|false node tools/release-bump.mjs decide
+//     Prints what the workflow does with tag vx.y.z: create, publish, skip or fail (see decide below).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +82,29 @@ export function moveUnreleased(text, version, title) {
   return text.slice(0, first.index) + section + "\n" + text.slice(first.index);
 }
 
+// The bot's release commit, and nothing else: `Release 5.6.1`, not `Release notes for …` or `Release 5.6.1 (#3)`.
+const RELEASE_SUBJECT = /^Release (\d+\.\d+\.\d+)$/;
+export function releaseOfSubject(subject) {
+  const m = RELEASE_SUBJECT.exec(String(subject ?? ""));
+  return m ? m[1] : null;
+}
+
+// What to do with tag vx.y.z, given what is already there.
+//   bumped:        a new Release commit was made in this run (not yet pushed), so headSha is not on the remote
+//   tagSha:        the commit the tag points at, or empty when there is no such tag
+//   releaseExists: a GitHub release for the tag exists
+// create:  push the commit and the tag together (--atomic), then publish
+// publish: the tag is on this commit but its release is missing (an earlier run failed after the push)
+// skip:    the version is already released; nothing is pushed or published
+// fail:    state nobody can explain (a tag on another commit, a Release commit without its tag, a release
+//          without its tag): stop and look
+export function decide({ bumped, headSha, tagSha, releaseExists }) {
+  if (!tagSha) return bumped && !releaseExists ? "create" : "fail";
+  if (releaseExists) return "skip";
+  if (!bumped && tagSha === headSha) return "publish";
+  return "fail";
+}
+
 export function release({ dir = process.cwd(), level, version, title } = {}) {
   const found = readVersions(dir);
   const values = Object.values(found);
@@ -107,7 +135,22 @@ export function release({ dir = process.cwd(), level, version, title } = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [arg, dir] = process.argv.slice(2);
+  const flag = (name) => {
+    const v = process.env[name];
+    if (v !== "true" && v !== "false") throw new Error(`${name} must be true or false`);
+    return v === "true";
+  };
   try {
+    if (arg === "subject") {
+      const v = releaseOfSubject(process.env.SUBJECT);
+      if (v) process.stdout.write(v + "\n");
+      process.exit(0);
+    }
+    if (arg === "decide") {
+      const action = decide({ bumped: flag("BUMPED"), headSha: process.env.HEAD_SHA || "", tagSha: process.env.TAG_SHA || "", releaseExists: flag("RELEASE_EXISTS") });
+      process.stdout.write(action + "\n");
+      process.exit(0);
+    }
     if (!arg) throw new Error("usage: node tools/release-bump.mjs <patch|minor|major|x.y.z> [dir]");
     const explicit = SEMVER.test(arg);
     const out = release({ dir: dir || process.cwd(), level: explicit ? undefined : arg, version: explicit ? arg : undefined, title: process.env.RELEASE_TITLE });

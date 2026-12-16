@@ -167,6 +167,43 @@ const EMPTY = "# Changelog\n\n## Unreleased\n\n## 5.6.0\n\n- Old notes.\n";
   });
 
 
+  await t("releaseOfSubject: only the exact `Release x.y.z` subject", () => {
+    assert.strictEqual(mod.releaseOfSubject("Release 5.6.1"), "5.6.1");
+    assert.strictEqual(mod.releaseOfSubject("Release 10.0.12"), "10.0.12");
+    for (const s of ["Release notes for the Inbox (#140)", "Release 5.6.1 (#3)", "Release 5.6", "Release v5.6.1", "release 5.6.1",
+      " Release 5.6.1", "Release 5.6.1 ", "Release  5.6.1", "REL-01: Release on merge (#152)", "Release 5.6.1\nmore", "", undefined]) {
+      assert.strictEqual(mod.releaseOfSubject(s), null, JSON.stringify(s));
+    }
+  });
+
+  await t("decide: create, publish, skip or fail from the tag and release state", () => {
+    const H = "a".repeat(40), O = "b".repeat(40);
+    const cases = [
+      [{ bumped: true, headSha: H, tagSha: "", releaseExists: false }, "create"],   // normal merge
+      [{ bumped: true, headSha: H, tagSha: "", releaseExists: true }, "fail"],      // a release without its tag
+      [{ bumped: false, headSha: H, tagSha: H, releaseExists: false }, "publish"],  // pushed, Publish failed: re-run publishes
+      [{ bumped: false, headSha: H, tagSha: H, releaseExists: true }, "skip"],      // a queued run after the release
+      [{ bumped: true, headSha: H, tagSha: O, releaseExists: true }, "skip"],       // version already out
+      [{ bumped: true, headSha: H, tagSha: O, releaseExists: false }, "fail"],      // stray tag on another commit
+      [{ bumped: false, headSha: H, tagSha: O, releaseExists: false }, "fail"],     // tag moved away from the Release commit
+      [{ bumped: false, headSha: H, tagSha: "", releaseExists: false }, "fail"],    // Release commit without its tag
+      [{ bumped: true, headSha: H, tagSha: H, releaseExists: false }, "fail"],      // a bumped commit is never already tagged
+    ];
+    for (const [input, want] of cases) assert.strictEqual(mod.decide(input), want, JSON.stringify(input));
+  });
+
+  await t("CLI: subject and decide read their input from env", () => {
+    assert.strictEqual(run(["subject"], { SUBJECT: "Release 5.6.1" }).stdout, "5.6.1\n");
+    const other = run(["subject"], { SUBJECT: "Release notes (#3)" });
+    assert.strictEqual(other.status, 0);
+    assert.strictEqual(other.stdout, "");
+    const d = run(["decide"], { BUMPED: "false", HEAD_SHA: "abc", TAG_SHA: "abc", RELEASE_EXISTS: "false" });
+    assert.strictEqual(d.stdout, "publish\n");
+    const bad = run(["decide"], { BUMPED: "yes", RELEASE_EXISTS: "false" });
+    assert.strictEqual(bad.status, 1);
+    assert.match(bad.stderr, /BUMPED must be true or false/);
+  });
+
   // The workflow, read as text (no YAML library), like test/sec-09.js.
   const wf = read(ROOT, ".github/workflows/release.yml");
   const stepsNamed = (re) => wf.split(/\n(?=      - )/).filter((s) => re.test(s));
@@ -176,10 +213,14 @@ const EMPTY = "# Changelog\n\n## Unreleased\n\n## 5.6.0\n\n- Old notes.\n";
     assert.match(wf, /options: \[patch, minor, major\]/);
     assert.ok(!fs.existsSync(path.join(ROOT, ".github", "workflows", "release-on-merge.yml")), "one release workflow only");
   });
-  await t("workflow: one run at a time, never cancelled; the Release commit is skipped", () => {
+  await t("workflow: one run at a time, never cancelled; only the exact Release commit is recognised", () => {
     assert.match(wf, /^concurrency:\n  group: release\n  cancel-in-progress: false$/m);
-    assert.match(wf, /!startsWith\(github\.event\.head_commit\.message, 'Release '\)/);
-    assert.match(wf, /\[ "\$\{subject#Release \}" != "\$subject" \]/);
+    assert.ok(!/startsWith\([^)]*'Release '/.test(wf), "a prefix match on 'Release ' is too broad");
+    assert.ok(!/\^Release '/.test(wf) && !/subject#Release/.test(wf), "a prefix match on 'Release ' is too broad");
+    assert.match(wf, /SUBJECT="\$\(git log -1 --format=%s\)" node tools\/release-bump\.mjs subject/);
+    assert.ok(wf.includes("grep -Ev '^Release [0-9]+\\.[0-9]+\\.[0-9]+$'"), "notes filter is not the exact Release subject");
+    assert.match(wf, /node tools\/release-bump\.mjs decide/);
+    assert.match(wf, /if: needs\.gate\.outputs\.action == 'create' \|\| needs\.gate\.outputs\.action == 'publish'/);
     assert.match(wf, /git commit -q -am "Release \$version"/);
     assert.match(wf, /git tag -a "v\$version"/);
   });
@@ -189,12 +230,15 @@ const EMPTY = "# Changelog\n\n## Unreleased\n\n## 5.6.0\n\n- Old notes.\n";
     assert.match(release, /needs: gate/);
     assert.ok(!/npm (ci|install|run|test)/.test(release), "the write job runs npm");
   });
-  await t("workflow: the push credential is only in the push step, through env", () => {
-    const withToken = stepsNamed(/github\.token/);
-    assert.deepStrictEqual(withToken.map((s) => /name: ([^\n]+)/.exec(s)[1]), ["Push release commit and tag", "Publish"]);
+  await t("workflow: the push credential is only in the push step, through env; the push is atomic", () => {
+    const releaseJob = wf.slice(wf.indexOf("\n  release:"));
+    const withToken = releaseJob.split(/\n(?=      - )/).filter((x) => /github\.token/.test(x));
+    assert.deepStrictEqual(withToken.map((x) => /name: ([^\n]+)/.exec(x)[1]), ["Push release commit and tag", "Publish"]);
+    const gateJob = wf.slice(wf.indexOf("\n  gate:"), wf.indexOf("\n  release:"));
+    assert.ok(!/permissions:/.test(gateJob), "the gate job must keep the read-only top-level permissions");
     const pushes = stepsNamed(/git push/);
     assert.strictEqual(pushes.length, 1);
-    assert.match(pushes[0], /run: git push "https:\/\/x-access-token:\$\{GH_TOKEN\}@github\.com\/\$\{GITHUB_REPOSITORY\}" HEAD:main --follow-tags/);
+    assert.match(pushes[0], /run: git push --atomic "https:\/\/x-access-token:\$\{GH_TOKEN\}@github\.com\/\$\{GITHUB_REPOSITORY\}" HEAD:refs\/heads\/main "refs\/tags\/v\$\{VERSION\}"$/m);
     assert.ok(!/git push/.test(stepsNamed(/name: Publish/)[0]), "Publish pushes");
   });
   // Each run: value with its continuation lines (those indented deeper than the run: key).
