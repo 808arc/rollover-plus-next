@@ -2,7 +2,7 @@
 // instead of walking every file of the vault on each lookup (src/notes.js notesBefore, src/capture.js heldTasks).
 // The index must give exactly what the scan gives, across create, delete, rename and changes to the daily-notes
 // folder and format, and lookups must not walk the vault once it is built.
-const { run, assert, obsidian, makeApp, Plugin, D, tick } = require("./features/_helpers");
+const { run, assert, obsidian, makeApp, Plugin, D, tick, clockAt } = require("./features/_helpers");
 
 const { moment } = obsidian;
 const TF = "RolloverPlus/Tasks.md";
@@ -38,7 +38,11 @@ const scanHeld = async (plugin, file = null, text = "") => {
 // same date in several notes (so the order of notes shows in the result).
 async function vault({ format = "YYYY-MM-DD" } = {}) {
   const app = makeApp("Journal");
-  app.internalPlugins.getPluginById("daily-notes").instance.options.format = format;
+  // One fixed Daily notes plugin object (the mock makes a new one on each call), so app.daily.folder and
+  // app.daily.format can be changed as a user would in the Daily notes settings.
+  const daily = { enabled: true, instance: { options: { folder: "Journal", format } } };
+  app.internalPlugins.getPluginById = (id) => (id === "daily-notes" ? daily : null);
+  app.daily = daily.instance.options;
   for (const dir of ["Journal", "Daily", "Other", "RolloverPlus"]) await app.vault.createFolder(dir);
   await app.vault.create(TF, `## Tasks\n${held("from task file", 3)}`);
   await app.vault.create("Other/notes.md", held("not a daily note", 3));
@@ -127,14 +131,17 @@ run("prf-01", async (t) => {
     plugin.settings.dailyNoteFolder = "/Journal/";
     await same(plugin, "folder setting back to Journal");
     plugin.settings.dailyNoteFolder = "";
-    app.internalPlugins.getPluginById("daily-notes").instance.options.folder = "";
-    await same(plugin, "no folder: the whole vault");
-    app.internalPlugins.getPluginById("daily-notes").instance.options.folder = "Journal";
-    const options = app.internalPlugins.getPluginById("daily-notes").instance.options;
-    options.format = "DD.MM.YYYY";
+    await app.vault.create(`${D(-12)}.md`, held("at the top of the vault", 3));
+    app.daily.folder = "";
+    await same(plugin, "no folder: the top of the vault");
+    assert.deepStrictEqual(plugin.notesBefore(moment(), 100).map((f) => f.path), [`${D(-12)}.md`], "notes at the top of the vault");
+    app.daily.folder = "Journal";
+    await same(plugin, "Daily notes folder back to Journal");
     await app.vault.create(`Journal/${moment().subtract(2, "day").format("DD.MM.YYYY")}.md`, held("dotted", 3));
+    app.daily.format = "DD.MM.YYYY";
     await same(plugin, "format changed");
-    options.format = "YYYY-MM-DD";
+    assert.deepStrictEqual(plugin.notesBefore(moment(), 7).map((f) => f.path), [`Journal/${moment().subtract(2, "day").format("DD.MM.YYYY")}.md`], "only the dotted note is a daily note");
+    app.daily.format = "YYYY-MM-DD";
     await same(plugin, "format changed back");
   });
 
@@ -148,8 +155,68 @@ run("prf-01", async (t) => {
     await same(plugin, "before layout ready"); // onLayoutReady has not run yet
     await tick();
     await same(plugin, "after layout ready");
-    app.plugins.getPlugin = (id) => (id === "periodic-notes" ? { settings: { daily: { enabled: true, folder: "Journal", format: "YYYY-MM-DD" } } } : null);
+    assert.strictEqual(plugin.notesBefore(moment(), 7).length, 2, "the nested notes are daily notes");
+    await app.vault.create(`Journal/${moment().subtract(3, "day").format("DD.MM.YYYY")}.md`, held("dotted", 3));
+    app.plugins.getPlugin = (id) => (id === "periodic-notes" ? { settings: { daily: { enabled: true, folder: "Journal", format: "DD.MM.YYYY" } } } : null);
     await same(plugin, "Periodic Notes turned on");
+    assert.deepStrictEqual(plugin.notesBefore(moment(), 7).map((f) => f.path), [`Journal/${moment().subtract(3, "day").format("DD.MM.YYYY")}.md`], "Periodic Notes' format is used");
+  });
+
+  await t("a date format without a year: after New Year the notes are read in the new year", async () => {
+    const RealDate = Date;
+    clockAt("2026-12-31T12:00:00");
+    try {
+      const app = await vault({ format: "MM-DD" });
+      for (const name of ["12-30", "12-31", "01-01"]) await app.vault.create(`Journal/${name}.md`, "");
+      const plugin = await load(app);
+      await tick();
+      await same(plugin, "on 31 December");
+      assert.deepStrictEqual(plugin.notesBefore(moment(), 7).map((f) => f.path), ["Journal/12-30.md", "Journal/01-01.md"], "01-01 is last January");
+      global.Date = RealDate;
+      clockAt("2027-01-02T12:00:00");
+      await same(plugin, "on 2 January");
+      assert.deepStrictEqual(plugin.notesBefore(moment(), 7).map((f) => f.path), ["Journal/01-01.md"], "01-01 is yesterday, 12-30 and 12-31 are next December");
+    } finally {
+      global.Date = RealDate;
+    }
+  });
+
+  await t("a change of language: month names are read in the new language", async () => {
+    const before = moment.locale();
+    const german = moment().subtract(2, "day").locale("de").format("DD MMMM YYYY");
+    const english = moment().subtract(3, "day").locale("en").format("DD MMMM YYYY");
+    try {
+      const app = await vault({ format: "DD MMMM YYYY" });
+      await app.vault.create(`Journal/${german}.md`, held("German", 3));
+      await app.vault.create(`Journal/${english}.md`, held("English", 3));
+      const plugin = await load(app);
+      await tick();
+      await same(plugin, "in English");
+      require("moment/locale/de");
+      moment.locale("de");
+      await same(plugin, "in German");
+      assert.ok(plugin.notesBefore(moment(), 7).some((f) => f.path === `Journal/${german}.md`), "the German note is a daily note");
+    } finally {
+      moment.locale(before);
+    }
+  });
+
+  // Obsidian (and the mock) fires an event for each file in a renamed or deleted folder, so these pass even without
+  // the index's own reset on a folder event (src/notes.js registerDailyIndex), which stays as a second guard.
+  await t("a deleted folder takes its daily notes with it", async () => {
+    const app = await vault();
+    const plugin = await load(app);
+    await tick();
+    await same(plugin, "before");
+    plugin.settings.dailyNoteFolder = "Daily";
+    await same(plugin, "Daily");
+    await app.vault.delete(app.vault.getAbstractFileByPath("Daily"));
+    await same(plugin, "Daily deleted");
+    assert.deepStrictEqual(plugin.notesBefore(moment(), 7), [], "no daily notes left");
+    plugin.settings.dailyNoteFolder = "";
+    await app.vault.delete(app.vault.getAbstractFileByPath("Journal"));
+    await same(plugin, "Journal deleted");
+    assert.deepStrictEqual(plugin.notesBefore(moment(), 7), [], "no daily notes left");
   });
 
   await t("vault events are registered with registerEvent, so they end on unload", async () => {

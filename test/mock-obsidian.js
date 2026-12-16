@@ -81,11 +81,17 @@ function makeVault() {
       } else {
         const e = files.get(old); files.delete(old);
         Object.assign(f, new TFile(p)); files.set(p, e);
+        for (const d of folders.values()) d.children = d.children.filter((x) => x !== f);
+        (folders.get(p.split("/").slice(0, -1).join("/")) || folders.get("")).children.push(f);
       }
       vault.emit("rename", f, old);
     },
+    // A folder takes its files with it, with one event for each of them and one for the folder.
     async delete(f) {
-      files.delete(f.path);
+      if (f instanceof TFolder) {
+        for (const e of [...files.values()].filter((x) => x.file.path.startsWith(`${f.path}/`))) await vault.delete(e.file);
+        folders.delete(f.path);
+      } else files.delete(f.path);
       for (const d of folders.values()) d.children = d.children.filter((x) => x !== f);
       vault.emit("delete", f);
     },
