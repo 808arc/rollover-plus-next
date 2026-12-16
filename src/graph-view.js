@@ -61,13 +61,15 @@ export class SelfStudyGraphView extends ItemView {
     const bar = root.createDiv({ cls: "rp-toolbar" });
     this.chips = {};
     for (const type of Object.keys(this.filters)) {
-      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip" });
+      const chip = bar.createEl("button", { cls: this.filters[type] ? "rp-chip is-active" : "rp-chip", attr: { "aria-pressed": String(this.filters[type]) } });
       this.chips[type] = chip;
       chip.createSpan({ cls: `rp-dot rp-dot-${type.toLowerCase()}` });
       chip.createSpan({ text: typeName(type) });
       chip.addEventListener("click", () => {
         this.filters[type] = !this.filters[type];
         chip.toggleClass("is-active", this.filters[type]);
+        chip.setAttribute("aria-pressed", String(this.filters[type]));
+        this.renderList();
         this.kick(0.6);
       });
     }
@@ -78,7 +80,8 @@ export class SelfStudyGraphView extends ItemView {
     bar.createEl("button", { text: "Export JSON", cls: "mod-cta" }).addEventListener("click", () => this.plugin.exportGraph());
 
     const body = root.createDiv({ cls: "rp-graph-body" });
-    this.canvas = body.createEl("canvas", { cls: "rp-canvas" });
+    this.canvas = body.createEl("canvas", { cls: "rp-canvas", attr: { role: "img", "aria-label": "Trail graph. The list after it says the same in words." } });
+    this.listEl = body.createEl("ul", { cls: "rp-sr-only", attr: { "aria-label": "Trail as a list" } });
     const side = body.createDiv({ cls: "rp-graph-side" });
     this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
     this.duplicatesEl = side.createDiv({ cls: "rp-side-box" });
@@ -190,6 +193,7 @@ export class SelfStudyGraphView extends ItemView {
     if (graphTime !== this.showsTime) { // changed in the settings
       this.showsTime = this.filters.Time = graphTime;
       this.chips.Time.toggleClass("is-active", graphTime);
+      this.chips.Time.setAttribute("aria-pressed", String(graphTime));
       this.shape = null;
     }
     this.graph = tidyGraph(buildGraph(this.plugin.state));
@@ -203,6 +207,7 @@ export class SelfStudyGraphView extends ItemView {
     }
     this.renderInsights();
     this.renderDuplicates();
+    this.renderList();
     this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
     this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1); // nothing new: draw only
@@ -222,15 +227,7 @@ export class SelfStudyGraphView extends ItemView {
     if (m.tasks?.length > 1) el.createDiv({ text: `Also: ${m.tasks.slice(1).map((t) => t.title).join(", ")}` });
     for (const w of [...(m.wins || [])].reverse()) el.createDiv({ text: [`✓ ${w.done}`, w.outcome !== node.label && w.outcome, w.buff].filter(Boolean).join(" · ") });
     const byId = new Map(this.graph.nodes.map((n) => [n.id, n]));
-    const groups = new Map();
-    for (const e of this.graph.edges) {
-      const side = e.source === node.id ? 0 : e.target === node.id ? 1 : -1;
-      const title = side >= 0 && LINK_TITLES[e.type]?.[side];
-      if (!title) continue;
-      if (!groups.has(title)) groups.set(title, new Set());
-      groups.get(title).add(side ? e.source : e.target);
-    }
-    for (const [title, ids] of groups) {
+    for (const [title, ids] of this.linkMap().get(node.id) || []) {
       const line = el.createDiv({ cls: "rp-links" });
       line.createSpan({ cls: "rp-muted", text: `${title}: ` });
       [...ids].forEach((id, i) => {
@@ -248,6 +245,38 @@ export class SelfStudyGraphView extends ItemView {
     if (!buttons.length) return;
     const row = el.createDiv({ cls: "rp-page-actions" });
     for (const [text, run] of buttons) row.createEl("button", { text }).addEventListener("click", () => void run());
+  }
+
+  // What each node is linked to, by how the link reads from it: id → (title → ids). One pass over the edges.
+  linkMap() {
+    const map = new Map();
+    const add = (from, title, to) => {
+      if (!title) return;
+      if (!map.has(from)) map.set(from, new Map());
+      const groups = map.get(from);
+      if (!groups.has(title)) groups.set(title, new Set());
+      groups.get(title).add(to);
+    };
+    for (const e of this.graph.edges) {
+      add(e.source, LINK_TITLES[e.type]?.[0], e.target);
+      add(e.target, LINK_TITLES[e.type]?.[1], e.source);
+    }
+    return map;
+  }
+
+  // The graph in words for a screen reader: one line per node that is shown, with what it is linked to.
+  renderList() {
+    const el = this.listEl;
+    if (!el) return;
+    el.empty();
+    const shown = this.visibleNodes(), byId = new Map(shown.map((n) => [n.id, n])), linked = this.linkMap();
+    if (!shown.length) el.createEl("li", { text: "Nothing to show yet." });
+    const order = Object.keys(this.filters);
+    for (const n of [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)) || fullName(a).localeCompare(fullName(b)))) {
+      const links = [...(linked.get(n.id) || [])].map(([title, ids]) => [title, [...ids].filter((id) => byId.has(id)).map((id) => fullName(byId.get(id)))])
+        .filter(([, names]) => names.length).map(([title, names]) => `${title}: ${names.join(", ")}`);
+      el.createEl("li", { text: [`${typeName(kindOf(n))}: ${fullName(n)}`, ...links].join(". ") });
+    }
   }
 
   // What can be changed on the page of a tag or task: [button text, action].

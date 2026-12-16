@@ -1,7 +1,7 @@
 // All tasks or all wins in a window: what the number at the top of a list opens.
 import { Modal } from "obsidian";
 import { count } from "./defaults";
-import { BUSY, EDITING, TITLES } from "./queue";
+import { BUSY, EDITING, TITLES, focusIn, giveFocusBack } from "./queue";
 
 class ListModal extends Modal {
   constructor(app, plugin, label) { super(app); Object.assign(this, { plugin, label }); }
@@ -33,6 +33,7 @@ export const withFullList = (Base) => class extends Base {
     const file = await this.queueFile();
     const queue = label === "Queue" ? await this.queueTasks(file, view.sorts.queueSort) : [];
     if (el.querySelector(BUSY)) return;
+    const focus = focusIn(el); // a tick or a sort by keyboard keeps its place in the window
     el.empty();
     const fold = (key) => () => {
       if (!this.unfolded.delete(key)) this.unfolded.add(key);
@@ -42,10 +43,11 @@ export const withFullList = (Base) => class extends Base {
     if (label === "Queue") {
       const list = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort", view });
       for (const task of queue) this.taskRow(list, file, task, this.unfolded.has(task.key), fold(task.key), view);
-      return;
+      return giveFocusBack(el, focus);
     }
     const wins = this.latestWins(view.sorts.winSort);
     const list = this.panel(grid, count(wins.length, "win"), { sort: wins.length > 1 && "winSort", view });
     for (const w of wins) this.winRow(list, w, this.unfolded.has(`win:${w.key}`), fold(`win:${w.key}`));
+    giveFocusBack(el, focus);
   }
 };
