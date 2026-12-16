@@ -196,7 +196,7 @@ export class LLM {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
     const state = this.state() || {};
     const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
-    const logged = [task?.path, task?.source, origin?.from].flat().filter((p) => typeof p === "string" && p);
+    const logged = [task?.path, task?.source, origin?.from, origin?.also].flat().filter((p) => typeof p === "string" && p);
     const paths = [...new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
     const noteTags = [...(origin?.tags || []), ...paths.flatMap((p) => noteTagsOf(this.app, p))];
     return sendable({ ...task, path: paths, source: null, noteTags, private: task?.private || origin?.private,

@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const helpers = require("./features/_helpers");
-const { run, assert, obsidian, tick, claude, notices, TF, NOTE, TODAY, fakeEditor, Plugin } = helpers;
+const { run, assert, obsidian, tick, claude, notices, TF, NOTE, TODAY, fakeEditor, Plugin, D } = helpers;
 // The shared setup answers the preview by itself; here the real window opens.
 const setup = async (...args) => { const x = await helpers.setup(...args); delete x.plugin.llm.preview; return x; };
 
@@ -437,6 +437,128 @@ run("sec-08", async (t) => {
     const m = mergeState(a, b);
     assert.deepStrictEqual([m.origins.x.at, m.renamed["N/a.md"].to], [3, "Secret/a.md"]);
     assert.ok(!("origins" in mergeState({}, {})) && !("renamed" in mergeState({}, {})));
+  });
+
+  // ---- re-check of review 1: origins across devices, the cap, and the origin paths
+  const VARGA = "call varga";
+  // Device A: "Call Varga" typed in the excluded folder, moved to the Inbox and finished there, with an ordinary win beside it.
+  const deviceA = async (extra = {}) => {
+    const x = await setup(undefined, settings({ moveToQueue: true, ...extra }));
+    await x.app.vault.createFolder("Secret");
+    await x.app.vault.create(HIDDEN_PATH, "");
+    await x.type(HIDDEN_PATH, ["- [ ] Call Varga"]);
+    x.plugin.addWin(x.app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await finishIn(x.plugin, x.app, TF, "x", (l) => /Varga/.test(l));
+    clearTimeout(x.plugin.saveTimer);
+    return x;
+  };
+  for (const order of ["A's data.json reaches B", "B's data.json reaches A"]) {
+    await t(`sync: a newer ordinary origin from another device does not un-private a task (${order})`, async () => {
+      fresh();
+      const a = await deviceA();
+      assert.strictEqual(a.plugin.state.origins[VARGA].private, true);
+      const b = await setup(undefined, settings({ moveToQueue: true }));
+      await tick(5);
+      b.plugin.rememberOrigin({ key: VARGA, title: "Call Varga" }, TF); // B moved its copy before A's origins arrived
+      assert.ok(!b.plugin.state.origins[VARGA].private && b.plugin.state.origins[VARGA].at > a.plugin.state.origins[VARGA].at);
+      const [from, to] = order.startsWith("A") ? [a, b] : [b, a];
+      await from.plugin.save();
+      to.plugin._data = JSON.parse(JSON.stringify(from.plugin._data));
+      await to.plugin.onExternalSettingsChange();
+      clearTimeout(to.plugin.saveTimer);
+      const origin = to.plugin.state.origins[VARGA];
+      assert.deepStrictEqual([origin.private, origin.from, origin.also], [true, HIDDEN_PATH, [TF]]);
+      fresh();
+      await to.plugin.regenerate({ wins: true, all: true });
+      assert.match(sentText(), /Buy milk/);
+      assert.doesNotMatch(sentText(), /varga/i);
+    });
+  }
+
+  await t("sync: mergeState keeps private and the earliest note in either order", () => {
+    const { mergeState } = Plugin.helpers;
+    const early = { origins: { k: { from: "Secret/a.md", at: 1, private: true, tags: ["x"] } } };
+    const late = { origins: { k: { from: TF, at: 2, tags: ["y"] } } };
+    for (const [x, y] of [[early, late], [late, early]]) {
+      const { tags, ...rest } = mergeState(x, y).origins.k;
+      assert.deepStrictEqual([rest, tags.sort()], [{ from: "Secret/a.md", at: 2, also: [TF], private: true }, ["x", "y"]]);
+    }
+  });
+
+  await t("cap: a private origin is not pushed out by 1200 newer ordinary ones, here or through a merge", async () => {
+    fresh();
+    const a = await deviceA();
+    for (let i = 0; i < 1200; i++) a.plugin.rememberOrigin({ key: `t${i}`, title: `t${i}` }, TF);
+    const { origins } = a.plugin.state;
+    assert.strictEqual(Object.keys(origins).length, 1000);
+    assert.strictEqual(origins[VARGA]?.private, true, "the private one stays");
+    assert.ok(!origins.t0 && origins.t1199, "the oldest ordinary ones went");
+    const merged = Plugin.helpers.mergeState({ origins: { ...origins, ...Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`u${i}`, { from: TF, at: Date.now() + i }])) } }, {}).origins;
+    assert.strictEqual(merged[VARGA]?.private, true);
+    assert.strictEqual(Object.keys(merged).length, 1000);
+    await plugin_regen(a.plugin);
+  });
+  async function plugin_regen(plugin) {
+    fresh();
+    await plugin.regenerate({ wins: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), /varga/i);
+  }
+
+  await t("origin: private stays when the task moves again from an ordinary note, and the folder is no longer excluded", async () => {
+    fresh();
+    const a = await deviceA();
+    a.plugin.settings.llmExcludedFolders = "";
+    a.plugin.rememberOrigin({ key: VARGA, title: "Call Varga" }, TF); // moved again, from a note that is not excluded
+    assert.strictEqual(a.plugin.state.origins[VARGA].private, true);
+    await plugin_regen(a.plugin);
+  });
+
+  await t("origin: subtasks made by commas and moved to the Inbox keep their origin", async () => {
+    fresh();
+    const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: true, splitSubtasks: true }));
+    await app.vault.createFolder("Secret");
+    await app.vault.create(HIDDEN_PATH, "");
+    await type(HIDDEN_PATH, ["- [ ] Call Varga: ask Kessler, ask Ondrej"]);
+    await tick(80);
+    assert.match(app.vault.get(TF), /ask Kessler/);
+    assert.strictEqual(plugin.state.origins["ask kessler"]?.from, HIDDEN_PATH);
+    plugin.addWin(app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await finishIn(plugin, app, TF, "x", (l) => /Kessler/.test(l));
+    await plugin.regenerate({ wins: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("origin: a task rolled over from a note in an excluded folder into the Inbox keeps its origin", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings({ llmExcludedFolders: "Journal" }));
+    const yday = `Journal/${D(-1)}.md`;
+    await app.vault.create(yday, "## Tasks\n- [ ] Call Varga\n    - [ ] ask Kessler\n");
+    await plugin.rolloverToToday();
+    assert.match(app.vault.get(TF), /Call Varga/);
+    assert.deepStrictEqual([plugin.state.origins[VARGA]?.from, plugin.state.origins["ask kessler"]?.from], [yday, yday]);
+    plugin.addWin(app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await finishIn(plugin, app, TF);
+    await plugin.regenerate({ wins: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), /varga|kessler/i);
+  });
+
+  await t("origin: a folder excluded after the move still covers tasks that came from it (origin.from)", async () => {
+    fresh();
+    const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: true, llmExcludedFolders: "" }));
+    await app.vault.createFolder("Notes");
+    await app.vault.create("Notes/a.md", "");
+    await type("Notes/a.md", ["- [ ] Call Varga"]);
+    await tick(80);
+    assert.ok(!plugin.state.origins[VARGA].private);
+    plugin.settings.llmExcludedFolders = "Notes";
+    fresh();
+    await finishIn(plugin, app, TF);
+    assert.doesNotMatch(sentText(), /varga/i, "win line");
+    plugin.addWin(app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await plugin_regen(plugin);
   });
 
   await t("changelog: #private is always skipped, said in the release note", () => {

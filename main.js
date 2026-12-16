@@ -1802,7 +1802,7 @@ var LLM = class {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
     const state = this.state() || {};
     const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
-    const logged = [task?.path, task?.source, origin?.from].flat().filter((p) => typeof p === "string" && p);
+    const logged = [task?.path, task?.source, origin?.from, origin?.also].flat().filter((p) => typeof p === "string" && p);
     const paths = [.../* @__PURE__ */ new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
     const noteTags = [...origin?.tags || [], ...paths.flatMap((p) => noteTagsOf(this.app, p))];
     return sendable({
@@ -2031,6 +2031,31 @@ var LINKS_CAP = 1e3;
 var winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 var eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
 var PLACES = ["origins", "renamed"];
+var PLACES_CAP = 1e3;
+function keepPlaces(map = {}) {
+  const all = Object.entries(map).sort((x, y) => x[1].at - y[1].at);
+  if (all.length <= PLACES_CAP) return map;
+  const kept = all.filter(([, v]) => v.private).slice(-LOG_CAP);
+  const room = Math.max(0, PLACES_CAP - kept.length);
+  const ordinary = room ? all.filter(([, v]) => !v.private).slice(-room) : [];
+  return Object.fromEntries([...kept, ...ordinary].sort((x, y) => x[1].at - y[1].at));
+}
+function mergeOrigins(a = {}, b = {}, cleared) {
+  const out = {};
+  for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
+    if (!(v?.at > cleared)) continue;
+    const o = Object.hasOwn(out, k) ? out[k] : null;
+    if (!o) {
+      out[k] = v;
+      continue;
+    }
+    const [first, second] = v.at < o.at ? [v, o] : [o, v];
+    const froms = [...new Set([first.from, ...first.also || [], second.from, ...second.also || []].filter(Boolean))];
+    const tags = [.../* @__PURE__ */ new Set([...o.tags || [], ...v.tags || []])];
+    out[k] = { from: froms[0], at: second.at, ...froms.length > 1 && { also: froms.slice(1, 6) }, ...tags.length && { tags }, ...(o.private || v.private) && { private: true } };
+  }
+  return sorted(Object.entries(keepPlaces(out)));
+}
 var any = (map) => Boolean(map && Object.keys(map).length);
 var byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
 var sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
@@ -2093,7 +2118,7 @@ function mergeState(a = {}, b = {}) {
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
     cleared,
     // SEC-08, only once there is any: where moved tasks came from (paths and tags), and renamed notes and folders.
-    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, mergeNewest(a[k], b[k], cleared)]))
+    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, k === "origins" ? mergeOrigins(a[k], b[k], cleared) : mergeNewest(a[k], b[k], cleared)]))
   };
 }
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -2170,8 +2195,6 @@ var withSync = (Base) => class extends Base {
 var aboveOf = (task, parent) => task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {};
 var readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
 var winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-var PLACES_CAP = 1e3;
-var capped = (map, cap) => Object.fromEntries(Object.entries(map).sort((x, y) => x[1].at - y[1].at).slice(-cap));
 var withHistory = (Base) => class extends Base {
   // Where a task moved out of its note came from (SEC-08): the note's path, its frontmatter tags, and whether the task was
   // left out of LLM requests there. A task that started private stays private wherever it moves. Paths and tags only.
@@ -2179,17 +2202,17 @@ var withHistory = (Base) => class extends Base {
     if (!task?.key || typeof from !== "string" || !from) return;
     const origins = this.state.origins ||= {};
     const old = Object.hasOwn(origins, task.key) ? origins[task.key] : null;
-    const left = old?.private || !this.llm.allows({ title: task.title, key: task.key, path: from, above: task.above });
+    const left = !this.llm.allows({ title: task.title, key: task.key, path: from, above: task.above });
     const tags = [.../* @__PURE__ */ new Set([...old?.tags || [], ...noteTagsOf(this.app, from)])];
-    origins[task.key] = { from: old?.from || from, at: Date.now(), ...tags.length && { tags }, ...left && { private: true } };
-    if (Object.keys(origins).length > PLACES_CAP) this.state.origins = capped(origins, PLACES_CAP);
+    origins[task.key] = { from: old?.from || from, at: Date.now(), ...old?.also && { also: old.also }, ...tags.length && { tags }, ...left && { private: true } };
+    this.state.origins = keepPlaces(origins);
   }
   // A note or folder was renamed: kept so a task logged under the old path is checked against Excluded folders where it is now.
   noteRenamed(file, oldPath) {
     if (!file?.path || !oldPath || file.path === oldPath) return;
     const renamed = this.state.renamed ||= {};
     renamed[oldPath] = { to: file.path, at: Date.now() };
-    if (Object.keys(renamed).length > PLACES_CAP) this.state.renamed = capped(renamed, PLACES_CAP);
+    this.state.renamed = keepPlaces(renamed);
     this.saveSoon();
   }
   notify(message, changes = []) {

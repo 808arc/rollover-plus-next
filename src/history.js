@@ -6,7 +6,7 @@ import { ordinal } from "./dates";
 import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { noteTagsOf, tonePhrase } from "./llm";
-import { winKey } from "./sync";
+import { keepPlaces, winKey } from "./sync";
 // The items a subtask sits inside, when they say more than its parent: kept so the LLM never gets a subtask of a #private task (SEC-08).
 const aboveOf = (task, parent) => (task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {});
 
@@ -15,10 +15,6 @@ const readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(t
 
 export const winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-const PLACES_CAP = 1000; // origins and renames kept, newest first
-
-// Keeps the newest `cap` entries of a map of {at}.
-const capped = (map, cap) => Object.fromEntries(Object.entries(map).sort((x, y) => x[1].at - y[1].at).slice(-cap));
 
 export const withHistory = (Base) => class extends Base {
   // Where a task moved out of its note came from (SEC-08): the note's path, its frontmatter tags, and whether the task was
@@ -27,10 +23,11 @@ export const withHistory = (Base) => class extends Base {
     if (!task?.key || typeof from !== "string" || !from) return;
     const origins = (this.state.origins ||= {});
     const old = Object.hasOwn(origins, task.key) ? origins[task.key] : null;
-    const left = old?.private || !this.llm.allows({ title: task.title, key: task.key, path: from, above: task.above });
+    // Sticky: `allows` reads this key's current origin, so a task already marked private stays so.
+    const left = !this.llm.allows({ title: task.title, key: task.key, path: from, above: task.above });
     const tags = [...new Set([...(old?.tags || []), ...noteTagsOf(this.app, from)])];
-    origins[task.key] = { from: old?.from || from, at: Date.now(), ...(tags.length && { tags }), ...(left && { private: true }) };
-    if (Object.keys(origins).length > PLACES_CAP) this.state.origins = capped(origins, PLACES_CAP);
+    origins[task.key] = { from: old?.from || from, at: Date.now(), ...(old?.also && { also: old.also }), ...(tags.length && { tags }), ...(left && { private: true }) };
+    this.state.origins = keepPlaces(origins);
   }
 
   // A note or folder was renamed: kept so a task logged under the old path is checked against Excluded folders where it is now.
@@ -38,7 +35,7 @@ export const withHistory = (Base) => class extends Base {
     if (!file?.path || !oldPath || file.path === oldPath) return;
     const renamed = (this.state.renamed ||= {});
     renamed[oldPath] = { to: file.path, at: Date.now() };
-    if (Object.keys(renamed).length > PLACES_CAP) this.state.renamed = capped(renamed, PLACES_CAP);
+    this.state.renamed = keepPlaces(renamed);
     this.saveSoon();
   }
 

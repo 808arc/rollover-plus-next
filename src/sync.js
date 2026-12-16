@@ -11,6 +11,32 @@ const LINKS_CAP = 1000;
 export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 const eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
 const PLACES = ["origins", "renamed"];
+export const PLACES_CAP = 1000;
+// The newest PLACES_CAP entries of a map of {at}. A `private` origin is never dropped for a newer ordinary one: ordinary
+// entries go first, and private ones only past LOG_CAP, the size of the log itself (SEC-08).
+export function keepPlaces(map = {}) {
+  const all = Object.entries(map).sort((x, y) => x[1].at - y[1].at);
+  if (all.length <= PLACES_CAP) return map;
+  const kept = all.filter(([, v]) => v.private).slice(-LOG_CAP);
+  const room = Math.max(0, PLACES_CAP - kept.length);
+  const ordinary = room ? all.filter(([, v]) => !v.private).slice(-room) : [];
+  return Object.fromEntries([...kept, ...ordinary].sort((x, y) => x[1].at - y[1].at));
+}
+// Origins merge field by field: newest `at`, the earliest note it came from (`from`, the others in `also`),
+// all note tags, and `private` once any copy has it, so a newer record from another device cannot un-private a task.
+function mergeOrigins(a = {}, b = {}, cleared) {
+  const out = {};
+  for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
+    if (!(v?.at > cleared)) continue;
+    const o = Object.hasOwn(out, k) ? out[k] : null;
+    if (!o) { out[k] = v; continue; }
+    const [first, second] = v.at < o.at ? [v, o] : [o, v];
+    const froms = [...new Set([first.from, ...(first.also || []), second.from, ...(second.also || [])].filter(Boolean))];
+    const tags = [...new Set([...(o.tags || []), ...(v.tags || [])])];
+    out[k] = { from: froms[0], at: second.at, ...(froms.length > 1 && { also: froms.slice(1, 6) }), ...(tags.length && { tags }), ...((o.private || v.private) && { private: true }) };
+  }
+  return sorted(Object.entries(keepPlaces(out)));
+}
 const any = (map) => Boolean(map && Object.keys(map).length);
 const byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
 const sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -83,7 +109,7 @@ export function mergeState(a = {}, b = {}) {
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
     cleared,
     // SEC-08, only once there is any: where moved tasks came from (paths and tags), and renamed notes and folders.
-    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, mergeNewest(a[k], b[k], cleared)])),
+    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, k === "origins" ? mergeOrigins(a[k], b[k], cleared) : mergeNewest(a[k], b[k], cleared)])),
   };
 }
 
