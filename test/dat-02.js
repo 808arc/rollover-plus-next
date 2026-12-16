@@ -7,7 +7,7 @@ const { obsidian, makeApp, notices } = require("./mock-obsidian");
 const load = Module._load;
 Module._load = function (req, ...rest) { return req === "obsidian" ? obsidian : load.call(this, req, ...rest); };
 const Plugin = require(path.join(__dirname, "..", "main.js"));
-const { matchTask, matchTasks } = Plugin.helpers;
+const { matchTask, matchTasks, detectCommand } = Plugin.helpers;
 const D = (n) => obsidian.moment().add(n, "day").format("YYYY-MM-DD");
 const TODAY = D(0);
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -155,6 +155,22 @@ async function setup(tasks = "## Tasks\n", data = { futureCommands: true }) {
       assert.strictEqual(tasks(), start, typed);
       assert.ok(app.vault.get(NOTE).includes(`- [ ] ${typed}`), typed);
     }
+  });
+  await t("DAT-02 typed: a partial share runs only if every typed word is a whole word of the task", async () => {
+    for (const [held, typed] of [["plant dinner friday", "cancel plan dinner friday"], ["rental check", "move rent check to monday"]]) {
+      const start = `## Tasks\n- [ ] ${held} [scheduled:: ${D(5)}]\n`;
+      const { plugin, type, tasks } = await setup(start);
+      const asked = [];
+      plugin.pickTask = async (candidates) => { asked.push(candidates.map((c) => c.title)); return null; };
+      await type(NOTE, ["x", `- [ ] ${typed}`]);
+      assert.deepStrictEqual(asked, [[held]], typed);
+      assert.strictEqual(tasks(), start, typed);
+      assert.strictEqual(matchTask(typed.replace(/^(cancel|move) | to monday$/g, ""), [{ title: held }]), null, typed);
+    }
+    assert.ok(matchTask("dinner friday", [{ title: "plant dinner friday" }]), "every word whole: direct");
+  });
+  await t("DAT-02 detect: NFD-typed command words are found", () => {
+    assert.deepStrictEqual(detectCommand("usun\u0301 zadanie", "2026-12-13"), { mode: "cancel", query: "zadanie" });
   });
   await t("DAT-02 typed: inflected forms still work through the list", async () => {
     for (const [held, typed] of [["врач", "отмени врача"], ["raport", "anuluj raportu"]]) {

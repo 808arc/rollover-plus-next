@@ -2300,7 +2300,7 @@ var MOVE_RES = [
   /^העבר\s+(.+)\s+ל(.+)$/u
 ];
 function detectCommand(raw, today, languages) {
-  const text = String(raw).trim();
+  const text = String(raw).normalize("NFC").trim();
   const cancel = text.match(CANCEL_RE);
   if (cancel) return { mode: "cancel", query: cancel[1].trim() };
   for (const re of MOVE_RES) {
@@ -2322,7 +2322,7 @@ function fitTasks(query, items) {
   const share = (title, same2) => q.filter((a) => title.some((b) => same2(a, b))).length / (q.length || 1);
   return items.map((item) => {
     const title = words2(item.title);
-    return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: share(title, (a, b) => a === b) > 0.5 };
+    return { item, score: share(title, (a, b) => a === b || sameStem(a, b)), exact: q.length > 0 && share(title, (a, b) => a === b) === 1 };
   }).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score || b.exact - a.exact).map(({ item, exact }) => ({ item, exact }));
 }
 var matchTasks = (query, items) => fitTasks(query, items).map((x) => x.item);
