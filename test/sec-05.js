@@ -517,9 +517,9 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
       await s2.save();
       assert.strictEqual(s2._data.queueLimit, 7, "saved");
       assert.ok(!synced(s2).includes(KEY), `not in data.json: ${synced(s2)}`);
-      s2.keyTyped("openai", OTHER); // a new key with nowhere else to go stays in data.json
+      s2.keyTyped("openai", OTHER); // a new key with nowhere else to go stays in data.json; one the secret storage kept does not (#117 N1)
       await s2.save();
-      assert.ok(synced(s2).includes(OTHER) && !synced(s2).includes(KEY));
+      assert.ok(synced(s2).includes(OTHER) === !secrets && !synced(s2).includes(KEY), synced(s2));
     });
   }
 
@@ -634,7 +634,7 @@ const textOf = (modal) => `${modal.title} ${modal.contentEl.textContent}`;
     const text = m.contentEl.textContent;
     assert.ok(text.includes("Your synced settings hold a different API key for OpenAI API, ending in ••••abcd."), text);
     assert.ok(text.includes("This device uses the key ending in ••••-000."), text);
-    assert.ok(text.includes("Replace it only if you changed the key on another device."), text);
+    assert.ok(text.includes("Replace it only if you entered this key yourself, for example in an older version of the plugin or on another device."), text);
     const buttons = [...m.contentEl.querySelectorAll("button")];
     assert.deepStrictEqual(buttons.map((b) => b.textContent), ["Keep this device's key", "Replace"]);
     assert.ok(!buttons.some((b) => b.classList.contains("mod-cta") || b.classList.contains("mod-warning")), "Replace is not the highlighted button");

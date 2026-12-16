@@ -5,6 +5,8 @@ const moment = require("moment");
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { pretendToBeVisual: true });
 global.window = dom.window;
 global.document = dom.window.document;
+// Obsidian (Electron, and the mobile web view) has Web Crypto on window; jsdom does not: use Node's.
+if (!dom.window.crypto?.subtle) Object.defineProperty(dom.window, "crypto", { value: globalThis.crypto, configurable: true });
 global.HTMLElement = dom.window.HTMLElement;
 global.getComputedStyle = dom.window.getComputedStyle;
 global.requestAnimationFrame = (f) => setTimeout(f, 16);
