@@ -1,35 +1,120 @@
 name: Release
-# Pushing a tag such as v5.5.0 checks the plugin and publishes it with the three files Obsidian and BRAT need.
+# REL-01: every merge to main is a release. The gate runs; if it is green, the patch version goes up by one,
+# CHANGELOG's Unreleased becomes that version, `Release x.y.z` is committed to main with the tag vx.y.z, and the
+# GitHub release gets main.js, manifest.json and styles.css (what Obsidian and BRAT download).
+# Minor and major releases: run this workflow by hand (Actions > Release > Run workflow) and pick the level.
+# There is no tag trigger: this workflow is the only way a release is made, so each version is released once.
 on:
   push:
-    tags: ['v*']
-# Read-only by default; only the release job may write, to create the release and upload its files.
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+# Read-only by default; only the release job may write, to push the release commit and tag and create the release.
 permissions:
   contents: read
+# One release at a time, in merge order; a release that has started is never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
 jobs:
+  gate:
+    # The bot's own `Release x.y.z` commit is not released again (a GITHUB_TOKEN push starts no workflow anyway).
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'Release '))
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
+      skip: ${{ steps.tip.outputs.skip }}
+    steps:
+      # The current tip of main, not the merge that started this run: a run that waited in the queue
+      # releases everything merged so far, and a later run finds the Release commit and stops.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+      # No npm cache in this workflow: a cache poisoned elsewhere must not reach what is released.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Tip of main
+        id: tip
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          subject="$(git log -1 --format=%s)"
+          if [ "$EVENT" = push ] && [ "${subject#Release }" != "$subject" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "main is already released; nothing to do."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.tip.outputs.skip != 'true'
+        run: npm ci --ignore-scripts
+      - if: steps.tip.outputs.skip != 'true'
+        run: npm run build && git diff --exit-code -- main.js
+      - if: steps.tip.outputs.skip != 'true'
+        run: npm test
+      - if: steps.tip.outputs.skip != 'true'
+        run: npm run lint
   release:
+    needs: gate
+    if: needs.gate.outputs.skip == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # Publish uses gh with GH_TOKEN, not git, so the checkout keeps no token in .git/config.
+      # Exactly the commit the gate passed. Full history and tags, to list what changed since the last release.
+      # No token in .git/config: only the Push step gets one.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      # No npm cache here: a cache poisoned elsewhere must not reach a job that holds a write token.
+      # Only Node itself: this job installs no packages, so no third-party code runs next to the write token.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-      - run: npm ci --ignore-scripts
-      - run: npm run check
+      - name: Bump version and CHANGELOG
+        id: bump
+        env:
+          LEVEL: ${{ inputs.level || 'patch' }}
+        run: |
+          current="$(node -p 'require("./manifest.json").version')"
+          # Notes when Unreleased is empty: the titles of the merged PRs since the last release.
+          if git rev-parse -q --verify "refs/tags/v$current" > /dev/null; then
+            titles="$(git log --format=%s "v$current..HEAD" | grep -v '^Release ' || true)"
+          else
+            titles="$(git log -1 --format=%s)"
+          fi
+          version="$(RELEASE_TITLE="$titles" node tools/release-bump.mjs "$LEVEL")"
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "tag v$version already exists" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Release $version"
+          git tag -a "v$version" -m "Release $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The only step with the push credential. Fails, and releases nothing, if main moved since the gate.
+      - name: Push release commit and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:main --follow-tags
+      # Publish uses gh with GH_TOKEN, not git. A release that already exists is not made again.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.bump.outputs.version }}
         run: |
-          version="${TAG#v}"
-          test "$(node -p 'require("./manifest.json").version')" = "$version"
-          awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          tag="v$VERSION"
+          awk -v v="## $VERSION" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
           test -s notes.md
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Rollover Plus Next $version" --notes-file notes.md
-          gh release upload "$TAG" main.js manifest.json styles.css --clobber
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --verify-tag --title "Rollover Plus Next $VERSION" --notes-file notes.md
+          gh release upload "$tag" main.js manifest.json styles.css --clobber

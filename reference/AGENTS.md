@@ -17,7 +17,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 |---|---|---|
 | `src/*.js` | Plugin source, ES modules | yes |
 | `main.js` | Bundle built from `src/` by `npm run build` (esbuild, `build.mjs`). The only script Obsidian loads | never by hand: build and commit it |
-| `styles.css`, `manifest.json` | Plugin styles and manifest | yes, within the item's scope |
+| `styles.css`, `manifest.json` | Plugin styles and manifest | yes, within the item's scope, but never `version` (see Versions below) |
 | `test/` | Tests (see below) | yes, except `test/test.js` |
 | `CHANGELOG.md`, `README.md`, `docs/guide/` | User-facing docs | yes |
 | `reference/` | This guide plus the read-only 5.2 snapshot (see `reference/README.md`) | only `AGENTS.md` and `README.md` |
@@ -25,6 +25,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | `tools/gate.js`, `docs/ROADMAP.md`, `docs/issues/` | Step gate and record of the 5.2 rewrite | no |
 | `rollover-plus-agent-kit/` | Earlier agent kit (history) | no |
 | `.github/workflows/check.yml` | CI: `npm ci`, advisory lint, `npm run check` | only inside a matrix item about CI |
+| `.github/workflows/release.yml`, `tools/release-bump.mjs` | Release on every merge to `main` (REL-01, #103): gate, version bump, `Release x.y.z` commit, tag `vx.y.z`, GitHub release. Tested by `test/rel-01.js` | only inside a matrix item about CI or releases |
 
 ### Modules
 
@@ -135,6 +136,7 @@ For checks by hand in Obsidian (a11y, drag, settings flows) run `npm run test-va
 | No real vaults | Tests use `test/mock-obsidian.js`. Never the owner's vault or key |
 | Stop | After 2 honest red runs (tests or CI): report the output and stop. Do not push broken work |
 | Order | Respect `Depends on`. Items on one file land in order, e.g. SEC-01 → SEC-02 → SEC-03 → SEC-07 on `src/llm.js` |
+| Versions | Every merge to `main` is a release: `.github/workflows/release.yml` raises the patch version (`5.6.0` → `5.6.1`) and turns `## Unreleased` in `CHANGELOG.md` into `## 5.6.1`. A PR never edits a version field: `version` in `manifest.json`, `package.json` and `package-lock.json`, or a `## x.y.z` heading. Write CHANGELOG lines under `## Unreleased` only. Minor and major releases are run by the owner (**Run workflow**, level `minor` or `major`) |
 | Hotspots | `src/plugin.js`, `src/llm.js`, `src/device.js`, `src/settings.js`, `src/queue.js`, `CHANGELOG.md`, `main.js`: one open PR at a time per file; the second rebases, keeps both CHANGELOG entries and rebuilds |
 | Don'ts | Do not merge, release, tag or comment outside your own issue and PR unless told to. No force-push to `main`; no history rewrite except the SEC-06 secret scrub, and only with the owner's OK |
 
@@ -249,7 +251,7 @@ Agents prepare these; only the owner decides.
 | Anything labelled `decision` | YAG-01 Trail boundary, YAG-02 provider set, GOV-01 feature freeze |
 | Deleting or archiving files or features | REP-02: `reference/` stays (decision on #38). Trail, Regenerate and Duplicates stay (#41) |
 | Changing a default for existing users | UX-09 |
-| Merging, releases, tags, version bumps | merge only when told for that item |
+| Merging, releases, tags, version bumps | merge only when told for that item. Merging is releasing: each merge to `main` ships to every user as the next patch version. Minor and major bumps stay manual |
 | API keys and where task text is sent | new providers or hosts |
 | Net-new features | wave-4 epics (#67–#72) wait for a go |
 | Contacting people outside the repo | thanks to or questions for contributors |
