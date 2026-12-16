@@ -70,6 +70,19 @@
 @media (hover: none) { .rp-row .rp-text:not([contenteditable]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } } /* holding a task moves it, or edits it when let go without moving */
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
+/* Touch screens: every control of the block is a 44×44 px target (WCAG 2.5.5, Apple HIG). Only here do rows grow to 44 px,
+   so targets one under the other do not overlap; the rules above, and so the desktop rows, stay as they are. */
+@media (hover: none) and (pointer: coarse) {
+  .rp-block { --rp-line: 44px; }
+  .rp-dash .rp-head, .rp-dash .rp-row, .rp-dash .rp-win, .rp-dash .rp-sub { min-height: 44px; }
+  .rp-dash .clickable-icon { width: 44px; height: 44px; } /* edit, Later, Drop; sort, pause, Later all and +N in the head */
+  .rp-dash .rp-fold { position: relative; min-width: 44px; } /* the pill stays 28 px high; its ::after takes the rest */
+  .rp-dash .rp-fold::after { content: ""; position: absolute; left: 0; top: 50%; width: 100%; min-width: 44px; height: 44px; transform: translateY(-50%); }
+  /* The box keeps Obsidian's size; its ::before is the target (Obsidian draws the tick with ::after). The margins keep the
+     target clear of the title and inside the list, which clips what sticks out on a tablet. */
+  .rp-dash .task-list-item-checkbox { position: relative; flex: none; margin-inline: calc((44px - var(--checkbox-size, 16px)) / 2); }
+  .rp-dash .task-list-item-checkbox::before { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+}
 
 .rp-graph {
   display: flex;
