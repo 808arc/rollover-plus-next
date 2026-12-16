@@ -28,6 +28,7 @@ import { withRegenerate } from "./regenerate";
 import { labelOf } from "./graph-view";
 import { buildGraph, tidyGraph } from "./graph-data";
 import { GRAPH_PROMPT, categorize, classify, subjectId, topicPath } from "./categories";
+import { checkEndpoint } from "./endpoint";
 import { withTagEdits } from "./tag-edits";
 import { takeBack } from "./diff";
 import { detectCommand, matchTask, matchTasks } from "./commands";
@@ -141,6 +142,6 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
 
 RolloverPlusNextPlugin.helpers = {
   splitSubtasks, parseTasks, parseLine, parseTokens, nextOccurrence, rebuildBody, completedLines,
-  detectCommand, matchTask, matchTasks, buildGraph, tidyGraph, findDuplicates, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack, labelOf,
+  detectCommand, matchTask, matchTasks, buildGraph, tidyGraph, findDuplicates, classify, categorize, subjectId, topicPath, GRAPH_PROMPT, PROVIDERS, mergeState, short, blockGuard, takeBack, labelOf, checkEndpoint,
 };
 export default RolloverPlusNextPlugin;

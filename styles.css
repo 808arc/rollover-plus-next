@@ -122,6 +122,7 @@
 .rp-graph .rp-page-actions button:not(.clickable-icon) { white-space: normal; height: auto; background: var(--background-modifier-border); }
 .rp-capture { width: 100%; }
 .rp-warning { color: var(--text-error); overflow-wrap: anywhere; }
+.rp-endpoint.is-refused { color: var(--text-error); overflow-wrap: anywhere; }
 .rp-prompt { flex-wrap: wrap; }
 .rp-prompt .setting-item-control { flex: 1 1 100%; margin-top: var(--size-4-2); }
 .rp-prompt textarea { flex: 1; min-width: 0; resize: vertical; }

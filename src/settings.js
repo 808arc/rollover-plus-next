@@ -4,6 +4,7 @@ import { DATE_LANGUAGES } from "./date-words";
 import { GRAPH_PROMPT } from "./categories";
 import { PROVIDERS, WIN_TONES } from "./llm";
 import { keyFor, keysOf } from "./device";
+import { checkEndpoint } from "./endpoint";
 
 export class RolloverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
@@ -190,10 +191,19 @@ export class RolloverSettingTab extends PluginSettingTab {
       text("llmCliCommand", "Command", "Use the full path if Obsidian cannot find the program. Kept on this device only; a new program is shown to you once before it runs.", undefined, provider.cli);
       return;
     }
-    new Setting(el).setName("Address").setDesc("Used with this provider only.").addText((t) => {
-      t.setPlaceholder(provider.endpoint).setValue(s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "")
-        .onChange((v) => { this.saveLater("llmEndpoint", v.trim()); this.saveLater("llmEndpointFor", s.llmProvider); });
+    const address = new Setting(el).setName("Address").setDesc("Used with this provider only. Requests are encrypted unless the model runs on this computer.");
+    const where = address.descEl.createDiv({ cls: "rp-endpoint" });
+    const show = (v) => { // the host requests go to, as parsed; a refused address says why
+      const r = checkEndpoint(v || provider.endpoint);
+      where.textContent = r.ok ? `Sends to ${r.host}` : `Not sent${r.host ? ` to ${r.host}` : ""}: ${r.reason}.`;
+      where.toggleClass("is-refused", !r.ok);
+    };
+    address.addText((t) => {
+      const value = s.llmEndpointFor === s.llmProvider ? s.llmEndpoint : "";
+      t.setPlaceholder(provider.endpoint).setValue(value)
+        .onChange((v) => { this.saveLater("llmEndpoint", v.trim()); this.saveLater("llmEndpointFor", s.llmProvider); show(v.trim()); });
       t.inputEl.addEventListener("change", () => void this.saveTyped());
+      show(value);
     });
     text("llmModel", "Model", "", undefined, provider.model);
     const id = s.llmProvider;
