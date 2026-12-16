@@ -33,6 +33,8 @@
 .rp-item { touch-action: pan-y; }
 .rp-swiping { transform: translateX(var(--rp-swipe-x)); opacity: var(--rp-swipe-opacity); } /* follows the finger while a task is swiped */
 .rp-head button:first-of-type { margin-left: auto; }
+/* A ring for the keyboard only: a click or a tap shows nothing new. */
+.rp-dash .rp-win:focus-visible, .rp-dash .rp-row .rp-text:not([contenteditable]):focus-visible, .rp-dash .rp-fold:focus-visible, .rp-dash input:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: -2px; border-radius: var(--radius-s); }
 .rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
 .rp-dash .rp-sort { font-size: var(--font-ui-medium); font-weight: var(--font-bold); }
 .rp-said { white-space: pre; color: var(--interactive-accent); animation: rp-said 2.5s ease-in forwards; }
@@ -99,6 +101,7 @@
   min-height: 0;
 }
 @media (max-width: 800px) { .rp-graph-body { grid-template-columns: 1fr; } }
+.rp-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; } /* read out, not shown */
 .rp-canvas {
   width: 100%;
   height: 100%;
