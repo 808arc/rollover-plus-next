@@ -338,7 +338,7 @@ One PR per sub-ID, in this order. Each is "Part of #76", runs the full gate, and
 Order against other work (checked against the open PRs' files):
 
 - **A11Y-01 (#88, PR #93)** changes `src/queue.js` and `src/graph-view.js`. DAT-01d (`graph-view.js`), DAT-01e and DAT-01f (`queue.js`) land after #93 merges. DAT-01e keeps its `queue.js` change to calling `finishTask`; the logic lives in `src/finish.js`. DAT-01f touches rows and `data-key`, which A11Y-01 also changes.
-- **PRF-01 (PR #97)** changes `src/capture.js`, `reference/AGENTS.md` and `test/features/_helpers.js`. DAT-01b and DAT-01e add rows to `reference/AGENTS.md`; DAT-01e and DAT-01f change `capture.js`; `test/dat-01.js` imports `_helpers.js`. Whichever lands second rebases; DAT-01e/f go after #97 if both are open.
+- **PRF-01 (PR #97)** is merged (it changed `src/capture.js`, `reference/AGENTS.md` and `test/features/_helpers.js`). This branch includes it and `test/dat-01.js` still runs on the new `_helpers.js`. DAT-01b, DAT-01e and DAT-01f start from it; the vault scan in `takenIds` should reuse its index where it fits.
 - **PRF-02 (#99)** changes `src/sync.js`. One open `sync.js` PR at a time: DAT-01c and PRF-02 do not overlap; the second rebases.
 - **SEC-05 (#87, PR #94)** does not touch `src/sync.js` (it changes `device.js`, `llm.js`, `settings.js`, `test/mock-obsidian.js`). It only shares `main.js`, `src/plugin.js` and `CHANGELOG.md` rebases with DAT-01.
 - **`src/plugin.js`**: DAT-01a, DAT-01b and DAT-01e each touch it. They are opened one at a time, and not while another item has a `plugin.js` PR open.
