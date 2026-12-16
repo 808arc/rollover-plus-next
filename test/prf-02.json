@@ -1,0 +1,2019 @@
+{
+ "absorb": {
+  "two devices, conflicting wins, events and an undo": {
+   "ret": true,
+   "state": {
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0,
+    "graphReset": 0
+   }
+  },
+  "the other way round": {
+   "ret": true,
+   "state": {
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0,
+    "graphReset": 0
+   }
+  },
+  "disk has everything memory has": {
+   "ret": false,
+   "state": {
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "memory has a win the disk lacks": {
+   "ret": true,
+   "state": {
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     },
+     {
+      "id": "w-later-900",
+      "day": "2026-01-05",
+      "key": "later",
+      "title": "later",
+      "outcome": "later",
+      "path": "Journal/2026-01-05.md",
+      "ts": 900
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 900,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "later",
+      "title": "later",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "disk was cleared after memory's entries": {
+   "ret": true,
+   "state": {
+    "wins": [
+     {
+      "id": "w-fresh-260",
+      "day": "2026-01-05",
+      "key": "fresh",
+      "title": "fresh",
+      "outcome": "fresh",
+      "path": "Journal/2026-01-05.md",
+      "ts": 260
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {},
+    "topics": {},
+    "names": {},
+    "pairs": {},
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 250,
+    "graphReset": 0
+   }
+  },
+  "disk brought back an earlier graph": {
+   "ret": true,
+   "state": {
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health"
+     }
+    },
+    "topics": {},
+    "names": {},
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0,
+    "graphReset": 21
+   }
+  },
+  "no data.json yet": {
+   "ret": true,
+   "state": {
+    "wins": [
+     {
+      "id": "w-old-50",
+      "day": "2026-01-05",
+      "key": "old",
+      "title": "old",
+      "outcome": "old",
+      "path": "Journal/2026-01-05.md",
+      "ts": 50
+     },
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Fit",
+      "describedAt": 210
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both A",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "run": {
+      "at": 20,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 10,
+      "area": "Treats"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea",
+      "at": 7
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1
+     }
+    },
+    "order": {
+     "keys": [
+      "tea",
+      "run"
+     ],
+     "at": 400,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {},
+    "cleared": 0,
+    "graphReset": 0
+   }
+  },
+  "data.json from an older version: fields missing, events out of order": {
+   "ret": false,
+   "state": {
+    "skips": {},
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "b",
+      "title": "b",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {},
+    "topics": {},
+    "names": {},
+    "pairs": {},
+    "graphReset": 0,
+    "checkedAt": 0,
+    "order": null,
+    "gone": {},
+    "cleared": 0
+   }
+  }
+ },
+ "restoreLocal": {
+  "sync replaced data.json while closed: local has more": {
+   "saves": 1,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "checkedAt": 500,
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0,
+    "graphReset": 0
+   }
+  },
+  "local copy has a win data.json lacks": {
+   "saves": 1,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     },
+     {
+      "id": "w-later-900",
+      "day": "2026-01-05",
+      "key": "later",
+      "title": "later",
+      "outcome": "later",
+      "path": "Journal/2026-01-05.md",
+      "ts": 900
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 900,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "later",
+      "title": "later",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "local copy adds nothing": {
+   "saves": 0,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "local copy equals data.json": {
+   "saves": 0,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "no local copy": {
+   "saves": 0,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     },
+     {
+      "id": "w-run-200",
+      "day": "2026-01-05",
+      "key": "run",
+      "title": "run",
+      "outcome": "run",
+      "path": "Journal/2026-01-05.md",
+      "ts": 200,
+      "buff": "Strong",
+      "describedAt": 220,
+      "phrased": true
+     },
+     {
+      "id": "w-both-300",
+      "day": "2026-01-05",
+      "key": "both",
+      "title": "both",
+      "outcome": "Both B",
+      "path": "Journal/2026-01-05.md",
+      "ts": 300,
+      "describedAt": 5
+     },
+     {
+      "id": "w-new-600",
+      "day": "2026-01-05",
+      "key": "new",
+      "title": "new",
+      "outcome": "new",
+      "path": "Journal/2026-01-05.md",
+      "ts": 600
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 200,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "run",
+      "title": "run",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-04.md"
+     },
+     {
+      "ts": 250,
+      "day": "2026-01-05",
+      "type": "rolled",
+      "key": "x",
+      "title": "x",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 300,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "both",
+      "title": "both",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 600,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "new",
+      "title": "new",
+      "path": "Journal/2026-01-05.md"
+     },
+     {
+      "ts": 610,
+      "day": "2026-01-05",
+      "type": "reopened",
+      "key": "old",
+      "title": "old",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {
+     "new": {
+      "at": 40,
+      "area": "Work"
+     },
+     "run": {
+      "at": 22,
+      "area": "Health",
+      "fixed": {
+       "area": "Sport",
+       "at": 25
+      }
+     },
+     "tea": {
+      "at": 15,
+      "area": "Food"
+     }
+    },
+    "topics": {
+     "t1": {
+      "at": 5,
+      "name": "tea"
+     },
+     "t2": {
+      "at": 8,
+      "name": "new"
+     }
+    },
+    "names": {
+     "en|word:tea": {
+      "name": "tea!",
+      "at": 9
+     }
+    },
+    "pairs": {
+     "a|b": {
+      "a": "a",
+      "b": "b",
+      "no": true,
+      "at": 30
+     }
+    },
+    "graphReset": 0,
+    "checkedAt": 500,
+    "order": {
+     "keys": [
+      "new"
+     ],
+     "at": 450,
+     "day": "2026-01-05",
+     "back": []
+    },
+    "gone": {
+     "2026-01-05|old|Journal/2026-01-05.md": 610
+    },
+    "cleared": 0
+   }
+  },
+  "local copy is older than a clear": {
+   "saves": 0,
+   "state": {
+    "skips": {
+     "2026-01-05": {
+      "x": 2,
+      "y": 1,
+      "z": 3
+     }
+    },
+    "wins": [],
+    "events": [],
+    "links": {},
+    "topics": {},
+    "names": {},
+    "pairs": {},
+    "graphReset": 0,
+    "checkedAt": 500,
+    "order": null,
+    "gone": {},
+    "cleared": 1000
+   }
+  },
+  "data.json from an older version, local copy adds nothing": {
+   "saves": 0,
+   "state": {
+    "skips": {},
+    "wins": [
+     {
+      "id": "w-tea-100",
+      "day": "2026-01-05",
+      "key": "tea",
+      "title": "tea",
+      "outcome": "tea",
+      "path": "Journal/2026-01-05.md",
+      "ts": 100
+     }
+    ],
+    "events": [
+     {
+      "ts": 100,
+      "day": "2026-01-05",
+      "type": "completed",
+      "key": "tea",
+      "title": "tea",
+      "path": "Journal/2026-01-05.md"
+     }
+    ],
+    "links": {},
+    "topics": {},
+    "names": {},
+    "pairs": {},
+    "graphReset": 0,
+    "checkedAt": 0,
+    "order": null,
+    "gone": {},
+    "cleared": 0
+   }
+  }
+ }
+}
