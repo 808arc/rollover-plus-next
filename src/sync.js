@@ -112,7 +112,7 @@ export const withSync = (Base) => class extends Base {
   }
 
   save() {
-    clearTimeout(this.saveTimer);
+    window.clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
     const local = this.keepDevice(); // only what is safely on this device leaves data.json
@@ -132,8 +132,8 @@ export const withSync = (Base) => class extends Base {
   }
 
   saveSoon() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.save(), 1000);
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => void this.save(), 1000);
   }
 
   stateChanged() {

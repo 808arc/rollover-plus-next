@@ -7,8 +7,20 @@ export default [
     files: ["src/**/*.js"],
     rules: {
       "no-implicit-globals": "off",
-      "obsidianmd/ui/sentence-case": ["warn", { brands: ["Obsidian", "Markdown", "Daily Notes", "Periodic Notes", "xX-"] }],
+      // Proper nouns: the plugin's name and its Trail view; "Regenerate" names a button; "Anna" is a person in an example.
+      // "earlier daily notes" means the notes themselves, not the Daily Notes plugin.
+      "obsidianmd/ui/sentence-case": ["warn", {
+        brands: ["Obsidian", "Markdown", "Daily Notes", "Periodic Notes", "xX-", "Rollover Plus Next", "Trail"],
+        ignoreWords: ["Regenerate", "Anna"],
+        ignoreRegex: ["earlier daily notes"],
+      }],
     },
+  },
+  {
+    // The one settings tab. getSettingDefinitions() is the declarative settings API of Obsidian 1.13; minAppVersion is
+    // 1.4.0, and adopting it is a feature, not a lint fix (follow-up). Scoped to this file only.
+    files: ["src/settings.js"],
+    rules: { "obsidianmd/settings-tab/prefer-setting-definitions": "off" },
   },
   {
     files: ["manifest.json"],

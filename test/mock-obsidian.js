@@ -9,6 +9,11 @@ global.HTMLElement = dom.window.HTMLElement;
 global.getComputedStyle = dom.window.getComputedStyle;
 global.requestAnimationFrame = (f) => setTimeout(f, 16);
 global.cancelAnimationFrame = (id) => clearTimeout(id);
+// In Obsidian, window.setTimeout and the global setTimeout are the same function. Forward jsdom's window timers to
+// the globals, so a test that stubs a global timer (or clears one with the global clear*) still reaches the plugin.
+for (const name of ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame"]) {
+  dom.window[name] = (...args) => global[name](...args);
+}
 
 // Obsidian DOM helpers
 function create(parent, tag, o = {}) {
