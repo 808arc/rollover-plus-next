@@ -51,6 +51,7 @@ run("features/wins", async (t) => {
     assert.strictEqual(wins(), "one", "its task is still open");
     await tickBox(el.querySelectorAll(".rp-sub input")[1]); await tick();
     assert.strictEqual(wins(), "zzz");
+    for (const w of plugin.state.wins) w.ts -= 1; // "other" is newer even if it is ticked in the same millisecond
     await tickBox(el.querySelector(".rp-row input")); await tick();
     assert.strictEqual(wins(), "other,zzz");
     assert.strictEqual(panel().querySelector(".rp-fold").textContent, "2");
