@@ -25,6 +25,7 @@
 
 - **Typed commands for held tasks** (`cancel dentist`, `move dentist to friday`) are on by default for new installs. If you already use Rollover Plus Next, nothing changes: the setting keeps the value it had.
 - Typed commands act at once only on a single held task that has the typed words as whole words. `cancel gym` no longer cancels `gymnastics class`, and `cancel plan` no longer cancels `plant watering`. A list asks which task you mean when more than one fits, or when a word matches only with a different ending (`врача` and `врач`). Closing the list changes nothing and keeps what you typed.
+- **The Inbox and Wins work by keyboard and screen reader.** Tab reaches every checkbox, title and button, and Enter or Space presses it; a win opens the same way. Each checkbox is named after its task. After a tick, Later or a sort, the focus stays where it was, on the task that took its place, and wins do not turn while you are on one. A ring shows where you are, only when you use the keyboard: with the mouse or by touch the block looks and works as before. Trail also has a list of what it shows, for screen readers.
 
 ## 5.6.0
 
