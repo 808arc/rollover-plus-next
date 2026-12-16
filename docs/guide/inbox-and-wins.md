@@ -1,9 +1,9 @@
-# Queue and Wins
+# Inbox and Wins
 
 [Back to the README](../../README.md)
 
 - [Add the block](#add-the-block)
-- [Queue](#queue)
+- [Inbox](#inbox)
 - [Wins](#wins)
 
 ![A daily note in the dark theme, with Inbox and Wins side by side](../images/dashboard-dark.png)
@@ -28,16 +28,16 @@ The two lists are side by side. In a narrow window or on a phone, one is above t
 
 In Live Preview the block is protected, so you cannot change it by mistake. To change `limit` or remove the block, switch the note to Source mode.
 
-## Queue
+## Inbox
 
-The Queue, titled **Inbox** in the block, shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
+The Inbox shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
 
 1. Tasks you put off today come last.
 2. Then by priority. `high` and `highest` are in bold.
 3. Then by date.
 4. Then by their place in the note.
 
-The first button at the top of the Queue changes this. Its sign shows the order: `!` by priority, ↓ newest first, ↑ oldest first. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. The new order appears next to the title for a moment. Your choice is remembered.
+The first button at the top of the Inbox changes this. Its sign shows the order: `!` by priority, ↓ newest first, ↑ oldest first. Press once for **newest first**, again for **oldest first**, and once more to go back to priority. This goes by when you typed the task. Tasks the plugin did not see you type count as the oldest. Tasks you put off today still come last. The new order appears next to the title for a moment. Your choice is remembered.
 
 ![A button at the top of the Inbox brings up other tasks, then a task is ticked and appears under Wins](../images/queue.gif)
 
@@ -48,7 +48,7 @@ The first button at the top of the Queue changes this. Its sign shows the order:
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
 | Make your own order | Drag a task up or down. On a touch screen, hold it first. |
 | Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
-| Put off all tasks shown | Press the round arrow at the top of the Queue. It is there only when more tasks are waiting. |
+| Put off all tasks shown | Press the round arrow at the top of the Inbox. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click it. Enter saves, Escape cancels. |
 
@@ -67,9 +67,9 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **Click a win** to see what it was good for, its task and area, and the subtasks you finished. The other wins are hidden until you click it again. The first line is written by the [LLM](llm.md). Without one, it is a fact from your history, such as `3rd Work win in a week`.
 - **The text** says what got better, such as `Health improved`. It is the result you wrote in `%%fx: ...%%`, or the [LLM](llm.md)'s text, or a fixed one for the task's area in [Trail](trail.md). If none of these is known, you see the task itself.
 - **A number** such as `6` is how many subtasks you finished with it. Unfinished ones are not shown.
-- **The length** follows the Queue. There is room for at least four wins, unless `limit` is lower.
+- **The length** follows the Inbox. There is room for at least four wins, unless `limit` is lower.
 - **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open, the list is scrolled down or Obsidian is hidden. Click the timer to pause, and click again to go on.
 - **The arrow at the top** switches between newest first (↓) and oldest first (↑).
 - **To see them all,** click `+N`. They open in a window.
 
-To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#queue-block).
+To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#inbox-block).

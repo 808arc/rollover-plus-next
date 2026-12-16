@@ -10,7 +10,7 @@
 
 ## Where tasks go
 
-Tasks go to one note, the **task file**: `RolloverPlus/Tasks.md`. The plugin creates it when it is first needed. The Queue reads from this file, so your daily notes keep only your text.
+Tasks go to one note, the **task file**: `RolloverPlus/Tasks.md`. The plugin creates it when it is first needed. The Inbox reads from this file, so your daily notes keep only your text.
 
 You can choose another file in the **Task file** setting. If you clear the setting, tasks go to today's daily note:
 
@@ -82,7 +82,7 @@ If you copy tasks instead of moving them, **Past week** copies them again each d
 
 ## Undo
 
-After a rollover or move, and after you finish or drop a task in the Queue, the message has an **Undo** link. It stays for about 8 seconds. It is not kept when you close Obsidian.
+After a rollover or move, and after you finish or drop a task in the Inbox, the message has an **Undo** link. It stays for about 8 seconds. It is not kept when you close Obsidian.
 
 Undo takes back only that action, in every note it changed. What you did after it stays. If you have edited the same lines since, nothing is changed and a message says so.
 
@@ -102,7 +102,7 @@ You do not have to write these yourself: the plugin adds them from [the words yo
 | `- [x]` | Finished. You can add other marks in **Done status markers**. |
 | `- [-]` | Dropped: you decided not to do it |
 | `%%fx: ...%%` | What is shown under Wins when you finish the task. Without it, the task text is shown. Obsidian hides it in reading view. |
-| `[scheduled:: 2026-12-20]` | Hidden until this day: it does not roll over to an earlier day and is not in the Queue. |
+| `[scheduled:: 2026-12-20]` | Hidden until this day: it does not roll over to an earlier day and is not in the Inbox. |
 | `[priority:: high]` | `highest`, `high`, `medium`, `low` or `lowest`. A task without one comes between `medium` and `low`. |
 | `[repeat:: every monday]` | Comes back after you finish it. See below. |
 | `[completion:: 2026-12-20]` | Added when you finish the task |
@@ -122,4 +122,4 @@ The next date is counted from the task's date if that is still in the future, an
 
 ### Finishing a task in a note
 
-You can tick a task in the note instead of the Queue. The plugin notices this in the task file, in your daily notes and in the folders set in **Capture from folders**. It adds the finish date and the next repeat, and records the win. If you untick it the same day, the win is removed.
+You can tick a task in the note instead of the Inbox. The plugin notices this in the task file, in your daily notes and in the folders set in **Capture from folders**. It adds the finish date and the next repeat, and records the win. If you untick it the same day, the win is removed.
