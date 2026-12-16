@@ -73,21 +73,47 @@ export function parseLine(line, index, markers) {
   };
 }
 
-// Tasks with their block (end = last indented line beneath); nested tasks go into .children.
+// The text of a list item or task, as a key ("- Health #private" → "health #private"); null for other lines.
+export function itemKey(line) {
+  const m = String(line).match(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[^\]]*\]\s*)?(.*)$/u);
+  return (m && stripMeta(m[1]).toLowerCase()) || null;
+}
+
+// Keys of the list items line `n` sits inside, outermost first. A #private parent makes its subtasks private (SEC-08).
+export function itemsAbove(lines, n) {
+  const above = [];
+  let width = String(lines[n] ?? "").search(/\S/);
+  for (let i = n - 1; i >= 0 && width > 0; i--) {
+    const w = lines[i].search(/\S/);
+    if (w < 0 || w >= width) continue;
+    const key = itemKey(lines[i]);
+    if (!key) break; // plain text ends the list
+    above.unshift(key);
+    width = w;
+  }
+  return above;
+}
+
+// Tasks with their block (end = last indented line beneath); nested tasks go into .children,
+// each with `above`: the keys of the items it sits inside, outermost first.
 export function parseTasks(content, markers) {
   const { lines } = splitLines(content);
   const mask = markdownMask(lines);
   const tasks = [];
-  let parent = null;
+  let parent = null, stack = [];
   lines.forEach((line, i) => {
     if (!mask[i]) return;
     const width = line.search(/\S/);
     const t = parseLine(line, i, markers);
     if (parent && width > parent.indent.length) {
       parent.end = i;
-      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key }));
+      while (stack.length && stack.at(-1).width >= width) stack.pop();
+      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key, above: [parent.key, ...stack.map((x) => x.key)] }));
+      const key = t ? t.key : itemKey(line);
+      if (key) stack.push({ width, key });
       return;
     }
+    stack = [];
     parent = t;
     if (t) tasks.push(t);
   });

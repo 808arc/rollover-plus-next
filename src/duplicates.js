@@ -71,11 +71,11 @@ export const withDuplicates = (Base) => class extends Base {
     this.checking = true;
     try {
       const startedAt = Date.now(), { cleared, graphReset } = state;
-      const items = comparable(state).filter((i) => i.kind !== "task" || this.llm.allows({ title: i.name, path: i.path, source: i.source }));
-      if (items.length > 1 && !approved && !await this.llm.approve(items.filter((i) => i.kind === "task").map((i) => i.name))) {
-        if (!force) state.checkedAt = startedAt; // asked again only after enough is new
-        return false;
-      }
+      const items = comparable(state).filter((i) => i.kind !== "task" || (i.keys || [i.id.slice("task:".length)]).every((key) => this.llm.allows({ title: i.name, key, path: i.path, source: i.source })));
+      const tasks = items.filter((i) => i.kind === "task").map((i) => i.name);
+      // On its own (after a typed task) it never opens the preview, which would come up while the person types:
+      // more than one task waits for Check now in Trail, or for Regenerate.
+      if (items.length > 1 && !approved && tasks.length > 1 && (!force || !await this.llm.approve(tasks))) return false;
       const answer = items.length > 1 && await this.llm.duplicates(items.map((i) => `${i.kind}: ${i.name}`));
       if (!answer || state.cleared !== cleared || state.graphReset !== graphReset) return false;
       for (const [x, y] of answer) {

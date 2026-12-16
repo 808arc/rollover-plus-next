@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const helpers = require("./features/_helpers");
-const { run, assert, obsidian, tick, claude, notices, TF, NOTE, TODAY } = helpers;
+const { run, assert, obsidian, tick, claude, notices, TF, NOTE, TODAY, fakeEditor, Plugin } = helpers;
 // The shared setup answers the preview by itself; here the real window opens.
 const setup = async (...args) => { const x = await helpers.setup(...args); delete x.plugin.llm.preview; return x; };
 
@@ -201,6 +201,87 @@ run("sec-08", async (t) => {
     const { plugin } = await setup(undefined, { ...saved });
     for (const [k, v] of Object.entries(saved)) assert.strictEqual(plugin.settings[k], v, k);
     assert.deepStrictEqual([plugin.settings.llmExcludedFolders, plugin.settings.llmExcludedTags], ["", ""]);
+  });
+
+  // ---- subtasks inherit privacy from any ancestor
+  const NESTED = /kessler|varga|ondrej|lutz/i; // only in subtasks (and a note) of left-out tasks
+  await t("subtasks: typed under a #private parent, as a grandchild, or under an excluded tag, they are not labelled", async () => {
+    fresh();
+    const { type } = await setup(undefined, settings({ moveToQueue: false }));
+    await type(NOTE, ["- [ ] Health #private", "    - [ ] Call Lutz"]);
+    await type(NOTE, ["- [ ] Errands", "    - [ ] Kessler errands #private", "        - [ ] Varga visit"]);
+    await type(NOTE, ["- Notes #private", "    - [ ] Kessler plain-list child"]);
+    await type(NOTE, ["- [ ] Teeth #health", "    - [ ] Ondrej appointment"]);
+    await tick(80);
+    assert.doesNotMatch(sentText(), NESTED);
+    await type(NOTE, ["- [ ] Errands", "    - [ ] Buy milk"]);
+    await tick(80);
+    assert.match(sentText(), /Buy milk/, "a subtask of an ordinary task is still labelled");
+  });
+
+  await t("subtasks: parseTasks records the items above a subtask, outermost first", () => {
+    const [top] = Plugin.helpers.parseTasks("- [ ] Errands\n    - [ ] Kessler errands #private\n        - [ ] Varga visit\n    - [ ] Buy milk", "x");
+    assert.deepStrictEqual(top.children.map((c) => c.above), [["errands"], ["errands", "kessler errands #private"], ["errands"]]);
+  });
+
+  // Ticks every box in a note through the plugin's own completion scan, then runs every bulk path.
+  const NOTE_LINES = [
+    "- [ ] Errands",
+    "    Lutz pin 1234, a note line under an ordinary task",
+    "    - [ ] Kessler errands #private",
+    "        - [ ] Varga visit",
+    "    - [ ] Buy milk",
+    "- [ ] Teeth #health",
+    "    - [ ] Ondrej appointment",
+    "- [ ] Health #private",
+    "    - [ ] Call Lutz",
+    "        - [ ] Ondrej grandchild",
+  ];
+  const finishAll = async (plugin, app) => {
+    const lines = NOTE_LINES.slice();
+    const editor = fakeEditor(lines), file = app.vault.getAbstractFileByPath(NOTE);
+    await plugin.scanCompletions(editor, file);
+    lines.forEach((l, i) => { lines[i] = l.replace("[ ]", "[x]"); });
+    await plugin.scanCompletions(editor, file);
+    await tick(80);
+  };
+
+  await t("subtasks: finished under a #private or excluded parent, at any depth, nothing of them is sent on any path", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings({ graphLanguage: "Spanish" }));
+    await finishAll(plugin, app);
+    assert.ok(plugin.state.wins.length >= 8, `wins: ${plugin.state.wins.map((w) => w.title)}`);
+    assert.match(sentText(), /Errands/, "the win line of the ordinary parent is asked for");
+    assert.match(sentText(), /Buy milk/, "with its ordinary step");
+    assert.doesNotMatch(sentText(), NESTED, "the win line carries no #private step, nothing inside it, and no note lines");
+    const learnt = { area: "Home", spends: false, subjects: [], action: null };
+    for (const w of plugin.state.wins) plugin.learn(w.key, { ...learnt, short: `${w.title.split(" ")[0]} short` }, {});
+    await plugin.regenerate({ tags: true, wins: true, all: true });
+    await plugin.renameGraph({ all: true });
+    await plugin.checkDuplicates(true);
+    assert.match(sentText(), /Errands short|Buy short/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("subtasks: an edited subtask of a #private task stays private", async () => {
+    fresh();
+    const events = [event("Health #private", 0, NOTE), { ...event("Call Lutz", 1, NOTE), parent: "health #private" },
+      { ts: 3, day: TODAY, type: "edited", key: "call lutz now", title: "Call Lutz now", path: NOTE, was: "call lutz" }, event("Buy milk", 3), event("Water plants", 4)];
+    const { plugin } = await setup(undefined, settings({ _state: { events, wins: [] } }));
+    await plugin.regenerate({ tags: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("duplicates: on its own it never opens the preview while you type; Check now does", async () => {
+    fresh();
+    const { plugin } = await setup(undefined, withLog());
+    const learnt = { area: "Home", spends: false, subjects: [], action: null, short: "" };
+    for (const p of PUBLIC) plugin.learn(p.toLowerCase(), learnt, {}); // more than enough new for a check
+    assert.strictEqual(await plugin.checkDuplicates(), false);
+    assert.deepStrictEqual([opened.length, bodies.length], [0, 0]);
+    assert.strictEqual(await plugin.checkDuplicates(true), true);
+    assert.deepStrictEqual([opened.length, bodies.length], [1, 1]);
   });
 
   await t("changelog: #private is always skipped, said in the release note", () => {

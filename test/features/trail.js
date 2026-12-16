@@ -175,7 +175,7 @@ run("features/trail", async (t) => {
       const n = (text) => lines.findIndex((l) => l.endsWith(`: ${text}`)) + 1;
       return { status: 200, json: claude({ same: [[n("luggage"), n("baggage")], [n("dentist"), n("doctor")], [n("luggage"), n("pay rent")], [n("renew passport"), n("extend passport")], [1, 999], "x"] }) };
     };
-    assert.strictEqual(await plugin.checkDuplicates(), true);
+    assert.strictEqual(await plugin.checkDuplicates(true), true); // Check now: on its own it no longer sends a list of tasks (SEC-08)
     assert.deepStrictEqual(found(), ["baggage = luggage", "extend passport = renew passport", "renew passport = renew the passport", "trip = trips"]);
     assert.strictEqual(await plugin.checkDuplicates(), false, "nothing new, nothing sent");
     assert.strictEqual(asked.length, 1);

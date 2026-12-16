@@ -511,20 +511,41 @@ function parseLine(line, index, markers) {
     children: []
   };
 }
+function itemKey(line) {
+  const m = String(line).match(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[^\]]*\]\s*)?(.*)$/u);
+  return m && stripMeta(m[1]).toLowerCase() || null;
+}
+function itemsAbove(lines, n) {
+  const above = [];
+  let width = String(lines[n] ?? "").search(/\S/);
+  for (let i = n - 1; i >= 0 && width > 0; i--) {
+    const w = lines[i].search(/\S/);
+    if (w < 0 || w >= width) continue;
+    const key = itemKey(lines[i]);
+    if (!key) break;
+    above.unshift(key);
+    width = w;
+  }
+  return above;
+}
 function parseTasks(content, markers) {
   const { lines } = splitLines(content);
   const mask = markdownMask(lines);
   const tasks = [];
-  let parent = null;
+  let parent = null, stack = [];
   lines.forEach((line, i) => {
     if (!mask[i]) return;
     const width = line.search(/\S/);
     const t = parseLine(line, i, markers);
     if (parent && width > parent.indent.length) {
       parent.end = i;
-      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key }));
+      while (stack.length && stack.at(-1).width >= width) stack.pop();
+      if (t) parent.children.push(Object.assign(t, { parentKey: parent.key, above: [parent.key, ...stack.map((x) => x.key)] }));
+      const key = t ? t.key : itemKey(line);
+      if (key) stack.push({ width, key });
       return;
     }
+    stack = [];
     parent = t;
     if (t) tasks.push(t);
   });
@@ -1684,10 +1705,24 @@ var listOf2 = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim())
 var PRIVATE_TAG = "#private";
 function sendable(task, settings = {}) {
   const tags = [PRIVATE_TAG, ...listOf2(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
-  if (tagsOf(task?.title).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const texts = [task?.title, ...Array.isArray(task?.above) ? task.above : []];
+  if (texts.flatMap(tagsOf).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
   const folders = listOf2(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
   return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
+}
+function ancestry(state) {
+  const up = /* @__PURE__ */ new Map();
+  const add = (key, keys) => {
+    if (!key) return;
+    if (!up.has(key)) up.set(key, /* @__PURE__ */ new Set());
+    for (const k of keys) if (typeof k === "string" && k && k !== key) up.get(key).add(k);
+  };
+  for (const x of [...state?.events || [], ...state?.wins || []]) {
+    add(x?.key, [x?.parent, ...Array.isArray(x?.above) ? x.above : []]);
+    if (x?.type === "edited") add(x.key, [x.was]);
+  }
+  return up;
 }
 var LEFT_OUT = "(left out)";
 var SendPreview = class extends import_obsidian7.Modal {
@@ -1731,6 +1766,7 @@ var LLM = class {
     this.confirmEndpoint = device.confirmEndpoint || (async () => {
     });
     this.app = device.app;
+    this.state = device.state || (() => null);
     this.warnedAt = 0;
     this.refusedHosts = /* @__PURE__ */ new Set();
     this.timeout = 12e4;
@@ -1738,7 +1774,22 @@ var LLM = class {
   }
   // Whether this task's text may go into a request: see `sendable`.
   allows(task) {
-    return sendable(task, this.settings());
+    const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
+    return sendable({ ...task, above: [...task?.above || [], ...this.ancestorsOf(key)] }, this.settings());
+  }
+  // Every key above `key`, at any depth. The map is built again only when the log or the wins change.
+  ancestorsOf(key) {
+    const state = this.state();
+    if (!key || !state) return [];
+    const { events = [], wins = [] } = state;
+    const stamp2 = `${events.length}|${events.at(-1)?.ts}|${wins.length}|${wins.at(-1)?.ts}`;
+    if (this.up?.events !== events || this.up.wins !== wins || this.up.stamp !== stamp2) this.up = { events, wins, stamp: stamp2, map: ancestry(state) };
+    const seen = /* @__PURE__ */ new Set(), todo = [key];
+    while (todo.length) for (const k of this.up.map.get(todo.pop()) || []) if (!seen.has(k) && k !== key) {
+      seen.add(k);
+      todo.push(k);
+    }
+    return [...seen];
   }
   // True when the person lets one action send `lines`. One line goes without asking; more get a preview first.
   async approve(lines, noun = "task") {
@@ -1847,8 +1898,9 @@ Return the whole answer again, corrected.`);
   }
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
   // paths: the notes the task is in or came from, for Excluded folders.
-  async label(title, today, topics, paths = []) {
-    if (!this.allows({ title, path: paths })) return null;
+  // above: the items it was typed inside.
+  async label(title, today, topics, paths = [], above = []) {
+    if (!this.allows({ title, path: paths, above })) return null;
     const j = await this.graphJSON(
       `Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}` + graphRules(this.settings().graphPrompt, "topics") + knownTopics(topics) + `Today: ${today}.`,
       `Task: ${title}`
@@ -1860,9 +1912,9 @@ Return the whole answer again, corrected.`);
   // tasks: [{title, path, file, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
   // path = known tags, general to specific; file = the note it was finished in. A left-out task gets no answer.
   async describeWins(all, topics) {
-    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file }));
+    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file, key: t.key }));
     if (!kept.length) return null;
-    const tasks = kept.map(([t]) => ({ ...t, steps: t.steps?.filter((step) => this.allows({ title: step })) }));
+    const tasks = kept.map(([t]) => ({ ...t, steps: this.steps(t.steps) }));
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.graphJSON(
@@ -1879,6 +1931,20 @@ Return the whole answer again, corrected.`);
       wins[kept[i][1]] = { ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) };
     });
     return { wins, topics: checkTopics(j.subjects) };
+  }
+  // Titles of a win's steps ([{title, depth}] or titles) that may be sent: a left-out step takes the steps inside it along.
+  steps(steps) {
+    if (!steps) return steps;
+    const kept = [];
+    let hidden = Infinity;
+    for (const step of steps) {
+      const { title, depth = 0 } = typeof step === "string" ? { title: step } : step || {};
+      if (depth > hidden) continue;
+      hidden = Infinity;
+      if (this.allows({ title })) kept.push(title);
+      else hidden = depth;
+    }
+    return kept;
   }
   // Pairs of lines that mean the same, as [[index, index]], or null
   async duplicates(lines) {
@@ -2060,6 +2126,7 @@ var withSync = (Base) => class extends Base {
 };
 
 // src/history.js
+var aboveOf = (task, parent) => task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {};
 var readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
 var winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 var withHistory = (Base) => class extends Base {
@@ -2098,7 +2165,7 @@ var withHistory = (Base) => class extends Base {
   // ------------------------------------------------------------------- log & wins
   log(type, task, file, extra = {}) {
     if (!this.settings.eventLog) return;
-    this.state.events.push({ ts: Date.now(), day: isoOf(), type, key: task.key, title: task.title, path: file?.path || null, ...extra });
+    this.state.events.push({ ts: Date.now(), day: isoOf(), type, key: task.key, title: task.title, path: file?.path || null, ...aboveOf(task, extra.parent), ...extra });
     if (this.state.events.length > LOG_CAP) this.state.events.splice(0, this.state.events.length - LOG_CAP);
     this.saveSoon();
   }
@@ -2132,7 +2199,7 @@ var withHistory = (Base) => class extends Base {
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...steps.length && { steps }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...steps.length && { steps }, ...aboveOf(task, task.parentKey), ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     this.winTurn = 0;
     this.focusedWin = null;
@@ -3278,6 +3345,7 @@ ${t.key}` : t.key;
       if (n < 0) return;
     }
     const typed = this.typedBlock(task, today);
+    if (task.indent) typed.above = itemsAbove(editor.getValue().split("\n"), n);
     const { block } = typed;
     if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
@@ -3286,7 +3354,7 @@ ${t.key}` : t.key;
     this.logCreated(typed, file, this.headingAbove(editor, n));
     let home = file;
     if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
-    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0], typed.above).catch((error) => console.error("Rollover Plus Next: label failed", error));
   }
   // What a typed task becomes: its line with dates and priority as fields, then one line per subtask.
   typedBlock(task, today) {
@@ -3309,10 +3377,10 @@ ${t.key}` : t.key;
     return at === -1 ? null : lines[at].replace(/^\s*#+\s+/, "").trim();
   }
   // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
-  async labelTask(editor, info, file, raw) {
+  async labelTask(editor, info, file, raw, above = []) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path]);
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path], above);
     if (!label) return;
     this.learn(task.key, label, label.topics);
     void this.renameGraph();
@@ -3820,11 +3888,9 @@ var withDuplicates = (Base) => class extends Base {
     this.checking = true;
     try {
       const startedAt = Date.now(), { cleared, graphReset } = state;
-      const items = comparable(state).filter((i) => i.kind !== "task" || this.llm.allows({ title: i.name, path: i.path, source: i.source }));
-      if (items.length > 1 && !approved && !await this.llm.approve(items.filter((i) => i.kind === "task").map((i) => i.name))) {
-        if (!force) state.checkedAt = startedAt;
-        return false;
-      }
+      const items = comparable(state).filter((i) => i.kind !== "task" || (i.keys || [i.id.slice("task:".length)]).every((key) => this.llm.allows({ title: i.name, key, path: i.path, source: i.source })));
+      const tasks = items.filter((i) => i.kind === "task").map((i) => i.name);
+      if (items.length > 1 && !approved && tasks.length > 1 && (!force || !await this.llm.approve(tasks))) return false;
       const answer = items.length > 1 && await this.llm.duplicates(items.map((i) => `${i.kind}: ${i.name}`));
       if (!answer || state.cleared !== cleared || state.graphReset !== graphReset) return false;
       for (const [x, y] of answer) {
@@ -4537,7 +4603,7 @@ var withRegenerate = (Base) => class extends Base {
   async describeWins(wins, cleared = this.state.cleared) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), file: w.path, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, key: w.key, steps: w.steps, file: w.path, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
@@ -4568,7 +4634,7 @@ var withRegenerate = (Base) => class extends Base {
   regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
     const { links } = this.state;
     const wanted = (key) => !keys || keys.includes(key);
-    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task" && this.llm.allows({ title: n.label, path: n.meta.path, source: n.meta.source })).map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task" && this.llm.allows({ title: n.label, key: n.id.slice("task:".length), path: n.meta.path, source: n.meta.source })).map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
     const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects || links[key].short === void 0 || links[key].action === void 0)).slice(-MAX_TASKS2) : [];
     const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS2);
     const latest = [...new Map(this.state.wins.map((w) => [w.key, w])).values()].filter((w) => this.llm.allows(w));
@@ -4629,7 +4695,7 @@ var withGraphNames = (Base) => class extends Base {
     if (this.renaming) return all && new import_obsidian18.Notice("Already renaming.");
     const words3 = /* @__PURE__ */ new Map();
     for (const node of buildGraph(this.state).nodes) {
-      if (node.type === "Task" && !this.llm.allows({ title: node.label, path: node.meta.path, source: node.meta.source })) continue;
+      if (node.type === "Task" && !this.llm.allows({ title: node.label, key: node.id.slice("task:".length), path: node.meta.path, source: node.meta.source })) continue;
       if (wordOf(node) && (all || !this.nameOf(node))) words3.set(...wordOf(node));
     }
     if (!words3.size) return all && new import_obsidian18.Notice("Nothing to rename.");
@@ -4969,7 +5035,7 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     forLlm(text(
       "llmExcludedTags",
       "Excluded tags",
-      "Tasks with these tags are never sent to the LLM. Comma list, e.g. #health, #money. Tasks tagged #private are never sent, even when this is blank.",
+      "Tasks with these tags are never sent to the LLM. Comma list, e.g. #health, #money. Tasks tagged #private are never sent, even when this is blank. Subtasks of a task with any of these tags are left out too.",
       void 0,
       "None"
     ));
@@ -5045,7 +5111,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.retireCliBridge(saved, PROVIDERS[this.settings.llmProvider]);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { app: this.app, confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
+    this.llm = new LLM(() => this.settings, { app: this.app, state: () => this.state, confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = /* @__PURE__ */ new Set();
     this.winLists = /* @__PURE__ */ new Map();
     this.winTurn = 0;

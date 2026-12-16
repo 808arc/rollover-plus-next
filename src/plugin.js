@@ -55,7 +55,7 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.retireCliBridge(saved, PROVIDERS[this.settings.llmProvider]);
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings, { app: this.app, confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
+    this.llm = new LLM(() => this.settings, { app: this.app, state: () => this.state, confirmEndpoint: () => this.confirmEndpoint((id) => PROVIDERS[id]?.label || id) });
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;

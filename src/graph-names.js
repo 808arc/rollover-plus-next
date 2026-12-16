@@ -34,7 +34,7 @@ export const withGraphNames = (Base) => class extends Base {
     if (this.renaming) return all && new Notice("Already renaming.");
     const words = new Map();
     for (const node of buildGraph(this.state).nodes) {
-      if (node.type === "Task" && !this.llm.allows({ title: node.label, path: node.meta.path, source: node.meta.source })) continue; // its short name too
+      if (node.type === "Task" && !this.llm.allows({ title: node.label, key: node.id.slice("task:".length), path: node.meta.path, source: node.meta.source })) continue; // its short name too
       if (wordOf(node) && (all || !this.nameOf(node))) words.set(...wordOf(node));
     }
     if (!words.size) return all && new Notice("Nothing to rename.");

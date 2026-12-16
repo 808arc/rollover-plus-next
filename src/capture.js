@@ -1,7 +1,7 @@
 // Typing and ticking checkboxes in notes.
 import { Notice, TFile, moment } from "obsidian";
 import { isoOf } from "./defaults";
-import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate } from "./markdown";
+import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate, itemsAbove } from "./markdown";
 import { detectCommand, fitTasks } from "./commands";
 import { pick } from "./pick";
 
@@ -131,6 +131,7 @@ export const withCapture = (Base) => class extends Base {
       if (n < 0) return; // the note changed while held tasks were read
     }
     const typed = this.typedBlock(task, today);
+    if (task.indent) typed.above = itemsAbove(editor.getValue().split("\n"), n);
     const { block } = typed;
     if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
@@ -139,7 +140,7 @@ export const withCapture = (Base) => class extends Base {
     this.logCreated(typed, file, this.headingAbove(editor, n));
     let home = file;
     if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
-    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0], typed.above).catch((error) => console.error("Rollover Plus Next: label failed", error));
   }
 
   // What a typed task becomes: its line with dates and priority as fields, then one line per subtask.
@@ -168,10 +169,10 @@ export const withCapture = (Base) => class extends Base {
   }
 
   // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
-  async labelTask(editor, info, file, raw) {
+  async labelTask(editor, info, file, raw, above = []) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
-    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path]);
+    const label = await this.llm.label(task.title, isoOf(), this.state.topics, [file.path, info.file?.path], above);
     if (!label) return;
     this.learn(task.key, label, label.topics);
     void this.renameGraph();

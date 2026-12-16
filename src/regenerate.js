@@ -49,7 +49,7 @@ export const withRegenerate = (Base) => class extends Base {
   async describeWins(wins, cleared = this.state.cleared) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
-    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), file: w.path, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
+    const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, key: w.key, steps: w.steps, file: w.path, path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
     if (!answers || this.state.cleared !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
@@ -82,7 +82,7 @@ export const withRegenerate = (Base) => class extends Base {
   regenPlan({ tags = false, wins = false, all = false, keys = null } = {}) {
     const { links } = this.state;
     const wanted = (key) => !keys || keys.includes(key);
-    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task" && this.llm.allows({ title: n.label, path: n.meta.path, source: n.meta.source }))
+    const tasks = buildGraph(this.state).nodes.filter((n) => n.type === "Task" && this.llm.allows({ title: n.label, key: n.id.slice("task:".length), path: n.meta.path, source: n.meta.source }))
       .map((n) => ({ key: n.id.slice("task:".length), title: n.label }));
     const targets = tags ? tasks.filter(({ key }) => wanted(key) && (all || !linkOf(links, key)?.subjects || links[key].short === undefined || links[key].action === undefined)).slice(-MAX_TASKS) : [];
     const rest = tasks.filter((t) => !targets.includes(t)).slice(-MAX_TASKS); // only to link to

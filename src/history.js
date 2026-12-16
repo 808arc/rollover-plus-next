@@ -7,6 +7,8 @@ import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { tonePhrase } from "./llm";
 import { winKey } from "./sync";
+// The items a subtask sits inside, when they say more than its parent: kept so the LLM never gets a subtask of a #private task (SEC-08).
+const aboveOf = (task, parent) => (task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {});
 
 // Exports show the time to the minute. The exact one stays inside: it decides what came first when devices sync.
 const readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
@@ -52,7 +54,7 @@ export const withHistory = (Base) => class extends Base {
   // ------------------------------------------------------------------- log & wins
   log(type, task, file, extra = {}) {
     if (!this.settings.eventLog) return;
-    this.state.events.push({ ts: Date.now(), day: isoOf(), type, key: task.key, title: task.title, path: file?.path || null, ...extra });
+    this.state.events.push({ ts: Date.now(), day: isoOf(), type, key: task.key, title: task.title, path: file?.path || null, ...aboveOf(task, extra.parent), ...extra });
     if (this.state.events.length > LOG_CAP) this.state.events.splice(0, this.state.events.length - LOG_CAP);
     this.saveSoon();
   }
@@ -90,7 +92,7 @@ export const withHistory = (Base) => class extends Base {
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop(); // a repeated task keeps its buff
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(steps.length && { steps }), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...(task.parentKey && { parent: task.parentKey }), ...(steps.length && { steps }), ...aboveOf(task, task.parentKey), ...(before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {}) };
     this.state.wins.push(win);
     this.winTurn = 0; // the new win is on top
     this.focusedWin = null;

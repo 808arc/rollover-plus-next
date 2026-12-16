@@ -87,13 +87,29 @@ const listOf = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()
 export const PRIVATE_TAG = "#private";
 
 // The one check before task text goes into any LLM request. False for a task tagged #private (always, nested tags too),
-// a task with a tag from Excluded tags, or one whose note (`path`, or where it came from, `source`) is in Excluded folders.
+// a task with a tag from Excluded tags, a subtask of such a task at any depth (`above`: the texts of the items it sits in),
+// or one whose note (`path`, or where it came from, `source`) is in Excluded folders.
 export function sendable(task, settings = {}) {
   const tags = [PRIVATE_TAG, ...listOf(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
-  if (tagsOf(task?.title).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const texts = [task?.title, ...(Array.isArray(task?.above) ? task.above : [])];
+  if (texts.flatMap(tagsOf).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
   const folders = listOf(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
   return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
+}
+// Task key → keys of what it sits inside, from the log and the wins: `parent`, `above`, and its key before an edit.
+export function ancestry(state) {
+  const up = new Map();
+  const add = (key, keys) => {
+    if (!key) return;
+    if (!up.has(key)) up.set(key, new Set());
+    for (const k of keys) if (typeof k === "string" && k && k !== key) up.get(key).add(k);
+  };
+  for (const x of [...(state?.events || []), ...(state?.wins || [])]) {
+    add(x?.key, [x?.parent, ...(Array.isArray(x?.above) ? x.above : [])]);
+    if (x?.type === "edited") add(x.key, [x.was]);
+  }
+  return up;
 }
 const LEFT_OUT = "(left out)"; // in place of a line that is not sent, so the numbers stay the same
 
@@ -142,6 +158,7 @@ export class LLM {
     this.settings = settings; // () => current settings
     this.confirmEndpoint = device.confirmEndpoint || (async () => {}); // an address from synced data waits for the person
     this.app = device.app;
+    this.state = device.state || (() => null); // the log, to find what a subtask sits inside
     this.warnedAt = 0;
     this.refusedHosts = new Set(); // hosts already named in a notice this session
     this.timeout = 120000; // per request; nothing in the app waits for it, and a local model can be slow
@@ -149,7 +166,22 @@ export class LLM {
   }
 
   // Whether this task's text may go into a request: see `sendable`.
-  allows(task) { return sendable(task, this.settings()); }
+  allows(task) {
+    const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
+    return sendable({ ...task, above: [...(task?.above || []), ...this.ancestorsOf(key)] }, this.settings());
+  }
+
+  // Every key above `key`, at any depth. The map is built again only when the log or the wins change.
+  ancestorsOf(key) {
+    const state = this.state();
+    if (!key || !state) return [];
+    const { events = [], wins = [] } = state;
+    const stamp = `${events.length}|${events.at(-1)?.ts}|${wins.length}|${wins.at(-1)?.ts}`;
+    if (this.up?.events !== events || this.up.wins !== wins || this.up.stamp !== stamp) this.up = { events, wins, stamp, map: ancestry(state) };
+    const seen = new Set(), todo = [key];
+    while (todo.length) for (const k of this.up.map.get(todo.pop()) || []) if (!seen.has(k) && k !== key) { seen.add(k); todo.push(k); }
+    return [...seen];
+  }
 
   // True when the person lets one action send `lines`. One line goes without asking; more get a preview first.
   async approve(lines, noun = "task") {
@@ -250,8 +282,9 @@ export class LLM {
 
   // {priority, effect, area, spends, subjects, topics} for a new task, or null
   // paths: the notes the task is in or came from, for Excluded folders.
-  async label(title, today, topics, paths = []) {
-    if (!this.allows({ title, path: paths })) return null;
+  // above: the items it was typed inside.
+  async label(title, today, topics, paths = [], above = []) {
+    if (!this.allows({ title, path: paths, above })) return null;
     const j = await this.graphJSON(
       'Return ONLY JSON {"priority":"highest"|"high"|"medium"|"low"|"lowest"|null,"effect":string|null,"short":string,"action":string|null,"area":string,"spends":boolean,"subjects":[string]} plus "topics":[{"name":string,"parent":string|null,"area":string}]. '
       + `effect = what can be said once the task is done, in the SAME language as the task. ${VOICE}`
@@ -266,9 +299,9 @@ export class LLM {
   // tasks: [{title, path, file, times, steps}] → {wins: [{outcome, buff, area, spends, subjects}] in the same order, topics}, or null.
   // path = known tags, general to specific; file = the note it was finished in. A left-out task gets no answer.
   async describeWins(all, topics) {
-    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file }));
+    const kept = all.map((t, i) => [t, i]).filter(([t]) => this.allows({ title: t.title, path: t.file, key: t.key }));
     if (!kept.length) return null;
-    const tasks = kept.map(([t]) => ({ ...t, steps: t.steps?.filter((step) => this.allows({ title: step })) }));
+    const tasks = kept.map(([t]) => ({ ...t, steps: this.steps(t.steps) }));
     const s = this.settings();
     const style = (s.winTone === "custom" ? s.customWinPrompt : TONE_STYLE[s.winTone]) || TONE_STYLE.clinical;
     const j = await this.graphJSON(
@@ -288,6 +321,21 @@ export class LLM {
     const wins = all.map(() => ({ ...checkTask(null), outcome: null, buff: null }));
     tasks.forEach((t, i) => { wins[kept[i][1]] = { ...checkTask(byNumber.get(i + 1)), outcome: buffOf(byNumber.get(i + 1)?.outcome, t.title), buff: short(byNumber.get(i + 1)?.buff, 8, 60) }; });
     return { wins, topics: checkTopics(j.subjects) };
+  }
+
+  // Titles of a win's steps ([{title, depth}] or titles) that may be sent: a left-out step takes the steps inside it along.
+  steps(steps) {
+    if (!steps) return steps;
+    const kept = [];
+    let hidden = Infinity; // depth of the left-out step whose steps are being skipped
+    for (const step of steps) {
+      const { title, depth = 0 } = typeof step === "string" ? { title: step } : step || {};
+      if (depth > hidden) continue;
+      hidden = Infinity;
+      if (this.allows({ title })) kept.push(title);
+      else hidden = depth;
+    }
+    return kept;
   }
 
   // Pairs of lines that mean the same, as [[index, index]], or null
