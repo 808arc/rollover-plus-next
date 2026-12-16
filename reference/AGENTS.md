@@ -36,6 +36,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | `src/date-words.js` | Date words per language, from `Intl` plus a short list of exceptions |
 | `src/commands.js` | `cancel …` / `move … to friday` for held tasks: detection and whole-word matching |
 | `src/notes.js` | Daily notes, task file, capture scope |
+| `src/daily-index.js` | Index of daily-note paths and dates, kept up to date from vault events (PRF-01) |
 | `src/rollover.js` | Collect → insert → remove pipeline, rollover commands |
 | `src/history.js` | Notices with undo, event log, wins, export |
 | `src/sync.js` | Saving, and merging `data.json` with another device's copy |

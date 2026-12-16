@@ -13,6 +13,7 @@ export const withCapture = (Base) => class extends Base {
     this.fresh = null; // {editor, info, line}: a new checkbox the cursor is still on
     this.lastLine = null; // {editor, line, text} before the current edit
     const { workspace } = this.app;
+    this.registerDailyIndex(); // where typed commands look for held tasks
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     // Leaving the editor (another note, the keyboard closed) also finishes a checkbox. Switching apps does not.
@@ -191,8 +192,7 @@ export const withCapture = (Base) => class extends Base {
   async heldTasks(file = null, text = "") {
     const today = isoOf();
     const held = [];
-    for (const f of this.app.vault.getMarkdownFiles()) {
-      if (f.path !== file?.path && f.path !== this.taskFilePath() && !this.noteDate(f)) continue;
+    for (const f of this.dailyNotesWith([file?.path, this.taskFilePath()].filter(Boolean))) {
       const content = f.path === file?.path ? text : await this.app.vault.cachedRead(f);
       for (const t of parseTasks(content, this.settings.doneStatusMarkers)) {
         if (t.status === "todo" && t.scheduled > today) held.push({ ...t, file: f });
