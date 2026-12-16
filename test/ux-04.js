@@ -1,4 +1,4 @@
-// UX-04: a count is only on a control that brings up more, says what a click does; Later and Later-all differ.
+// UX-04: a count is only on a control that brings up more, says what a click does; Later and Later-all have different names.
 const assert = require("assert");
 const Module = require("module");
 const path = require("path");
@@ -69,12 +69,11 @@ const counted = (el) => [...el.querySelectorAll("button")].filter((b) => /\d/.te
     await plugin.renderFullList(box, "Queue", { sorts: plugin.settings, sortedAt: {} });
     assert.strictEqual(box.querySelector(".rp-more"), null);
   });
-  await t("UX-04: Later and Later all have different icons", async () => {
+  await t("UX-04: Later and Later all have different names", async () => { // same icon since UX-14
     const { el } = await setup(tasks(5), { queueLimit: 2 });
     const one = el.querySelector(".rp-actions [aria-label='Later']"), all = el.querySelector(".rp-reroll");
     assert.ok(one && all);
-    assert.ok(one.dataset.icon && all.dataset.icon);
-    assert.notStrictEqual(one.dataset.icon, all.dataset.icon);
+    assert.notStrictEqual(one.getAttribute("aria-label"), all.getAttribute("aria-label"));
   });
 
   console.log(`ux-04: ${pass} passed, ${fail} failed`);

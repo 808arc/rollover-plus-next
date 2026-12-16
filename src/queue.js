@@ -369,7 +369,7 @@ export const withQueue = (Base) => class extends Base {
     }
     if (onReroll) {
       const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
-      setIcon(b, "skip-forward"); // not the rotate-cw of Later for one task
+      setIcon(b, "rotate-cw"); // the same icon as Later for one task; the aria-label tells them apart
       b.onclick = onReroll;
     }
     if (hidden > 0) { // the only count in a head: it brings up the ones not shown

@@ -2362,7 +2362,7 @@ var withQueue = (Base) => class extends Base {
     }
     if (onReroll) {
       const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
-      (0, import_obsidian10.setIcon)(b, "skip-forward");
+      (0, import_obsidian10.setIcon)(b, "rotate-cw");
       b.onclick = onReroll;
     }
     if (hidden > 0) {
