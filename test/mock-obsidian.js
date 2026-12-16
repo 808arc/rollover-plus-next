@@ -123,6 +123,23 @@ function makeApp(dailyFolder = "Journal") {
   return app;
 }
 
+// App.secretStorage (Obsidian 1.11.4+), as obsidian.d.ts 1.16.0 declares it: setSecret(id, secret) throws on an id that is not
+// lowercase letters, digits and dashes; getSecret(id) gives the value or null; listSecrets() the ids. No delete.
+// Not part of makeApp: a test adds it to stand for a newer Obsidian.
+function makeSecretStorage() {
+  const secrets = new Map();
+  return {
+    secrets,
+    setSecret(id, secret) {
+      if (typeof id !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`Invalid secret id: ${id}`);
+      secrets.set(id, String(secret));
+    },
+    getSecret(id) { return secrets.has(id) ? secrets.get(id) : null; },
+    listSecrets() { return [...secrets.keys()]; },
+    on() { return {}; }, off() {}, trigger() {},
+  };
+}
+
 class Component { registerEvent() {} registerDomEvent(el, ev, cb) { el.addEventListener(ev, cb); } register() {} addChild() {} }
 class Plugin extends Component {
   constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; this._data = null; this.processors = {}; this.commands = []; this.views = {}; }
@@ -169,4 +186,4 @@ const obsidian = {
   requestUrl: async () => ({ status: 500, json: null }),
 };
 
-module.exports = { obsidian, makeApp, notices };
+module.exports = { obsidian, makeApp, makeSecretStorage, notices };

@@ -20,9 +20,13 @@ const Plugin = require(path.join(__dirname, "..", "main.js"));
 console.warn = () => {};
 
 let pass = 0, fail = 0;
+// A test that waits on a window nobody answers fails after a while instead of hanging (review 2 of #94, S4).
 async function t(name, fn) {
-  try { await fn(); pass++; }
+  let timer;
+  const stuck = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out: a window left open?")), 3000); });
+  try { await Promise.race([fn(), stuck]); pass++; }
   catch (e) { fail++; console.log("FAIL", name, "\n  ", String(e?.stack).split("\n").slice(0, 9).join("\n   ")); }
+  finally { clearTimeout(timer); }
 }
 
 const DEVICE = ["llmEndpoint", "llmApiKey"];
@@ -147,6 +151,9 @@ const pick = (s) => ({ ...Object.fromEntries(DEVICE.map((k) => [k, s[k]])), llmA
     assert.strictEqual(opened.length, 1, "asked");
     assert.ok(opened[0].contentEl.textContent.includes("openrouter.ai"));
     press(opened[0], "Cancel");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(opened.length, 2, "then the key from data.json is asked about (SEC-05)");
+    press(opened[1], "Use it");
     await call;
     assert.ok(reply.calls.every((r) => !r.url.includes("openrouter.ai")), "the key never went there");
   });

@@ -114,7 +114,7 @@ How this works, and what is sent: [LLM](llm.md).
 | **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). **Rename everything** changes the names you already have. |
 | **Graph prompt** | Built-in rules | The rules for sorting tasks. The arrow brings the built-in rules back. |
 | **Address**, **Model** | From the provider | Change them if you need another address or model. |
-| **API key** | Empty | Your key from the provider. It is saved as plain text in `data.json`. Leave it empty for models on your own computer. |
+| **API key** | Empty | Your key from the provider, one per provider. It stays on this device: encrypted in Obsidian's secret storage on Obsidian 1.11.4 or later, plain text on older versions. Leave it empty for models on your own computer. |
 
 The last four rows are shown only when they are needed.
 

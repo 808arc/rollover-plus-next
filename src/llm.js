@@ -106,20 +106,24 @@ export class LLM {
 
   async callJSON(system, user) {
     if (!this.enabled) return null;
-    await this.confirmEndpoint(); // before the address is read
+    // Address and key are confirmed first; the request then uses exactly what the confirmation returned, read at one moment,
+    // so a sync that switches the provider meanwhile cannot pair a key with another provider or an unconfirmed key.
+    const sent = await this.confirmEndpoint();
     const s = this.settings();
-    const preset = PROVIDERS[s.llmProvider];
+    const provider = sent?.provider ?? s.llmProvider;
+    const preset = PROVIDERS[provider];
+    if (!preset?.endpoint) return null; // switched to offline meanwhile
     // An address or key set for one provider never goes to another, e.g. after data.json synced a new provider.
-    const endpoint = (s.llmEndpointFor === s.llmProvider && s.llmEndpoint) || preset.endpoint;
-    const key = keyFor(s.llmApiKeys, s.llmProvider);
-    const model = s.llmModel || preset.model;
+    const endpoint = (sent ? sent.endpoint : s.llmEndpointFor === provider && s.llmEndpoint) || preset.endpoint;
+    const key = sent ? sent.key : keyFor(s.llmApiKeys, provider);
+    const model = (sent ? sent.model : s.llmModel) || preset.model;
     try {
-      if (s.llmProvider === "anthropic") {
+      if (provider === "anthropic") {
         const json = await this.post(endpoint, { "x-api-key": key, "anthropic-version": "2023-06-01" },
           { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] });
         return parseJSON(json.content?.find((b) => b.type === "text")?.text); // a thinking block can come first
       }
-      if (s.llmProvider === "gemini") {
+      if (provider === "gemini") {
         const json = await this.post(`${endpoint.replace(/\/$/, "")}/${model}:generateContent`, { "x-goog-api-key": key }, {
           contents: [{ parts: [{ text: `${system}\n\n${user}` }] }],
           generationConfig: { responseMimeType: "application/json", maxOutputTokens: MAX_TOKENS },
@@ -127,8 +131,8 @@ export class LLM {
         return parseJSON(json.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join(""));
       }
       const body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
-      if (s.llmProvider === "openai" || s.llmProvider === "openrouter") body.response_format = { type: "json_object" };
-      if (s.llmProvider === "ollama") body.think = false;
+      if (provider === "openai" || provider === "openrouter") body.response_format = { type: "json_object" };
+      if (provider === "ollama") body.think = false;
       const json = await this.post(endpoint, key ? { Authorization: `Bearer ${key}` } : {}, body);
       return parseJSON(json.choices?.[0]?.message?.content);
     } catch (error) {
