@@ -98,6 +98,49 @@ const CC = "http://127.0.0.1:8787/v1/chat/completions";
     assert.strictEqual(bridgeNotices().length, 0, "anthropic never used the command line");
   });
 
+  await t("migration: this device's own address for another provider is kept", async () => {
+    notices.length = 0;
+    const app = makeApp("Journal");
+    const mineUrl = "https://llm.example.com/v1/chat/completions";
+    app.saveLocalStorage(DEVICE_KEY, { llmCliCommand: "claude", llmEndpoint: mineUrl, llmEndpointFor: "custom-openai", llmApiKeys: { "custom-openai": "sk-test-000" }, approved: ["/usr/bin/claude"] });
+    const { plugin } = await setup({ llm: true, llmProvider: "claude-code", llmBridgeMode: "cli" }, app);
+    assert.strictEqual(plugin.settings.llmEndpoint, mineUrl, "custom address not overwritten");
+    assert.strictEqual(plugin.settings.llmEndpointFor, "custom-openai");
+    const device = app.loadLocalStorage(DEVICE_KEY);
+    assert.strictEqual(device.llmEndpoint, mineUrl);
+    assert.ok(!("llmCliCommand" in device) && !("approved" in device), "command and approvals still cleared");
+  });
+
+  await t("migration: once per device; an old device writing command line back gives no second notice or reset", async () => {
+    notices.length = 0;
+    const app = makeApp("Journal");
+    app.saveLocalStorage(DEVICE_KEY, { llmCliCommand: "claude", llmEndpoint: "", llmApiKeys: {}, approved: [] });
+    const { plugin } = await setup({ llm: true, llmProvider: "claude-code", llmBridgeMode: "cli" }, app);
+    assert.strictEqual(bridgeNotices().length, 1);
+    await plugin.save();
+    const own = "http://127.0.0.1:9000/v1/chat/completions"; // typed afterwards on this device
+    plugin.settings.llmEndpoint = own;
+    await plugin.save();
+    for (let i = 0; i < 2; i++) {
+      const again = await setup({ ...plugin._data, llmBridgeMode: "cli", llmCliCommand: "claude" }, app); // an old version wrote it back
+      assert.strictEqual(bridgeNotices().length, 1, "no second notice");
+      assert.strictEqual(again.plugin.settings.llmEndpoint, own, "address not reset");
+      await again.plugin.save();
+      assert.ok(!("llmBridgeMode" in again.plugin._data), "still cleaned out of data.json");
+    }
+  });
+
+  await t("migration: with the LLM off, no notice, but the command and approvals are cleared", async () => {
+    notices.length = 0;
+    const app = makeApp("Journal");
+    app.saveLocalStorage(DEVICE_KEY, { llmCliCommand: "claude", llmEndpoint: "", llmApiKeys: {}, approved: ["/usr/bin/claude"] });
+    const { plugin } = await setup({ llm: false, llmProvider: "claude-code", llmBridgeMode: "cli" }, app);
+    assert.strictEqual(bridgeNotices().length, 0);
+    assert.strictEqual(plugin.settings.llm, false);
+    const device = app.loadLocalStorage(DEVICE_KEY);
+    assert.ok(!("llmCliCommand" in device) && !("approved" in device));
+  });
+
   await t("migration: HTTP-bridge and other users see nothing and keep their settings", async () => {
     notices.length = 0;
     const app = makeApp("Journal");

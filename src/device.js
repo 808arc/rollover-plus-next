@@ -130,17 +130,24 @@ export const withDevice = (Base) => class extends Base {
     await this.askingEndpoint;
   }
 
-  // SEC-07: the command-line bridge is gone. Its settings leave data.json; a provider that used it goes on through
-  // its local HTTP bridge at the provider's own address, and the person is told once (the setting that said so is gone after the save).
+  // SEC-07: the command-line bridge is gone. Its settings leave data.json. Once per device (a synced data.json from an
+  // older version may still say "cli"): a provider that used it goes on through its local HTTP bridge, and the person is told.
+  // This device's address is changed only if it has none or had one for this same bridge provider.
   // provider: the chosen provider's {label, endpoint, bridge}.
   retireCliBridge(saved, provider) {
     for (const k of RETIRED) delete this.settings[k];
-    if (saved.llmBridgeMode === "cli" && provider?.bridge) {
-      Object.assign(this.settings, { llmEndpoint: provider.endpoint, llmEndpointFor: this.settings.llmProvider });
+    if (this.device && !this.device.cliBridgeRetired) {
+      const s = this.settings;
+      if (saved.llmBridgeMode === "cli" && provider?.bridge) {
+        if (!s.llmEndpoint || s.llmEndpointFor === s.llmProvider) Object.assign(s, { llmEndpoint: provider.endpoint, llmEndpointFor: s.llmProvider });
+        const name = provider.label.replace(/\s*\(.*\)$/, "");
+        if (s.llm) {
+          new Notice(`Rollover Plus Next: The command-line bridge was removed for safety. ${name} now uses its local HTTP bridge at ${hostOf(provider.endpoint)}; `
+            + "or choose Anthropic / an OpenAI-compatible provider in Settings → LLM.", 0);
+        }
+      }
+      this.device.cliBridgeRetired = true;
       this.keepDevice();
-      const name = provider.label.replace(/\s*\(.*\)$/, "");
-      new Notice(`Rollover Plus Next: The command-line bridge was removed for safety. ${name} now uses its local HTTP bridge at ${hostOf(provider.endpoint)}; `
-        + "or choose Anthropic / an OpenAI-compatible provider in Settings → LLM.", 0);
     }
     if (RETIRED.some((k) => k in saved)) this.saveSoon(); // out of data.json
   }
