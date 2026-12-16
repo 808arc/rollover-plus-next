@@ -156,6 +156,13 @@ export class RolloverSettingTab extends PluginSettingTab {
     text("exportFolder", "Export folder", "Where the export commands write their JSON, and where earlier versions of Trail are kept.", (v) => v.trim() || "RolloverPlus");
     toggle("graphView", "Trail", "A tab that draws your tasks, tags, wins and when tasks were added, from the event log, with a ribbon icon and commands.");
     toggle("graphTime", "Time in Trail", "Show when tasks were added: year, month, day, hour and minute. The Time button in Trail still switches it for the moment.");
+    const named = text("graphLanguage", "Trail language", "Language of the names in Trail, such as Українська or Spanish. Names already translated show without the LLM. Rename everything asks the LLM to translate all tags, actions and task labels; new ones follow by themselves. English needs no LLM.",
+      (v) => v.trim() || "English", "English");
+    named.addButton((b) => b.setButtonText("Rename everything").onClick(async () => {
+      await this.saveTyped();
+      b.setDisabled(true);
+      try { await this.plugin.renameGraph({ all: true }); } finally { b.setDisabled(false); }
+    }));
     this.clearLogButton(el);
 
     heading("AI");
@@ -169,13 +176,6 @@ export class RolloverSettingTab extends PluginSettingTab {
         await this.plugin.save();
         await this.display();
       }));
-    const named = forLlm(text("graphLanguage", "Trail language", "Language of the names in Trail, such as Українська or Spanish. Rename everything asks the LLM to translate all tags, actions and task labels; new ones follow by themselves. English needs no LLM.",
-      (v) => v.trim() || "English", "English"));
-    named.addButton((b) => b.setButtonText("Rename everything").onClick(async () => {
-      await this.saveTyped();
-      b.setDisabled(true);
-      try { await this.plugin.renameGraph({ all: true }); } finally { b.setDisabled(false); }
-    }));
     const rules = forLlm(new Setting(el)).setName("Graph prompt").setDesc("How the LLM sorts tasks into areas, expenses and subjects. The list of areas and the answer format are always added. Press Regenerate… in Trail to apply it to older tasks.")
       .addTextArea((t) => {
         t.inputEl.rows = 10;
@@ -222,7 +222,7 @@ export class RolloverSettingTab extends PluginSettingTab {
   // First click arms the button for three seconds, the second clears.
   clearLogButton(el) {
     let armed = null;
-    new Setting(el).setName("Clear event log").setDesc("Removes all recorded events, wins, Trail tags, links and names, and the saved versions of Trail. Your tasks stay in your notes. This cannot be undone.")
+    new Setting(el).setName("Clear event log").setDesc("Removes all recorded events, wins, Trail tags, links and names, the saved versions of Trail, and the task order you set by hand. Your tasks stay in your notes. This cannot be undone.")
       .addButton((b) => b.setButtonText("Clear").onClick(async () => {
         const reset = () => { armed = null; b.setButtonText("Clear"); };
         if (!armed) {

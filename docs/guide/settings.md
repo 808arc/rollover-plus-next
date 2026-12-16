@@ -102,7 +102,8 @@ The log is a list of what happened to your tasks: added, changed, moved, put off
 | **Export folder** | `RolloverPlus` | Where exports and earlier versions of Trail are saved. |
 | **Trail** | On | Shows the icon and the commands for Trail. |
 | **Time in Trail** | On | Shows the time points when Trail opens. |
-| **Clear event log** | | Deletes the log, all wins, Trail's tags, links and names, and its saved versions. It asks for a second click. **This cannot be undone.** Your tasks stay in your notes. |
+| **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). Names already translated show without the LLM, and English needs none. **Rename everything** changes the names you already have, and needs **Use an LLM**. |
+| **Clear event log** | | Deletes the log, all wins, Trail's tags, links and names, its saved versions, and the task order you set by hand in the Inbox. It asks for a second click. **This cannot be undone.** Your tasks stay in your notes. |
 
 The command **Export event log (JSON)** saves the log and wins as `rollover-plus-log-YYYY-MM-DD.json` in the export folder. If you run it again the same day, the file is replaced.
 
@@ -114,12 +115,11 @@ How this works, and what is sent: [LLM](llm.md).
 |---|---|---|
 | **Use an LLM** | Off | Off means nothing is sent. |
 | **Provider** | Offline (no LLM) | The service to use. Choosing one fills in its address and model. |
-| **Trail language** | English | Language of the [names in Trail](trail.md#names-in-your-language). **Rename everything** changes the names you already have. |
 | **Graph prompt** | Built-in rules | The rules for sorting tasks. The arrow brings the built-in rules back. |
 | **Address**, **Model** | From the provider | Change them if you need another address or model. |
 | **API key** | Empty | Your key from the provider, one per provider. It stays on this device: encrypted in Obsidian's secret storage on Obsidian 1.11.4 or later, plain text on older versions. Leave it empty for models on your own computer. |
 
-Everything below **Use an LLM** is shown only while it is on; turning it on shows the rows at once. **Address**, **Model** and **API key** are shown only for a provider that has an address.
+Everything below **Use an LLM** is shown only while it is on; turning it on shows the rows at once. **Address**, **Model** and **API key** are shown only for a provider that has an address. **Trail language** is under [History](#history), because it works without the LLM.
 
 ## Several devices
 

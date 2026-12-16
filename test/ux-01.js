@@ -18,8 +18,8 @@ const GROUPS = {
     "Later button", "Swipe for later", "Drop button", "Finish the parent with its last subtask", "Win phrases",
     "Stock phrase for other wins", "Win tone", "Custom win prompt",
   ],
-  History: ["Record events", "Export folder", "Trail", "Time in Trail", "Clear event log"],
-  AI: ["Use an LLM", "Provider", "Trail language", "Graph prompt", "Address", "Model", "API key"],
+  History: ["Record events", "Export folder", "Trail", "Time in Trail", "Trail language", "Clear event log"],
+  AI: ["Use an LLM", "Provider", "Graph prompt", "Address", "Model", "API key"],
 };
 const LLM_ONLY = ["Custom win prompt", ...GROUPS.AI.slice(1)];
 
@@ -80,6 +80,16 @@ run("ux-01", async (t) => {
     assert.strictEqual(row("API key").el, before, "the same rows, not new ones");
     await row("Use an LLM").control.changed(false);
     for (const name of LLM_ONLY) assert.strictEqual(row(name).shown, false, `${name} hidden again`);
+  });
+
+  await t("LLM off: Trail language stays shown, because its saved names and English need no LLM", async () => {
+    const { row, plugin } = await open({ llm: false, graphLanguage: "Spanish" });
+    assert.strictEqual(row("Trail language").shown, true);
+    await row("Use an LLM").control.changed(false);
+    assert.strictEqual(row("Trail language").shown, true, "turning the LLM off does not hide it");
+    plugin.state.names = { "spanish|word:rent": { name: "alquiler" } };
+    assert.strictEqual(plugin.nameOf({ id: "cat:rent", type: "Category", label: "rent" }), "alquiler", "saved names show with the LLM off");
+    assert.match(row("Trail language").desc, /Names already translated show without the LLM/);
   });
 
   await t("LLM on: Custom win prompt shows only for the custom tone", async () => {
@@ -158,10 +168,10 @@ run("ux-01", async (t) => {
 
   await t("label: Clear event log names the Trail tags, links and names it removes", async () => {
     const { row, plugin } = await open();
-    assert.match(row("Clear event log").desc, /Trail tags, links and names/);
-    Object.assign(plugin.state, { topics: { a: {} }, links: { a: {} }, names: { "x|y": { name: "z" } } });
+    assert.match(row("Clear event log").desc, /Trail tags, links and names, the saved versions of Trail, and the task order you set by hand/);
+    Object.assign(plugin.state, { topics: { a: {} }, links: { a: {} }, names: { "x|y": { name: "z" } }, order: { keys: ["a"], day: "x" } });
     await plugin.clearLog();
-    assert.deepStrictEqual([plugin.state.topics, plugin.state.links, plugin.state.names], [{}, {}, {}]);
+    assert.deepStrictEqual([plugin.state.topics, plugin.state.links, plugin.state.names, plugin.state.order], [{}, {}, {}, null]);
   });
 
   await t("label: the LLM texts call the graph Trail, and its button Regenerate…", async () => {
