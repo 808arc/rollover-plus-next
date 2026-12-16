@@ -10,6 +10,8 @@ const LINKS_CAP = 1000;
 // The same task finished on the same day in the same note is one win, whichever device recorded it.
 export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 const eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
+const PLACES = ["origins", "renamed"];
+const any = (map) => Boolean(map && Object.keys(map).length);
 const byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
 const sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
@@ -80,6 +82,8 @@ export function mergeState(a = {}, b = {}) {
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
     cleared,
+    // SEC-08, only once there is any: where moved tasks came from (paths and tags), and renamed notes and folders.
+    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, mergeNewest(a[k], b[k], cleared)])),
   };
 }
 
@@ -88,7 +92,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // value an empty merge gives for a missing one. Comparing this with the merge result tells whether the merge
 // added anything, without merging a second time (PRF-02).
 const EMPTY = mergeState();
-const shape = (s) => JSON.stringify(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, s?.[k] ?? EMPTY[k]])));
+const shape = (s) => JSON.stringify(Object.fromEntries([...Object.keys(EMPTY).map((k) => [k, s?.[k] ?? EMPTY[k]]), ...PLACES.filter((k) => any(s?.[k])).map((k) => [k, s[k]])]));
 
 export const withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.

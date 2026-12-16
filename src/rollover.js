@@ -112,7 +112,11 @@ export const withRollover = (Base) => class extends Base {
       if (result.changes.length) this.notify("Rollover Plus Next: rollover stopped halfway.", result.changes);
       throw error;
     }
-    for (const b of moved) this.log("rolled", b, dest, { from: sources.find((src) => src.blocks.includes(b))?.file.path });
+    for (const b of moved) {
+      const from = sources.find((src) => src.blocks.includes(b))?.file.path;
+      this.log("rolled", b, dest, { from });
+      for (const t of [b, ...(b.children || [])]) this.rememberOrigin(t, from);
+    }
     return result;
   }
 

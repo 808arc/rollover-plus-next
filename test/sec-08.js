@@ -284,10 +284,167 @@ run("sec-08", async (t) => {
     assert.deepStrictEqual([opened.length, bodies.length], [1, 1]);
   });
 
+  // ---- review 1: where a task came from, renamed notes, frontmatter tags, and four pinned details
+  // Ticks every open box in `p` through the plugin's completion scan (`mark`: x = done, - = dropped).
+  const finishIn = async (plugin, app, p, mark = "x", which = () => true) => {
+    const lines = app.vault.get(p).split("\n");
+    const editor = fakeEditor(lines), file = app.vault.getAbstractFileByPath(p);
+    await plugin.scanCompletions(editor, file);
+    lines.forEach((l, i) => { if (which(l)) lines[i] = l.replace("[ ]", `[${mark}]`); });
+    app.vault.set(p, lines.join("\n"));
+    await plugin.scanCompletions(editor, file);
+    await tick(80);
+  };
+  const ordinary = async (plugin) => { for (const p of ["Buy milk", "Water plants"]) plugin.log("created", { key: p.toLowerCase(), title: p }, { path: TF }); };
+
+  for (const moveToQueue of [true, false]) {
+    await t(`origin: typed in an excluded folder, finished ${moveToQueue ? "in the Inbox (moved)" : "where it was typed"}: not sent by the win line or Regenerate`, async () => {
+      fresh();
+      const { plugin, app, type } = await setup(undefined, settings({ moveToQueue }));
+      await app.vault.createFolder("Secret");
+      await app.vault.create(HIDDEN_PATH, "");
+      await type(HIDDEN_PATH, ["- [ ] Call Varga"]);
+      await tick(80);
+      const home = moveToQueue ? TF : HIDDEN_PATH;
+      assert.match(app.vault.get(home), /Call Varga/, `the task is in ${home}`);
+      if (moveToQueue) assert.deepStrictEqual(Object.keys(plugin.state.origins[("call varga")]).sort(), ["at", "from", "private"], "only paths and flags are kept");
+      await ordinary(plugin);
+      await finishIn(plugin, app, home);
+      assert.ok(plugin.state.wins.some((w) => w.key === "call varga" && w.path === home));
+      await plugin.regenerate({ tags: true, wins: true, all: true });
+      assert.match(sentText(), /Buy milk/);
+      assert.doesNotMatch(sentText(), /varga/i);
+    });
+  }
+
+  await t("origin: a task captured private stays private after the folder is no longer excluded", async () => {
+    fresh();
+    const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: true }));
+    await app.vault.createFolder("Secret");
+    await app.vault.create(HIDDEN_PATH, "");
+    await type(HIDDEN_PATH, ["- [ ] Call Varga"]);
+    plugin.settings.llmExcludedFolders = "";
+    await ordinary(plugin);
+    await finishIn(plugin, app, TF);
+    await plugin.regenerate({ tags: true, wins: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), /varga/i);
+  });
+
+  for (const what of ["note", "folder"]) {
+    await t(`renamed: a ${what} moved into an excluded folder after its tasks were logged is not sent`, async () => {
+      fresh();
+      const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: false }));
+      await app.vault.createFolder("Notes");
+      await app.vault.create("Notes/a.md", "");
+      await type("Notes/a.md", ["- [ ] Call Varga"]);
+      await tick(80);
+      assert.match(sentText(), /Call Varga/, "sent while it was not excluded");
+      if (what === "note") await app.vault.rename(app.vault.getAbstractFileByPath("Notes/a.md"), "Secret/a.md");
+      else await app.vault.rename(app.vault.getAbstractFileByPath("Notes"), "Secret");
+      assert.ok(app.vault.get("Secret/a.md") !== undefined);
+      await ordinary(plugin);
+      fresh();
+      await plugin.regenerate({ tags: true, all: true });
+      assert.match(sentText(), /Buy milk/);
+      assert.doesNotMatch(sentText(), /varga/i);
+    });
+  }
+
+  for (const [tags, extra] of [[["private"], {}], ["health, work", {}], ["#Private", { moveToQueue: true }]]) {
+    await t(`frontmatter: a note tagged ${JSON.stringify(tags)}${extra.moveToQueue ? ", task moved to the Inbox" : ""} keeps its tasks out of every request`, async () => {
+      fresh();
+      const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: false, ...extra }));
+      const tagged = "Journal/tagged.md";
+      await app.vault.create(tagged, "---\ntags: x\n---\n");
+      app.metadataCache.getFileCache = (f) => (f?.path === tagged ? { frontmatter: { tags } } : null);
+      await type(tagged, ["- [ ] Call Varga"]);
+      await tick(80);
+      assert.strictEqual(bodies.length, 0, sentText());
+      await ordinary(plugin);
+      await finishIn(plugin, app, extra.moveToQueue ? TF : tagged);
+      await plugin.regenerate({ tags: true, wins: true, all: true });
+      await plugin.checkDuplicates(true);
+      assert.match(sentText(), /Buy milk/);
+      assert.doesNotMatch(sentText(), /varga/i);
+      delete app.metadataCache.getFileCache;
+    });
+  }
+
+  await t("preview: Escape (closing the window) counts as Cancel and sends nothing", async () => {
+    fresh();
+    answer = "Escape"; // no button pressed
+    const { plugin } = await setup(undefined, withLog());
+    const running = plugin.regenerate({ tags: true, all: true });
+    await tick();
+    assert.strictEqual(opened.length, 1);
+    opened[0].modal.close();
+    await running;
+    assert.strictEqual(bodies.length, 0);
+    assert.ok(notices.some((n) => /Nothing was sent/.test(n)));
+  });
+
+  await t("folders: Excluded folder Private does not cover PrivateStuff, nor a note named Private.md", async () => {
+    fresh();
+    const events = [event("Call Varga", 0, "Private/a.md"), event("Buy milk", 1, "PrivateStuff/a.md"), event("Water plants", 2, "Private.md")];
+    const { plugin } = await setup(undefined, settings({ llmExcludedFolders: "/Private/", _state: { events, wins: [] } }));
+    await plugin.regenerate({ tags: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.match(sentText(), /Water plants/);
+    assert.doesNotMatch(sentText(), /varga/i);
+  });
+
+  await t("duplicates: a left-out line becomes (left out), keeps the numbering, and pairs with it are dropped", async () => {
+    fresh();
+    const { plugin } = await setup(undefined, settings());
+    ANSWER.same = [[1, 3], [1, 2], [2, 3]];
+    try {
+      const pairs = await plugin.llm.duplicates(["task: Buy milk", "task: Pay Kessler #private", "task: Buy milk now"]);
+      const { content } = JSON.parse(bodies[0]).messages[0];
+      assert.strictEqual(content, "1. task: Buy milk\n2. (left out)\n3. task: Buy milk now");
+      assert.deepStrictEqual(pairs, [[0, 2]]);
+    } finally { ANSWER.same = []; }
+  });
+
+  await t("aboveOf: with Record events off, a grandchild finished under an open #private item stays out of the win line and Regenerate", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings({ eventLog: false }));
+    app.vault.set(NOTE, ["- [ ] Errands", "    - [ ] Kessler errands #private", "        - [ ] Varga visit", "    - [ ] Buy milk"].join("\n"));
+    await finishIn(plugin, app, NOTE, "x", (l) => /Varga|Buy milk/.test(l));
+    const win = plugin.state.wins.find((w) => w.key === "varga visit");
+    assert.deepStrictEqual([win.parent, win.above], ["errands", ["errands", "kessler errands #private"]]);
+    assert.strictEqual(plugin.state.events.length, 0);
+    await plugin.regenerate({ wins: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("aboveOf: a dropped grandchild under an open #private item is logged with what it sits in, and not sent", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings());
+    app.vault.set(NOTE, ["- [ ] Errands", "    - [ ] Kessler errands #private", "        - [ ] Varga visit", "    - [ ] Buy milk"].join("\n"));
+    await finishIn(plugin, app, NOTE, "-", (l) => /Varga|Buy milk/.test(l));
+    const dropped = plugin.state.events.find((e) => e.key === "varga visit");
+    assert.deepStrictEqual([dropped.type, dropped.above], ["dropped", ["errands", "kessler errands #private"]]);
+    await plugin.regenerate({ tags: true, all: true });
+    assert.match(sentText(), /Buy milk/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("sync: origins and renames merge newest first, and a state without them merges as before", () => {
+    const { mergeState } = Plugin.helpers;
+    const a = { origins: { x: { from: "Secret/a.md", at: 1, private: true } } }, b = { renamed: { "N/a.md": { to: "Secret/a.md", at: 2 } }, origins: { x: { from: "Secret/a.md", at: 3, private: true } } };
+    const m = mergeState(a, b);
+    assert.deepStrictEqual([m.origins.x.at, m.renamed["N/a.md"].to], [3, "Secret/a.md"]);
+    assert.ok(!("origins" in mergeState({}, {})) && !("renamed" in mergeState({}, {})));
+  });
+
   await t("changelog: #private is always skipped, said in the release note", () => {
     const log = fs.readFileSync(path.join(__dirname, "..", "CHANGELOG.md"), "utf8");
     const unreleased = log.split(/\n## /)[1];
     assert.match(unreleased, /#private/);
     assert.match(unreleased, /Excluded folders/);
+    assert.match(unreleased, /duplicate check[^.]*never sends more than one task without a click/i);
+    assert.match(unreleased, /frontmatter/);
   });
 });

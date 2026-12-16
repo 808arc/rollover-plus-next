@@ -88,11 +88,14 @@ export const PRIVATE_TAG = "#private";
 
 // The one check before task text goes into any LLM request. False for a task tagged #private (always, nested tags too),
 // a task with a tag from Excluded tags, a subtask of such a task at any depth (`above`: the texts of the items it sits in),
-// or one whose note (`path`, or where it came from, `source`) is in Excluded folders.
+// one whose note (`path`, or where it came from, `source`) is in Excluded folders, one whose note has such a tag in its
+// frontmatter (`noteTags`), or one that was left out where it was captured (`private`).
 export function sendable(task, settings = {}) {
+  if (task?.private) return false;
   const tags = [PRIVATE_TAG, ...listOf(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
   const texts = [task?.title, ...(Array.isArray(task?.above) ? task.above : [])];
-  if (texts.flatMap(tagsOf).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const own = [...texts.flatMap(tagsOf), ...(Array.isArray(task?.noteTags) ? task.noteTags : []).map((t) => `#${String(t).replace(/^#+/, "").toLowerCase()}`)];
+  if (own.some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
   const folders = listOf(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
   return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
@@ -110,6 +113,28 @@ export function ancestry(state) {
     if (x?.type === "edited") add(x.key, [x.was]);
   }
   return up;
+}
+// The tags in a note's frontmatter (`tags:` or `tag:`, a list or a comma/space list), without "#"; [] when there is none.
+export function noteTagsOf(app, path) {
+  const file = typeof path === "string" && app?.vault?.getAbstractFileByPath?.(path);
+  const front = file && app.metadataCache?.getFileCache?.(file)?.frontmatter;
+  const raw = front ? [front.tags, front.tag].flat() : [];
+  return raw.flatMap((t) => (typeof t === "string" ? t.split(/[,\s]+/) : [])).map((t) => t.replace(/^#+/, "").toLowerCase()).filter(Boolean);
+}
+
+// Where a logged path is now: follows the renames of notes and folders recorded since (`state.renamed`), each later than the one before.
+export function currentPath(path, renamed = {}) {
+  let p = path, at = 0;
+  for (let step = 0; step < 50 && typeof p === "string"; step++) {
+    const next = Object.entries(renamed)
+      .filter(([from, r]) => r?.at > at && typeof r.to === "string" && (p === from || p.startsWith(`${from}/`)))
+      .sort((x, y) => x[1].at - y[1].at)[0];
+    if (!next) break;
+    const [from, r] = next;
+    p = r.to + p.slice(from.length);
+    at = r.at;
+  }
+  return p;
 }
 const LEFT_OUT = "(left out)"; // in place of a line that is not sent, so the numbers stay the same
 
@@ -166,9 +191,16 @@ export class LLM {
   }
 
   // Whether this task's text may go into a request: see `sendable`.
+  // Also checks the note a task was moved from (`state.origins`), where its notes are now after a rename, and their frontmatter tags.
   allows(task) {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
-    return sendable({ ...task, above: [...(task?.above || []), ...this.ancestorsOf(key)] }, this.settings());
+    const state = this.state() || {};
+    const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
+    const logged = [task?.path, task?.source, origin?.from].flat().filter((p) => typeof p === "string" && p);
+    const paths = [...new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
+    const noteTags = [...(origin?.tags || []), ...paths.flatMap((p) => noteTagsOf(this.app, p))];
+    return sendable({ ...task, path: paths, source: null, noteTags, private: task?.private || origin?.private,
+      above: [...(task?.above || []), ...this.ancestorsOf(key)] }, this.settings());
   }
 
   // Every key above `key`, at any depth. The map is built again only when the log or the wins change.

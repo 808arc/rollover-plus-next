@@ -55,6 +55,7 @@ export const withNotes = (Base) => class extends Base {
       if (file instanceof TFile) index.remove(file.path); else index.invalidate();
     }));
     this.registerEvent(vault.on("rename", (file, oldPath) => {
+      this.noteRenamed?.(file, oldPath); // SEC-08: Excluded folders apply where a note is now
       if (!(file instanceof TFile)) return index.invalidate();
       index.remove(oldPath);
       if (index.key !== null) index.add(file, dateOf(this.dailyConfig()));

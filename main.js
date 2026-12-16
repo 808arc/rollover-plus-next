@@ -688,6 +688,7 @@ var withNotes = (Base) => class extends Base {
       else index.invalidate();
     }));
     this.registerEvent(vault.on("rename", (file, oldPath) => {
+      this.noteRenamed?.(file, oldPath);
       if (!(file instanceof import_obsidian4.TFile)) return index.invalidate();
       index.remove(oldPath);
       if (index.key !== null) index.add(file, dateOf(this.dailyConfig()));
@@ -877,7 +878,11 @@ var withRollover = (Base) => class extends Base {
       if (result.changes.length) this.notify("Rollover Plus Next: rollover stopped halfway.", result.changes);
       throw error;
     }
-    for (const b of moved) this.log("rolled", b, dest, { from: sources.find((src) => src.blocks.includes(b))?.file.path });
+    for (const b of moved) {
+      const from = sources.find((src) => src.blocks.includes(b))?.file.path;
+      this.log("rolled", b, dest, { from });
+      for (const t of [b, ...b.children || []]) this.rememberOrigin(t, from);
+    }
     return result;
   }
   async writeIfUnchanged(file, expected, next) {
@@ -1704,9 +1709,11 @@ var tagsOf = (title) => (String(title ?? "").match(/(?:^|\s)#[^\s#]+/gu) || []).
 var listOf2 = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 var PRIVATE_TAG = "#private";
 function sendable(task, settings = {}) {
+  if (task?.private) return false;
   const tags = [PRIVATE_TAG, ...listOf2(settings.llmExcludedTags).map((t) => `#${t.replace(/^#+/, "").toLowerCase()}`)];
   const texts = [task?.title, ...Array.isArray(task?.above) ? task.above : []];
-  if (texts.flatMap(tagsOf).some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
+  const own = [...texts.flatMap(tagsOf), ...(Array.isArray(task?.noteTags) ? task.noteTags : []).map((t) => `#${String(t).replace(/^#+/, "").toLowerCase()}`)];
+  if (own.some((t) => tags.some((x) => t === x || t.startsWith(`${x}/`)))) return false;
   const folders = listOf2(settings.llmExcludedFolders).map((f) => f.replace(/^\/+|\/+$/g, "").toLowerCase()).filter(Boolean);
   const paths = [task?.path, task?.source].flat().filter((p) => typeof p === "string").map((p) => p.replace(/^\/+/, "").toLowerCase());
   return !paths.some((p) => folders.some((f) => p === f || p.startsWith(`${f}/`)));
@@ -1723,6 +1730,23 @@ function ancestry(state) {
     if (x?.type === "edited") add(x.key, [x.was]);
   }
   return up;
+}
+function noteTagsOf(app, path) {
+  const file = typeof path === "string" && app?.vault?.getAbstractFileByPath?.(path);
+  const front = file && app.metadataCache?.getFileCache?.(file)?.frontmatter;
+  const raw = front ? [front.tags, front.tag].flat() : [];
+  return raw.flatMap((t) => typeof t === "string" ? t.split(/[,\s]+/) : []).map((t) => t.replace(/^#+/, "").toLowerCase()).filter(Boolean);
+}
+function currentPath(path, renamed = {}) {
+  let p = path, at = 0;
+  for (let step = 0; step < 50 && typeof p === "string"; step++) {
+    const next = Object.entries(renamed).filter(([from2, r2]) => r2?.at > at && typeof r2.to === "string" && (p === from2 || p.startsWith(`${from2}/`))).sort((x, y) => x[1].at - y[1].at)[0];
+    if (!next) break;
+    const [from, r] = next;
+    p = r.to + p.slice(from.length);
+    at = r.at;
+  }
+  return p;
 }
 var LEFT_OUT = "(left out)";
 var SendPreview = class extends import_obsidian7.Modal {
@@ -1773,9 +1797,22 @@ var LLM = class {
     this.pausedUntil = 0;
   }
   // Whether this task's text may go into a request: see `sendable`.
+  // Also checks the note a task was moved from (`state.origins`), where its notes are now after a rename, and their frontmatter tags.
   allows(task) {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
-    return sendable({ ...task, above: [...task?.above || [], ...this.ancestorsOf(key)] }, this.settings());
+    const state = this.state() || {};
+    const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
+    const logged = [task?.path, task?.source, origin?.from].flat().filter((p) => typeof p === "string" && p);
+    const paths = [.../* @__PURE__ */ new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
+    const noteTags = [...origin?.tags || [], ...paths.flatMap((p) => noteTagsOf(this.app, p))];
+    return sendable({
+      ...task,
+      path: paths,
+      source: null,
+      noteTags,
+      private: task?.private || origin?.private,
+      above: [...task?.above || [], ...this.ancestorsOf(key)]
+    }, this.settings());
   }
   // Every key above `key`, at any depth. The map is built again only when the log or the wins change.
   ancestorsOf(key) {
@@ -1993,6 +2030,8 @@ var GONE_CAP = 500;
 var LINKS_CAP = 1e3;
 var winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 var eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
+var PLACES = ["origins", "renamed"];
+var any = (map) => Boolean(map && Object.keys(map).length);
 var byTime = (a, b) => (a.ts || 0) - (b.ts || 0);
 var sorted = (entries) => Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 function mergeCounts(a = {}, b = {}) {
@@ -2052,12 +2091,14 @@ function mergeState(a = {}, b = {}) {
     wins: [...wins.values()].slice(-LOG_CAP),
     events: [...events.entries()].sort(([x, p], [y, q]) => byTime(p, q) || (x < y ? -1 : 1)).map(([, e]) => e).slice(-LOG_CAP),
     gone: sorted([...gone].sort((x, y) => x[1] - y[1]).slice(-GONE_CAP)),
-    cleared
+    cleared,
+    // SEC-08, only once there is any: where moved tasks came from (paths and tags), and renamed notes and folders.
+    ...Object.fromEntries(PLACES.filter((k) => any(a[k]) || any(b[k])).map((k) => [k, mergeNewest(a[k], b[k], cleared)]))
   };
 }
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var EMPTY = mergeState();
-var shape = (s) => JSON.stringify(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, s?.[k] ?? EMPTY[k]])));
+var shape = (s) => JSON.stringify(Object.fromEntries([...Object.keys(EMPTY).map((k) => [k, s?.[k] ?? EMPTY[k]]), ...PLACES.filter((k) => any(s?.[k])).map((k) => [k, s[k]])]));
 var withSync = (Base) => class extends Base {
   // Adds what is on disk to what is in memory. Returns true when the disk lacks something.
   absorb(data) {
@@ -2129,7 +2170,28 @@ var withSync = (Base) => class extends Base {
 var aboveOf = (task, parent) => task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {};
 var readable = ({ ts, describedAt, phrased, ...entry }) => ({ time: minuteOf(ts), ...entry });
 var winId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+var PLACES_CAP = 1e3;
+var capped = (map, cap) => Object.fromEntries(Object.entries(map).sort((x, y) => x[1].at - y[1].at).slice(-cap));
 var withHistory = (Base) => class extends Base {
+  // Where a task moved out of its note came from (SEC-08): the note's path, its frontmatter tags, and whether the task was
+  // left out of LLM requests there. A task that started private stays private wherever it moves. Paths and tags only.
+  rememberOrigin(task, from) {
+    if (!task?.key || typeof from !== "string" || !from) return;
+    const origins = this.state.origins ||= {};
+    const old = Object.hasOwn(origins, task.key) ? origins[task.key] : null;
+    const left = old?.private || !this.llm.allows({ title: task.title, key: task.key, path: from, above: task.above });
+    const tags = [.../* @__PURE__ */ new Set([...old?.tags || [], ...noteTagsOf(this.app, from)])];
+    origins[task.key] = { from: old?.from || from, at: Date.now(), ...tags.length && { tags }, ...left && { private: true } };
+    if (Object.keys(origins).length > PLACES_CAP) this.state.origins = capped(origins, PLACES_CAP);
+  }
+  // A note or folder was renamed: kept so a task logged under the old path is checked against Excluded folders where it is now.
+  noteRenamed(file, oldPath) {
+    if (!file?.path || !oldPath || file.path === oldPath) return;
+    const renamed = this.state.renamed ||= {};
+    renamed[oldPath] = { to: file.path, at: Date.now() };
+    if (Object.keys(renamed).length > PLACES_CAP) this.state.renamed = capped(renamed, PLACES_CAP);
+    this.saveSoon();
+  }
   notify(message, changes = []) {
     if (!changes.length || !this.settings.undoToast) return new import_obsidian8.Notice(message, 5e3);
     const frag = document.createDocumentFragment();
@@ -2218,7 +2280,7 @@ var withHistory = (Base) => class extends Base {
     this.saveSoon();
   }
   async clearLog() {
-    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, checkedAt: 0, gone: {}, order: null, cleared: Date.now() });
+    Object.assign(this.state, { events: [], wins: [], links: {}, topics: {}, names: {}, pairs: {}, origins: {}, renamed: {}, checkedAt: 0, gone: {}, order: null, cleared: Date.now() });
     await this.clearVersions();
     await this.save();
     this.refresh();
@@ -3492,6 +3554,8 @@ ${t.key}` : t.key;
     if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without2(editor.getValue())));
     else await this.app.vault.process(file, without2);
     this.log("moved", typed, dest, { from: file.path });
+    this.rememberOrigin({ ...typed, above: typed.above }, file.path);
+    for (const sub of typed.subs) this.rememberOrigin({ key: sub.toLowerCase(), title: sub, above: [...typed.above || [], typed.key] }, file.path);
     this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
     return dest;
   }

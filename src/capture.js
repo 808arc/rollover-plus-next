@@ -290,6 +290,8 @@ export const withCapture = (Base) => class extends Base {
     if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without(editor.getValue())));
     else await this.app.vault.process(file, without); // another note was opened meanwhile
     this.log("moved", typed, dest, { from: file.path });
+    this.rememberOrigin({ ...typed, above: typed.above }, file.path);
+    for (const sub of typed.subs) this.rememberOrigin({ key: sub.toLowerCase(), title: sub, above: [...(typed.above || []), typed.key] }, file.path);
     this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
     return dest;
   }
