@@ -143,6 +143,13 @@ const deletable = (app) => { // the mock vault has no delete
   app.vault.delete = async (f) => { app.vault.files.delete(f.path); const dir = app.vault.getAbstractFileByPath(f.path.split("/").slice(0, -1).join("/")); dir.children = dir.children.filter((x) => x !== f); };
 };
 const task = (...titles) => titles.map((title, i) => ({ ts: i + 1, day: TODAY, type: "created", key: title.toLowerCase(), title, path: TF }));
+// Moves the clock to a local time (it keeps ticking from there), as faketime would; returns the undo.
+// For tests whose fixtures are at a set hour of TODAY and must not be in the future.
+const clockAt = (local) => {
+  const Real = Date, off = obsidian.moment(local).valueOf() - Real.now();
+  global.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off); } static now() { return Real.now() + off; } };
+  return () => { global.Date = Real; };
+};
 const about = (...subjects) => ({ area: "Treats", spends: false, subjects });
 
 // Runs one suite: `body(t)` registers tests with `await t(name, fn)`. Prints "<label>: N passed, M failed",
@@ -163,4 +170,4 @@ function run(label, body) {
   })().catch((e) => { console.log("CRASH", e); process.exit(1); });
 }
 
-module.exports = { run, assert, obsidian, makeApp, notices, Plugin, parseTokens, nextOccurrence, rebuildBody, detectCommand, matchTask, buildGraph, categorizeT, D, TODAY, tick, TF, NOTE, fakeEditor, setup, tickBox, reply, R, DAYS, open, mergeState, win, keys, copy, withTasks, doneBy, claude, llmServer, past, inWindow, order, drag, deletable, task, about };
+module.exports = { run, assert, obsidian, makeApp, notices, Plugin, parseTokens, nextOccurrence, rebuildBody, detectCommand, matchTask, buildGraph, categorizeT, D, TODAY, tick, TF, NOTE, fakeEditor, setup, tickBox, reply, R, DAYS, open, mergeState, win, keys, copy, withTasks, doneBy, claude, llmServer, past, inWindow, order, drag, deletable, task, about, clockAt };

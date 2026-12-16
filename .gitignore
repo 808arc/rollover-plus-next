@@ -2,3 +2,5 @@
 node_modules/
 
 update.sh
+data.json
+.env

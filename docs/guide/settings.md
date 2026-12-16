@@ -44,7 +44,7 @@ How this works: [Typing tasks](typing-tasks.md).
 | **Dates and priority in typed tasks** | On | Reads dates, repeats and `!` when you press Enter. |
 | **Date words without @** | On | Also reads `tomorrow` or `next friday`. Off reads only words with `@`. |
 | **Languages for date words** | `en, ru, uk, pl, he, es, de, fr` | [Languages](typing-tasks.md#languages) to check. English is always on. |
-| **Typed commands for held tasks** | On | Lets you type `cancel dentist` or `move dentist to friday`. |
+| **Typed commands for held tasks** | Off for new installs; earlier installs keep it on | Lets you type `cancel dentist` or `move dentist to friday`. |
 | **Guess high priority from words** | Off | Tasks with words such as rent, tax, passport or urgent get high priority, unless you set one. |
 | **Move new checkboxes to the queue** | On | Moves new tasks to the task file. Indented ones stay. |
 | **Capture from folders** | Empty | Where new checkboxes are read. See below. |

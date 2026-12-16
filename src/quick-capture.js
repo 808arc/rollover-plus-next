@@ -2,13 +2,14 @@
 import { Modal, moment } from "obsidian";
 import { isoOf } from "./defaults";
 import { parseLine } from "./markdown";
-import { detectCommand, matchTask } from "./commands";
+import { detectCommand } from "./commands";
 
 class CaptureModal extends Modal {
-  constructor(app, onSubmit) { super(app); this.onSubmit = onSubmit; }
+  constructor(app, onSubmit, value = "") { super(app); this.onSubmit = onSubmit; this.value = value; }
   onOpen() {
     this.titleEl?.setText("Quick capture task");
     const input = this.contentEl.createEl("input", { type: "text", cls: "rp-capture", attr: { placeholder: "Call Anna tomorrow !!", "aria-label": "Task", enterkeyhint: "done" } });
+    input.value = this.value;
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
@@ -24,8 +25,12 @@ export const withQuickCapture = (Base) => class extends Base {
   registerQuickCapture() {
     this.addCommand({
       id: "quick-capture", name: "Quick capture task",
-      callback: () => new CaptureModal(this.app, (text) => void this.run("Quick capture", () => this.quickCapture(text))).open(),
+      callback: () => this.openQuickCapture(),
     });
+  }
+
+  openQuickCapture(value = "") {
+    new CaptureModal(this.app, (text) => void this.run("Quick capture", () => this.quickCapture(text)), value).open();
   }
 
   // Reads the same dates, priorities, commas and commands as a checkbox typed in a note.
@@ -34,7 +39,8 @@ export const withQuickCapture = (Base) => class extends Base {
     const text = raw.replace(/^\s*(?:[-*+]\s+)?(?:\[.?\]\s+)?/u, "").trim();
     if (!text) return;
     const command = s.futureCommands && detectCommand(text, today, s.dateLanguages);
-    const target = command && matchTask(command.query, await this.heldTasks());
+    const { target, asked } = command ? await this.commandTarget(command, await this.heldTasks()) : {};
+    if (asked && !target) return this.openQuickCapture(raw); // the list was closed: the typed text comes back, as in a note
     if (target) {
       const change = await this.editLine(target.file, target, [this.commandLine(target, command)]);
       if (change) this.commandDone(target, command, [change]);
