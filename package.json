@@ -9,6 +9,7 @@
     "build": "node build.mjs",
     "test": "node test/run.js",
     "gate": "node tools/gate.js",
+    "test-vault": "node tools/test-vault.mjs",
     "lint": "eslint src manifest.json --max-warnings 0",
     "check": "npm run build && git diff --exit-code -- main.js && npm test"
   },
