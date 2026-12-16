@@ -14,6 +14,7 @@ import { withNotes } from "./notes";
 import { withRollover } from "./rollover";
 import { withHistory, winId } from "./history";
 import { withSync, mergeState } from "./sync";
+import { withDevice } from "./device";
 import { blockGuard, leaveBlock } from "./block-guard";
 import { withQueue } from "./queue";
 import { withFullList } from "./full-list";
@@ -33,7 +34,7 @@ import { detectCommand, matchTask, matchTasks } from "./commands";
 import { LLM, PROVIDERS, short } from "./llm";
 import { RolloverSettingTab } from "./settings";
 
-class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withRollover(withNotes(Plugin)))))))))))))) {
+class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHistory(withGraphNames(withRegenerate(withTagEdits(withGraph(withCapture(withFullList(withQueue(withHistory(withSync(withDevice(withRollover(withNotes(Plugin))))))))))))))) {
   async onload() {
     const data = await this.loadData(); // null: a new install, no data.json yet
     const { _state, features, ...saved } = data || {};
@@ -49,9 +50,10 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     }
     this.state = { skips: {}, wins: [], events: [], links: {}, topics: {}, names: {}, pairs: {}, ..._state };
     for (const w of this.state.wins) w.id ||= winId(); // 5.x wins had no id
+    this.loadDevice(saved, PROVIDERS[this.settings.llmProvider]?.endpoint); // the LLM command, address and key: this device's own; only the chosen provider's address is trusted unasked
     this.savedSettings = structuredClone(this.settings);
     this.restoreLocal();
-    this.llm = new LLM(() => this.settings);
+    this.llm = new LLM(() => this.settings, { allowProgram: (file) => this.allowProgram(file), confirmEndpoint: () => this.confirmEndpoint() });
     this.renderers = new Set();
     this.winLists = new Map(); // list element → how to draw it
     this.winTurn = 0;
