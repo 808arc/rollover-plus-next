@@ -11,7 +11,7 @@ export function pick(app, items, placeholder, create = () => null) {
       }
       renderSuggestion(item, el) { el.setText(item.text); }
       onChooseSuggestion(item) { resolve(item); }
-      onClose() { setTimeout(() => resolve(null), 0); } // Obsidian closes before it reports the choice
+      onClose() { window.setTimeout(() => resolve(null), 0); } // Obsidian closes before it reports the choice
     }
     const modal = new Picker(app);
     modal.setPlaceholder(placeholder);

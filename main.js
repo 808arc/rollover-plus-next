@@ -1286,9 +1286,9 @@ var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 function within(ms, promise) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer after ${ms / 1e3} s`)), ms);
+    timer = window.setTimeout(() => reject(new Error(`no answer after ${ms / 1e3} s`)), ms);
   });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, late]).finally(() => window.clearTimeout(timer));
 }
 var LLM = class {
   constructor(settings, device = {}) {
@@ -1301,7 +1301,7 @@ var LLM = class {
     this.pausedUntil = 0;
   }
   sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
   get enabled() {
     const s = this.settings();
@@ -1553,7 +1553,7 @@ var withSync = (Base) => class extends Base {
     }
   }
   save() {
-    clearTimeout(this.saveTimer);
+    window.clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
     const local = this.keepDevice();
@@ -1576,8 +1576,8 @@ var withSync = (Base) => class extends Base {
     }
   }
   saveSoon() {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.save(), 1e3);
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => void this.save(), 1e3);
   }
   stateChanged() {
     this.saveSoon();
@@ -1825,7 +1825,7 @@ function attachDrag(item, ignore, onDrop, onCancel) {
     } catch {
     }
     const scroller = scrollerOf(item.parentElement);
-    timer = scroller && setInterval(() => {
+    timer = scroller && window.setInterval(() => {
       const r = scroller.getBoundingClientRect();
       const by = y < r.top + EDGE ? -3 : y > r.bottom - EDGE ? 3 : 0;
       if (by) {
@@ -1835,8 +1835,8 @@ function attachDrag(item, ignore, onDrop, onCancel) {
     }, 16);
   };
   const end = (dropped) => {
-    clearTimeout(hold);
-    clearInterval(timer);
+    window.clearTimeout(hold);
+    window.clearInterval(timer);
     start = null;
     if (!dragging) return;
     dragging = false;
@@ -1846,7 +1846,7 @@ function attachDrag(item, ignore, onDrop, onCancel) {
       e.preventDefault();
     };
     item.addEventListener("click", stop, true);
-    setTimeout(() => item.removeEventListener("click", stop, true), 0);
+    window.setTimeout(() => item.removeEventListener("click", stop, true), 0);
     if (dropped && [...item.parentElement.children].some((el, i) => el !== before[i])) onDrop();
     else onCancel();
   };
@@ -1854,7 +1854,7 @@ function attachDrag(item, ignore, onDrop, onCancel) {
     if (e.button > 0 || e.target.closest(ignore)) return;
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     y = e.clientY;
-    if (e.pointerType === "touch") hold = setTimeout(() => start && begin(), HOLD);
+    if (e.pointerType === "touch") hold = window.setTimeout(() => start && begin(), HOLD);
   });
   item.addEventListener("pointermove", (e) => {
     if (!start) return;
@@ -1862,7 +1862,7 @@ function attachDrag(item, ignore, onDrop, onCancel) {
     if (!dragging) {
       if (e.pointerType === "touch") {
         if (dx > 8 || dy > 8) {
-          clearTimeout(hold);
+          window.clearTimeout(hold);
           start = null;
         }
         return;
@@ -2337,17 +2337,15 @@ var withQueue = (Base) => class extends Base {
       if (!horizontal && Math.abs(x) > 14 && Math.abs(x) > Math.abs(y) * 1.3) horizontal = true;
       if (!horizontal) return;
       dx = Math.max(-100, Math.min(100, x));
-      el.style.transform = `translateX(${dx}px)`;
-      el.style.opacity = String(1 - Math.abs(dx) / 160);
+      el.style.setProperty("--rp-swipe-x", `${dx}px`);
+      el.style.setProperty("--rp-swipe-opacity", String(1 - Math.abs(dx) / 160));
+      el.addClass("rp-swiping");
     });
     const end = () => {
       if (!active) return;
       active = false;
       if (horizontal && Math.abs(dx) > 55) onSwipe();
-      else {
-        el.style.transform = "";
-        el.style.opacity = "";
-      }
+      else el.removeClass("rp-swiping");
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
@@ -2551,7 +2549,7 @@ function pick(app, items, placeholder, create = () => null) {
         resolve(item);
       }
       onClose() {
-        setTimeout(() => resolve(null), 0);
+        window.setTimeout(() => resolve(null), 0);
       }
       // Obsidian closes before it reports the choice
     }
@@ -2582,10 +2580,10 @@ var withCapture = (Base) => class extends Base {
           resolve();
         };
       });
-      setTimeout(this.releaseEnter, 400);
+      window.setTimeout(this.releaseEnter, 400);
     }, { capture: true });
     this.registerDomEvent(document, "keyup", (e) => {
-      if (e.key === "Enter" && this.releaseEnter) setTimeout(this.releaseEnter, 0);
+      if (e.key === "Enter" && this.releaseEnter) window.setTimeout(this.releaseEnter, 0);
     });
   }
   queueCapture(editor, file, n, info) {
@@ -2670,8 +2668,8 @@ ${t.key}` : t.key;
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
     this.trackFresh(editor, info, cursor.line, added);
-    clearTimeout(this.scanTimer);
-    this.scanTimer = setTimeout(() => {
+    window.clearTimeout(this.scanTimer);
+    this.scanTimer = window.setTimeout(() => {
       if (info.file?.path === file.path) void this.scanCompletions(editor, file);
     }, 500);
   }
@@ -3631,7 +3629,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
   // Redraws, and warms the layout up to `heat` first (0 = draw once). The loop stops by itself when it has cooled down.
   kick(heat) {
     this.heat = Math.max(this.heat, heat);
-    if (!this.raf) this.raf = requestAnimationFrame(() => this.tick());
+    if (!this.raf) this.raf = window.requestAnimationFrame(() => this.tick());
   }
   tick() {
     this.raf = null;
@@ -3728,7 +3726,7 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
       taken.push(box);
       ctx.fillText(text, box.x, p.y + 3);
     }
-    if (moving) this.raf = requestAnimationFrame(() => this.tick());
+    if (moving) this.raf = window.requestAnimationFrame(() => this.tick());
   }
 };
 
@@ -4102,11 +4100,11 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
   // Saved once typing pauses, not per letter: half a path must not be used as a path.
   saveLater(key, value) {
     this.typed[key] = value;
-    clearTimeout(this.typedTimer);
-    this.typedTimer = setTimeout(() => void this.saveTyped(), 800);
+    window.clearTimeout(this.typedTimer);
+    this.typedTimer = window.setTimeout(() => void this.saveTyped(), 800);
   }
   async saveTyped() {
-    clearTimeout(this.typedTimer);
+    window.clearTimeout(this.typedTimer);
     if (!Object.keys(this.typed).length) return;
     Object.assign(this.plugin.settings, this.typed);
     this.typed = {};
@@ -4354,10 +4352,10 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
         b.setButtonText("Clear");
       };
       if (!armed) {
-        armed = setTimeout(reset, 3e3);
+        armed = window.setTimeout(reset, 3e3);
         return b.setButtonText("Click again to clear");
       }
-      clearTimeout(armed);
+      window.clearTimeout(armed);
       reset();
       await this.plugin.clearLog();
     }));
@@ -4416,7 +4414,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.registerCapture();
     this.registerEditorExtension?.(blockGuard());
     for (const event of ["file-open", "layout-change"]) {
-      this.registerEvent(this.app.workspace.on(event, () => setTimeout(() => {
+      this.registerEvent(this.app.workspace.on(event, () => window.setTimeout(() => {
         try {
           leaveBlock(this.app.workspace.activeEditor?.editor?.cm);
         } catch {
@@ -4425,8 +4423,8 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     }
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.renderers.size || file.path !== this.dailyNote((0, import_obsidian20.moment)())?.path && file.path !== this.taskFilePath()) return;
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = setTimeout(() => this.refresh(), 300);
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = window.setTimeout(() => this.refresh(), 300);
     }));
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, info) => {
       if (!info?.file || !this.selectedBlocks(editor).length) return;
@@ -4457,7 +4455,7 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.registerGraph();
   }
   onunload() {
-    clearTimeout(this.refreshTimer);
+    window.clearTimeout(this.refreshTimer);
     if (this.saveTimer) void this.save();
   }
   // One rollover-type operation at a time; failures end in a notice.

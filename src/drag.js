@@ -23,15 +23,15 @@ export function attachDrag(item, ignore, onDrop, onCancel) {
     window.getSelection?.()?.removeAllRanges();
     try { item.setPointerCapture?.(start.id); } catch { /* the pointer is gone already */ }
     const scroller = scrollerOf(item.parentElement);
-    timer = scroller && setInterval(() => {
+    timer = scroller && window.setInterval(() => {
       const r = scroller.getBoundingClientRect();
       const by = y < r.top + EDGE ? -3 : y > r.bottom - EDGE ? 3 : 0;
       if (by) { scroller.scrollTop += by; place(); }
     }, 16);
   };
   const end = (dropped) => {
-    clearTimeout(hold);
-    clearInterval(timer);
+    window.clearTimeout(hold);
+    window.clearInterval(timer);
     start = null;
     if (!dragging) return;
     dragging = false;
@@ -39,7 +39,7 @@ export function attachDrag(item, ignore, onDrop, onCancel) {
     // The click that ends a drag must not open the text for editing.
     const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
     item.addEventListener("click", stop, true);
-    setTimeout(() => item.removeEventListener("click", stop, true), 0);
+    window.setTimeout(() => item.removeEventListener("click", stop, true), 0);
     if (dropped && [...item.parentElement.children].some((el, i) => el !== before[i])) onDrop();
     else onCancel();
   };
@@ -47,13 +47,13 @@ export function attachDrag(item, ignore, onDrop, onCancel) {
     if (e.button > 0 || e.target.closest(ignore)) return;
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     y = e.clientY;
-    if (e.pointerType === "touch") hold = setTimeout(() => start && begin(), HOLD);
+    if (e.pointerType === "touch") hold = window.setTimeout(() => start && begin(), HOLD);
   });
   item.addEventListener("pointermove", (e) => {
     if (!start) return;
     const dx = Math.abs(e.clientX - start.x), dy = Math.abs(e.clientY - start.y);
     if (!dragging) {
-      if (e.pointerType === "touch") { if (dx > 8 || dy > 8) { clearTimeout(hold); start = null; } return; } // a scroll or a swipe
+      if (e.pointerType === "touch") { if (dx > 8 || dy > 8) { window.clearTimeout(hold); start = null; } return; } // a scroll or a swipe
       if (dy < 6 || dy < dx) return;
       begin();
     }

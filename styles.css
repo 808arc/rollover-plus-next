@@ -31,6 +31,7 @@
 .rp-dash .rp-drop:hover, .rp-dash .rp-drop:focus-visible { color: var(--text-error); }
 @media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; opacity: 1; --icon-size: 18px; } } /* no hover to bring them up */
 .rp-item { touch-action: pan-y; }
+.rp-swiping { transform: translateX(var(--rp-swipe-x)); opacity: var(--rp-swipe-opacity); } /* follows the finger while a task is swiped */
 .rp-head button:first-of-type { margin-left: auto; }
 .rp-dash .rp-sort, .rp-dash .rp-sort:hover, .rp-dash .rp-timer, .rp-dash .rp-timer:hover { background: none; box-shadow: none; }
 .rp-dash .rp-sort { font-size: var(--font-ui-medium); font-weight: var(--font-bold); }
