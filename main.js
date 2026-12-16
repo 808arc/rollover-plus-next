@@ -1945,8 +1945,21 @@ function pressable(el, kind) {
   return el;
 }
 function noClickFocus(el) {
-  el.addEventListener("mousedown", (e) => {
-    if (!el.matches(EDITING)) e.preventDefault();
+  let before = null;
+  const back = () => {
+    const doc = el.ownerDocument;
+    if (!before || doc.activeElement !== el) return;
+    const outside2 = before.isConnected && before !== doc.body && !el.closest(".rp-dash")?.contains(before);
+    if (outside2) before.focus({ preventScroll: true });
+    else el.blur();
+    before = null;
+  };
+  el.addEventListener("pointerdown", () => {
+    before = el.ownerDocument.activeElement;
+    el.ownerDocument.addEventListener("pointerup", back, { once: true });
+  });
+  el.addEventListener("click", (e) => {
+    if (e.detail) back();
   });
   return el;
 }

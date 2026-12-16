@@ -36,10 +36,24 @@ export function pressable(el, kind) {
   return el;
 }
 
-// A row or title that Tab can reach still takes no focus from the note when it is clicked, as before.
-// While a title is being edited, a click places the caret.
+// A row or title that Tab can reach keeps no focus from a click or a tap, as before it could be reached: the focus goes
+// back to what had it (the note), or nowhere if that was in the block. Mousedown is not cancelled, so text can still be
+// selected, and a title being edited still blurs and saves. A title that a click starts editing keeps its focus.
 export function noClickFocus(el) {
-  el.addEventListener("mousedown", (e) => { if (!el.matches(EDITING)) e.preventDefault(); });
+  let before = null;
+  const back = () => {
+    const doc = el.ownerDocument;
+    if (!before || doc.activeElement !== el) return;
+    const outside = before.isConnected && before !== doc.body && !el.closest(".rp-dash")?.contains(before);
+    if (outside) before.focus({ preventScroll: true });
+    else el.blur();
+    before = null;
+  };
+  el.addEventListener("pointerdown", () => {
+    before = el.ownerDocument.activeElement;
+    el.ownerDocument.addEventListener("pointerup", back, { once: true }); // a mouse focuses on mousedown
+  });
+  el.addEventListener("click", (e) => { if (e.detail) back(); }); // a tap focuses after pointerup; a key press has detail 0
   return el;
 }
 

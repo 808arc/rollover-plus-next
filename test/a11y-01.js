@@ -291,27 +291,60 @@ const BEFORE = `div
     assert.ok(!el.contains(document.activeElement), "nothing focused after a mouse edit");
   });
 
-  await t("A11Y-01: a click on a win row or a title takes no focus from the note", async () => {
-    const { el, plugin } = await setup();
-    const editor = document.body.createEl("textarea");
-    editor.focus();
-    const down = (target) => {
-      const e = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  // What a browser does on a click: pointerdown, mousedown (which focuses a focusable target), pointerup, click.
+  const clickLikeBrowser = (target, focusTarget = target) => {
+    const ev = (type, Kind = window.MouseEvent) => {
+      const e = new Kind(type, { bubbles: true, cancelable: true, detail: 1 });
       target.dispatchEvent(e);
       return e;
     };
-    const row = el.querySelector(".rp-win"), text = el.querySelector(".rp-row .rp-text");
-    assert.ok(down(row).defaultPrevented, "win row");
-    assert.ok(down(row.querySelector(".rp-text")).defaultPrevented, "text in a win row");
-    assert.ok(down(text).defaultPrevented, "title");
-    row.click();
+    ev("pointerdown");
+    const down = ev("mousedown");
+    if (!down.defaultPrevented) focusTarget.focus();
+    ev("pointerup");
+    ev("click");
+    return down;
+  };
+
+  await t("A11Y-01: a click on a win row or a title gives the focus back to the note", async () => {
+    const { el, plugin } = await setup();
+    const editor = document.body.createEl("textarea");
+    editor.focus();
+    const row = el.querySelector(".rp-win");
+    const down = clickLikeBrowser(row);
+    assert.ok(!down.defaultPrevented, "mousedown is not cancelled: text can still be selected");
+    assert.strictEqual(document.activeElement, editor, "the note has the focus again");
     await tick(80);
     assert.strictEqual(plugin.focusedWin, "ks", "the click still opens the win");
-    assert.strictEqual(document.activeElement, editor, "the note keeps the focus");
-    text.click(); // starts the edit: now a click places the caret
-    assert.strictEqual(text.getAttribute("contenteditable"), "true");
-    assert.ok(!down(text).defaultPrevented, "caret can be placed while editing");
+    editor.focus();
+    const text = el.querySelector(".rp-row .rp-text");
+    clickLikeBrowser(text);
+    assert.strictEqual(text.getAttribute("contenteditable"), "true", "the click starts the edit");
+    assert.strictEqual(document.activeElement, text, "the title being edited keeps the focus");
     editor.remove();
+  });
+
+  await t("A11Y-01: a click on a win while a title is edited saves the title and opens the win", async () => {
+    const { el, plugin, file } = await setup();
+    const text = el.querySelector(".rp-row .rp-text");
+    text.click();
+    text.focus();
+    text.textContent = "alpha saved";
+    const row = el.querySelector(".rp-win");
+    const down = clickLikeBrowser(row);
+    assert.ok(!down.defaultPrevented, "mousedown is not cancelled");
+    await tick(120);
+    assert.match(file(), /^- \[ \] alpha saved$/m);
+    assert.strictEqual(plugin.focusedWin, "ks");
+    assert.ok(el.querySelector(".rp-list.is-focus"), "the win is open");
+  });
+
+  await t("A11Y-01: Enter on a win row is not undone by the click focus rule", async () => {
+    const { el } = await setup();
+    el.querySelector(".rp-win").focus();
+    press(document.activeElement);
+    await tick(80);
+    assert.ok(document.activeElement.matches(".rp-win"), "keyboard focus stays on the row");
   });
 
   await t("A11Y-01: the subtask count keeps the focus when it opens and closes", async () => {
