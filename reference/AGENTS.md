@@ -4,6 +4,13 @@ Read this before you change anything in this repository. It describes how the re
 
 Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2 step list in `docs/ROADMAP.md`), this file wins. Those stay as the record of the 5.2 rewrite.
 
+## Terms
+
+| Term | Rule |
+|---|---|
+| **Inbox** | The list in the daily-note block (old name: Queue). Write Inbox in UI text, docs, issues and PRs. Code identifiers (`queue.js`, `moveToQueue`, `queueSort`) and saved setting keys stay as they are; renaming saved keys needs a migration |
+| **Tasks plugin** | The task-format authority: use its Dataview fields (`[id:: ]`, `[dependsOn:: ]`, dates, priority) and its `apiV1` where present (`src/tasks-plugin.js`); do not invent parallel fields |
+
 ## 1. Repository map
 
 | Path | What it is | May you edit it? |
@@ -35,9 +42,9 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | `src/device.js` | What only this device decides: LLM address and per-provider keys (`DEVICE_ONLY`, `RETIRED`, `keyFor`, migrations) |
 | `src/endpoint.js` | `checkEndpoint`: where an LLM request may go (https, or http to loopback only) |
 | `src/llm.js` | LLM providers and requests; every failure returns null |
-| `src/block-guard.js` | Keeps the Queue/Wins block from being edited in Live Preview |
+| `src/block-guard.js` | Keeps the Inbox/Wins block from being edited in Live Preview |
 | `src/tasks-plugin.js` | Finishing a task through the Tasks plugin |
-| `src/queue.js` | Queue/Wins block, editing a title in it |
+| `src/queue.js` | Inbox/Wins block, editing a title in it |
 | `src/full-list.js` | All tasks or all wins in a window (what `+N` opens) |
 | `src/drag.js` | Moving a row up or down: mouse at once, touch after holding |
 | `src/sand-timer.js` | The drawn hourglass at the top of Wins |
