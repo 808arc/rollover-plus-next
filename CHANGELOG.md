@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- With **Drop** off, the round arrow at the top of the Inbox (**Later for all shown**) stood one button left of each task's **Later**. It now stands right above them. `+N` moves to its left in that case.
+
 ## 5.6.2
 
 ### Changed
