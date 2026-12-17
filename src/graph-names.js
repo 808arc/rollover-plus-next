@@ -38,12 +38,12 @@ export const withGraphNames = (Base) => class extends Base {
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
-      const { cleared } = this.state, list = [...words];
+      const mark = this.graphMark(), list = [...words]; // dropped after Clear log or Go back
       let renamed = 0;
       const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
         const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
         const names = await this.llm.translate(part.map(([id, word]) => (id.startsWith("action:") ? `${word} (verb)` : word)), language);
-        if (this.state.cleared !== cleared) return;
+        if (this.graphMark() !== mark) return;
         names.forEach((name, n) => {
           if (!name) return;
           this.state.names[`${language.toLowerCase()}|${part[n][0]}`] = { name, at: Date.now() };

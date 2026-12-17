@@ -3323,12 +3323,15 @@ ${t.key}` : t.key;
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
+    const mark = this.graphMark();
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
-    this.learn(task.key, label, label.topics);
-    void this.renameGraph();
-    void this.checkDuplicates();
-    this.saveSoon();
+    if (this.graphMark() === mark) {
+      this.learn(task.key, label, label.topics);
+      void this.renameGraph();
+      void this.checkDuplicates();
+      this.saveSoon();
+    }
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
@@ -4554,26 +4557,32 @@ async function runParallel(jobs, limit, onDone = () => {
 }
 var withRegenerate = (Base) => class extends Base {
   // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
-  // what the user corrected (`fixed`) always stays.
+  // what the user corrected (`fixed`) always stays. So does the place of every subject a hand-placed one sits under
+  // or was merged into: moving that would move the user's subject too.
   learn(key, { area, spends, subjects, action = null, short: short2 = "" }, topics, related = [], since = 0) {
     const at = Date.now();
     const { links, topics: known } = this.state;
+    const pinned = new Set(Object.keys(known).filter((id) => known[id].fixed).flatMap((id) => topicPath(id, known)?.chain || []));
     for (const [id, t] of Object.entries(topics)) {
       const old = Object.hasOwn(known, id) ? known[id] : null;
       const orphan = old && !old.parent && t.parent;
-      if (old && old.at >= since && !orphan) continue;
+      if (old && (old.at >= since && !orphan || pinned.has(id))) continue;
       const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
       known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
     }
     const fixed = Object.hasOwn(links, key) && links[key].fixed;
     links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), action, short: short2, related, at, ...fixed && { fixed } };
   }
+  // Changes when the log is cleared or an earlier graph is brought back: an answer asked for before is then dropped.
+  graphMark() {
+    return `${this.state.cleared || 0}|${this.state.graphReset || 0}`;
+  }
   // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
-  async describeWins(wins, cleared = this.state.cleared) {
+  async describeWins(wins, cleared = this.graphMark()) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
     const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
-    if (!answers || this.state.cleared !== cleared) return false;
+    if (!answers || this.graphMark() !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
       if (!outcome && !buff) return;
@@ -4590,7 +4599,7 @@ var withRegenerate = (Base) => class extends Base {
   }
   async connectTasks(tasks, from, size, cleared, since) {
     const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
-    if (!answers || this.state.cleared !== cleared) return false;
+    if (!answers || this.graphMark() !== cleared) return false;
     answers.tasks.forEach((a, i) => {
       if (!a) return;
       const { key } = tasks[from + i];
@@ -4618,9 +4627,9 @@ var withRegenerate = (Base) => class extends Base {
       await this.commitGraph("before regenerating");
       const { list, tags, wins } = this.regenPlan(options);
       const since = options.all && !options.keys ? Date.now() : 0;
-      const { cleared } = this.state;
+      const cleared = this.graphMark();
       const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
-      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
+      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.graphMark() === cleared && this.describeWins(c, cleared));
       const all = connect.length + describe.length;
       if (!all) return new import_obsidian17.Notice("Nothing to regenerate.");
       onProgress?.(0, all);
@@ -4667,12 +4676,12 @@ var withGraphNames = (Base) => class extends Base {
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
-      const { cleared } = this.state, list = [...words3];
+      const mark = this.graphMark(), list = [...words3];
       let renamed = 0;
       const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
         const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
         const names = await this.llm.translate(part.map(([id, word]) => id.startsWith("action:") ? `${word} (verb)` : word), language);
-        if (this.state.cleared !== cleared) return;
+        if (this.graphMark() !== mark) return;
         names.forEach((name, n) => {
           if (!name) return;
           this.state.names[`${language.toLowerCase()}|${part[n][0]}`] = { name, at: Date.now() };
