@@ -2106,20 +2106,20 @@ var withHistory = (Base) => class extends Base {
 // src/block-guard.js
 var import_state = require("@codemirror/state");
 var import_obsidian9 = require("obsidian");
-var OPEN = /^```rollover-plus\s*$/;
+var OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?![\w/+#-])[^`]*$/;
 var INSIDE = /^\s*(limit:.*)?$/i;
-var CLOSE = /^```\s*$/;
+var CLOSE = /^( {0,3}(?:~~~+|```+)) *$/;
 var REACH = 20;
 function blockAt(doc, pos) {
   const at = doc.lineAt(pos).number;
-  let top = at;
-  for (; !OPEN.test(doc.line(top).text); top--) {
+  let top = at, fence;
+  for (; !(fence = OPEN.exec(doc.line(top).text)?.[1]); top--) {
     const { text } = doc.line(top);
     if (top === 1 || at - top > REACH || !(INSIDE.test(text) || top === at && CLOSE.test(text))) return null;
   }
   for (let n = top + 1; n <= doc.lines && n - top <= REACH; n++) {
     const { text, to } = doc.line(n);
-    if (CLOSE.test(text)) return n >= at ? { from: doc.line(top).from, to } : null;
+    if (CLOSE.exec(text)?.[1].startsWith(fence)) return n >= at ? { from: doc.line(top).from, to } : null;
     if (!INSIDE.test(text)) return null;
   }
   return null;

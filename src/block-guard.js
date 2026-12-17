@@ -3,22 +3,24 @@
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { editorLivePreviewField } from "obsidian";
 
-const OPEN = /^```rollover-plus\s*$/;
+// The fences Obsidian's Live Preview renders: three or more ` or ~. The closing one starts with the same
+// indent and characters as the opening one, and may be longer.
+const OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?![\w/+#-])[^`]*$/;
 const INSIDE = /^\s*(limit:.*)?$/i;
-const CLOSE = /^```\s*$/;
+const CLOSE = /^( {0,3}(?:~~~+|```+)) *$/;
 const REACH = 20; // a longer block is not ours
 
 // The closed block that contains or touches `pos`, as {from, to}, or null.
 export function blockAt(doc, pos) {
   const at = doc.lineAt(pos).number;
-  let top = at;
-  for (; !OPEN.test(doc.line(top).text); top--) {
+  let top = at, fence;
+  for (; !(fence = OPEN.exec(doc.line(top).text)?.[1]); top--) {
     const { text } = doc.line(top);
     if (top === 1 || at - top > REACH || !(INSIDE.test(text) || (top === at && CLOSE.test(text)))) return null;
   }
   for (let n = top + 1; n <= doc.lines && n - top <= REACH; n++) {
     const { text, to } = doc.line(n);
-    if (CLOSE.test(text)) return n >= at ? { from: doc.line(top).from, to } : null;
+    if (CLOSE.exec(text)?.[1].startsWith(fence)) return n >= at ? { from: doc.line(top).from, to } : null;
     if (!INSIDE.test(text)) return null;
   }
   return null;
