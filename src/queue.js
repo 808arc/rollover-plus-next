@@ -2,7 +2,7 @@
 import { Notice, moment, setIcon } from "obsidian";
 import { count, isoOf, stamp } from "./defaults";
 import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
-import { parseTokens } from "./dates";
+import { parseTokens, isIsoDate } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
 import { attachDrag } from "./drag";
@@ -257,7 +257,10 @@ export const withQueue = (Base) => class extends Base {
       else if (e.type === "edited" && typed.has(e.was)) typed.set(e.key, typed.get(e.was));
     }
     // A task nobody saw being typed counts as older than the others; new ones are added below, so its line decides.
-    const since = (t) => typed.get(t.key) || (CREATED.test(t.raw) ? moment(t.raw.match(CREATED)[1]).valueOf() : 0);
+    const since = (t) => {
+      const day = t.raw.match(CREATED)?.[1];
+      return typed.get(t.key) || (isIsoDate(day) ? moment(day).valueOf() : 0); // not a real date: as if without one
+    };
     const way = queueSort === "newest" ? -1 : 1;
     return (a, b) => put(a) - put(b) || way * (since(a) - since(b) || a.line - b.line);
   }

@@ -2,6 +2,7 @@
 
 import { AREAS, categorize, linkOf, subjectsOf, topicPath } from "./categories";
 import { stamp } from "./defaults";
+import { isIsoDate } from "./dates";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const JOINTS = ["", "-", "-", " ", ":"]; // 2020-10-10 14:38
@@ -96,7 +97,8 @@ function graphOf(events, wins, links, topics) {
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
-    const since = r.since || r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || r.firstSeen; // else the daily note it came from
+    const made = r.source?.match(/\d{4}-\d{2}-\d{2}/)?.[0]; // the daily note it came from
+    const since = r.since || (isIsoDate(made) ? made : r.firstSeen);
     Object.assign(r, { area, spends });
     const id = addNode(`task:${r.key}`, "Task", r.title, {
       status: r.status, firstSeen: r.firstSeen, created: r.created, completed: r.completed, rolled: r.rolled, skipped: r.skipped,
