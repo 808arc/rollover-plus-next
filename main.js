@@ -2217,6 +2217,8 @@ function attachDrag(item, ignore, onDrop, onCancel) {
     dragging = true;
     before = [...item.parentElement.children];
     item.addClass("is-dragging");
+    const typing = item.ownerDocument.activeElement;
+    if (typing !== item && item.contains(typing)) typing.blur();
     window.getSelection?.()?.removeAllRanges();
     try {
       item.setPointerCapture?.(start.id);
@@ -2329,8 +2331,10 @@ var ORDER_CAP = 500;
 var IN_BLOCK = 50;
 var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
-var EDITING = "[contenteditable='true']";
-var NO_GRAB = `input, button, .rp-text${EDITING}`;
+var EDITING = ".rp-text.is-editing";
+var NO_GRAB = `input, button, ${EDITING}`;
+var CANCELS = /* @__PURE__ */ new WeakMap();
+var cancelEdit = (text) => CANCELS.get(text)?.();
 var BUSY2 = `${EDITING}, .is-dragging, .rp-swipe-on`;
 var DECIDE = 12;
 var SIDEWAYS = 1.5;
@@ -2704,15 +2708,18 @@ var withQueue = (Base) => class extends Base {
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
-    if (onReroll) {
+    const reroll = () => {
       const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
       (0, import_obsidian10.setIcon)(b, "rotate-cw");
       b.onclick = onReroll;
-    }
+    };
+    const countFirst = onReroll && !this.settings.dropTasks;
+    if (onReroll && !countFirst) reroll();
     if (hidden > 0) {
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
       pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }), "more").onclick = () => this.openFullList(label);
     }
+    if (countFirst) reroll();
     return panel.createDiv({ cls: "rp-list" });
   }
   // `open` = its subtasks are shown, onFold = its count was clicked.
@@ -2739,12 +2746,8 @@ var withQueue = (Base) => class extends Base {
       const done = task.children.filter((c) => c.status !== "todo").length;
       this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
+    if (s.inlineEditing) this.attachEdit(text, file, task);
     const actions = row.createDiv({ cls: "rp-actions" });
-    if (s.inlineEditing) {
-      const b = pressable(actions.createEl("button", { cls: "clickable-icon rp-edit", attr: { "aria-label": `Edit ${task.title}` } }), "edit");
-      (0, import_obsidian10.setIcon)(b, "pencil");
-      this.attachEdit(item, text, b, file, task);
-    }
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
@@ -2779,78 +2782,48 @@ var withQueue = (Base) => class extends Base {
       onFold();
     };
   }
-  // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
-  // easily while scrolling. Enter saves and Escape cancels. Leaving the field saves, except for an edit begun by touch,
-  // where it is often a stray tap. After an edit begun from the edit button without a pointer (a key, or a screen
-  // reader's click) the focus goes back to that button; one begun with the mouse or a finger leaves no focus behind.
-  attachEdit(item, text, button, file, task) {
-    const editing = () => text.matches(EDITING);
-    let from = "key", pointer = null, ending = false;
+  // The task's text is editable where it stands (UX-15): a click or a tap places the caret, Tab reaches it.
+  // Enter or leaving the field saves, Escape restores; empty text is never saved. While it has the focus the block
+  // is not redrawn. After Enter from a keyboard or a mouse the focus comes back into the task's text; after a tap it
+  // does not, so a phone's keyboard goes away.
+  attachEdit(text, file, task) {
+    text.setAttribute("contenteditable", "true");
+    text.setAttribute("role", "textbox");
+    text.setAttribute("aria-label", `Edit ${task.title}`);
+    text.spellcheck = false;
+    let touch = false, stay = false;
+    text.addEventListener("pointerdown", (e) => {
+      touch = e.pointerType === "touch";
+    });
+    text.addEventListener("focus", () => text.addClass("is-editing"));
     const finish = (save) => {
-      if (!editing() || ending) return;
+      if (!text.matches(EDITING)) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
-      ending = true;
-      if (from === "key" && button.isConnected) button.focus();
-      else text.blur();
-      ending = false;
-      from = "key";
-      pointer = null;
-      for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
-      if (save && value && value !== task.title) void this.editTitle(file, task, value);
+      text.removeClass("is-editing");
+      if (!save || !value) text.textContent = task.title;
+      const changed = save && value && value !== task.title;
+      this.refocus = stay ? { key: task.key, at: Date.now() } : null;
+      stay = false;
+      if (text.ownerDocument.activeElement === text) text.blur();
+      if (changed) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (how) => {
-      if (editing()) return;
-      from = how;
-      text.setAttribute("contenteditable", "true");
-      text.setAttribute("role", "textbox");
-      text.setAttribute("aria-label", `Edit ${task.title}`);
-      text.focus();
-    };
-    button.addEventListener("pointerdown", (e) => {
-      pointer = e.pointerType || "mouse";
-    });
-    button.addEventListener("pointercancel", () => {
-      pointer = null;
-    });
-    button.addEventListener("keydown", () => {
-      pointer = null;
-    }, true);
-    button.addEventListener("blur", () => {
-      pointer = null;
-    });
-    button.onclick = (e) => {
-      e.stopPropagation();
-      const how = pointer || "key";
-      pointer = null;
-      start(how);
-    };
-    let down = null;
-    item.addEventListener("pointerdown", (e) => {
-      down = e.pointerType === "touch" && e.button <= 0 && text.contains(e.target) && !editing() ? { x: e.clientX, y: e.clientY, at: Date.now() } : null;
-    }, true);
-    item.addEventListener("pointermove", (e) => {
-      if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) down = null;
-    }, true);
-    item.addEventListener("pointerup", (e) => {
-      const held = down && Date.now() - down.at >= HOLD;
-      down = null;
-      if (!held) return;
-      e.preventDefault();
-      start("touch");
-    }, true);
-    item.addEventListener("pointercancel", () => {
-      down = null;
-    }, true);
-    item.addEventListener("contextmenu", (e) => {
-      if (down) e.preventDefault();
-    }, true);
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing || !editing() || e.key !== "Enter" && e.key !== "Escape") return;
+      if (e.isComposing || !text.matches(EDITING) || e.key !== "Enter" && e.key !== "Escape") return;
       e.preventDefault();
+      e.stopPropagation();
+      stay = !touch;
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(from !== "touch"));
+    text.addEventListener("blur", () => {
+      touch = false;
+      finish(true);
+    });
+    CANCELS.set(text, () => finish(false));
+    if (this.refocus?.key === task.key && Date.now() - this.refocus.at < SAID) {
+      this.refocus = null;
+      text.focus();
+    }
   }
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
   async editTitle(file, task, raw) {
@@ -2864,6 +2837,7 @@ var withQueue = (Base) => class extends Base {
     if (skips?.[task.key]) skips[key] = skips[task.key];
     if (this.unfolded.delete(task.key)) this.unfolded.add(key);
     if (this.focused === task.key) this.focused = key;
+    if (this.refocus?.key === task.key) this.refocus.key = key;
     const { order } = this.state;
     if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => k === task.key ? key : k), at: Date.now() };
     this.renameLinks(task.key, key);
@@ -3047,12 +3021,11 @@ var ListModal = class extends import_obsidian11.Modal {
     this.plugin.renderers.add(this.entry);
     void this.entry.fn();
   }
-  // Escape in a task's text ends the edit, not the window.
+  // Escape in a task's text restores it and ends the edit, not the window.
   close() {
     const text = this.contentEl.querySelector(EDITING);
     if (!text) return super.close();
-    text.removeAttribute("contenteditable");
-    void this.entry.fn();
+    cancelEdit(text);
   }
   onClose() {
     this.plugin.renderers.delete(this.entry);
