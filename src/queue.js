@@ -5,7 +5,7 @@ import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLi
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
-import { attachDrag, HOLD } from "./drag";
+import { attachDrag } from "./drag";
 import { GRAINS, sandTimer, still } from "./sand-timer";
 
 const EMPTY = "The Inbox is clear for today."; // a command found nothing to act on
@@ -19,8 +19,11 @@ const ORDER_CAP = 500;
 const IN_BLOCK = 50; // a block holds this many, scrolled; the window has all
 const SAID = 2500; // ms the new order is shown for
 const CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/; // written by the Tasks plugin
-export const EDITING = "[contenteditable='true']";
-const NO_GRAB = `input, button, .rp-text${EDITING}`; // the note around a block is editable too
+// A task's text is always editable (UX-15); it is being edited while it has the focus.
+export const EDITING = ".rp-text.is-editing";
+const NO_GRAB = `input, button, ${EDITING}`; // the note around a block is editable too
+const CANCELS = new WeakMap(); // text → what Escape does in it
+export const cancelEdit = (text) => CANCELS.get(text)?.();
 export const BUSY = `${EDITING}, .is-dragging, .rp-swipe-on`; // not redrawn until that ends
 // Swipe on a touch screen (UX-05), in px and ms.
 const DECIDE = 12, SIDEWAYS = 1.5, COMMIT = 48, SWIPE_MS = 600, SWIPE_MAX = 96, SCREEN_EDGE = 28;
@@ -440,12 +443,8 @@ export const withQueue = (Base) => class extends Base {
       const done = task.children.filter((c) => c.status !== "todo").length;
       this.foldButton(row, `${done}/${task.children.length}`, open, onFold);
     }
+    if (s.inlineEditing) this.attachEdit(text, file, task);
     const actions = row.createDiv({ cls: "rp-actions" });
-    if (s.inlineEditing) {
-      const b = pressable(actions.createEl("button", { cls: "clickable-icon rp-edit", attr: { "aria-label": `Edit ${task.title}` } }), "edit");
-      setIcon(b, "pencil");
-      this.attachEdit(item, text, b, file, task);
-    }
     const buttons = [
       s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)],
@@ -475,65 +474,43 @@ export const withQueue = (Base) => class extends Base {
     b.onclick = (e) => { e.stopPropagation(); onFold(); };
   }
 
-  // The edit button, or holding the text on a touch screen, starts an edit: a tap on the text does not, as it came too
-  // easily while scrolling. Enter saves and Escape cancels. Leaving the field saves, except for an edit begun by touch,
-  // where it is often a stray tap. After an edit begun from the edit button without a pointer (a key, or a screen
-  // reader's click) the focus goes back to that button; one begun with the mouse or a finger leaves no focus behind.
-  attachEdit(item, text, button, file, task) {
-    const editing = () => text.matches(EDITING);
-    let from = "key", pointer = null, ending = false; // from: "key", "mouse", "pen" or "touch"
+  // The task's text is editable where it stands (UX-15): a click or a tap places the caret, Tab reaches it.
+  // Enter or leaving the field saves, Escape restores; empty text is never saved. While it has the focus the block
+  // is not redrawn. After Enter from a keyboard or a mouse the focus comes back into the task's text; after a tap it
+  // does not, so a phone's keyboard goes away.
+  attachEdit(text, file, task) {
+    text.setAttribute("contenteditable", "true");
+    text.setAttribute("role", "textbox");
+    text.setAttribute("aria-label", `Edit ${task.title}`);
+    text.spellcheck = false;
+    let touch = false, stay = false;
+    text.addEventListener("pointerdown", (e) => { touch = e.pointerType === "touch"; });
+    text.addEventListener("focus", () => text.addClass("is-editing"));
     const finish = (save) => {
-      if (!editing() || ending) return;
+      if (!text.matches(EDITING)) return;
       const value = text.textContent.replace(/\s+/g, " ").trim();
-      ending = true; // the blur below is this ending, not a second one
-      if (from === "key" && button.isConnected) button.focus();
-      else text.blur(); // while the text can still have the focus
-      ending = false;
-      from = "key"; pointer = null; // the next edit starts afresh
-      for (const a of ["contenteditable", "role", "aria-label"]) text.removeAttribute(a);
-      if (save && value && value !== task.title) void this.editTitle(file, task, value);
+      text.removeClass("is-editing");
+      if (!save || !value) text.textContent = task.title;
+      const changed = save && value && value !== task.title;
+      this.refocus = stay ? { key: task.key, at: Date.now() } : null;
+      stay = false;
+      if (text.ownerDocument.activeElement === text) text.blur();
+      if (changed) void this.editTitle(file, task, value);
       else this.refresh();
     };
-    const start = (how) => {
-      if (editing()) return;
-      from = how;
-      text.setAttribute("contenteditable", "true");
-      text.setAttribute("role", "textbox");
-      text.setAttribute("aria-label", `Edit ${task.title}`);
-      text.focus();
-    };
-    // How the button was pressed: the pointer that went down on it, else a key or a screen reader (no pointer).
-    // A press that never became a click (a scroll that started on it, the focus going elsewhere) is forgotten.
-    button.addEventListener("pointerdown", (e) => { pointer = e.pointerType || "mouse"; });
-    button.addEventListener("pointercancel", () => { pointer = null; });
-    button.addEventListener("keydown", () => { pointer = null; }, true); // before pressable() clicks it
-    button.addEventListener("blur", () => { pointer = null; });
-    button.onclick = (e) => { e.stopPropagation(); const how = pointer || "key"; pointer = null; start(how); };
-    // A long-press: a finger held still on the text for HOLD ms, then lifted. Held and moved, it drags the task instead
-    // (src/drag.js lifts the row after the same hold). Listened to on the row in the capture phase, because a drag
-    // captures the pointer on the row and stops its moves from going further.
-    let down = null;
-    item.addEventListener("pointerdown", (e) => {
-      down = e.pointerType === "touch" && e.button <= 0 && text.contains(e.target) && !editing() ? { x: e.clientX, y: e.clientY, at: Date.now() } : null;
-    }, true);
-    item.addEventListener("pointermove", (e) => {
-      if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) down = null;
-    }, true);
-    item.addEventListener("pointerup", (e) => {
-      const held = down && Date.now() - down.at >= HOLD;
-      down = null;
-      if (!held) return;
-      e.preventDefault();
-      start("touch"); // here, not after a timer: a phone shows its keyboard only for a focus during the touch
-    }, true);
-    item.addEventListener("pointercancel", () => { down = null; }, true);
-    item.addEventListener("contextmenu", (e) => { if (down) e.preventDefault(); }, true); // Android's long-press menu
     text.addEventListener("keydown", (e) => {
-      if (e.isComposing || !editing() || (e.key !== "Enter" && e.key !== "Escape")) return;
+      if (e.isComposing || !text.matches(EDITING) || (e.key !== "Enter" && e.key !== "Escape")) return;
       e.preventDefault();
+      e.stopPropagation(); // not to the note around the block
+      stay = !touch;
       finish(e.key === "Enter");
     });
-    text.addEventListener("blur", () => finish(from !== "touch"));
+    text.addEventListener("blur", () => { touch = false; finish(true); });
+    CANCELS.set(text, () => finish(false));
+    if (this.refocus?.key === task.key && Date.now() - this.refocus.at < SAID) { // the task just saved by Enter
+      this.refocus = null;
+      text.focus();
+    }
   }
 
   // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
@@ -548,6 +525,7 @@ export const withQueue = (Base) => class extends Base {
     if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
     if (this.unfolded.delete(task.key)) this.unfolded.add(key);
     if (this.focused === task.key) this.focused = key;
+    if (this.refocus?.key === task.key) this.refocus.key = key;
     const { order } = this.state;
     if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => (k === task.key ? key : k)), at: Date.now() };
     this.renameLinks(task.key, key);
