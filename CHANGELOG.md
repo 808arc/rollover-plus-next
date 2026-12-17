@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Wins take turns one at a time.** Before, when not all wins fit, the whole list moved up by one on each turn, so every row changed. Now only one row changes per turn: the first, then the second, and so on, then the first again. Each time, the next win not on screen fades in, and the others stay where they are. The sand timer and the pause button work as before.
+
 ## 5.6.3
 
 ### Fixed

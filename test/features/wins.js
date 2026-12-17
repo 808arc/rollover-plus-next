@@ -19,16 +19,16 @@ run("features/wins", async (t) => {
       assert.strictEqual(names(), "k1,k2,k3,k4", "too early");
       const wait = (sec) => { plugin.winsTurnedAt = Date.now() - sec * 1000; plugin.autoTurnWins(); return names(); };
       assert.strictEqual(wait(29), "k1,k2,k3,k4", "too early");
-      assert.strictEqual(wait(30), "k2,k3,k4,k5", "one at a time");
-      assert.strictEqual(wait(30), "k3,k4,k5,k6");
-      assert.strictEqual(when()[3], old.format("D MMM"));
-      el.querySelectorAll(".rp-win")[3].click(); await tick();
+      assert.strictEqual(wait(30), "k5,k2,k3,k4", "one slot at a time (UX-17)");
+      assert.strictEqual(wait(30), "k5,k6,k3,k4");
+      assert.strictEqual(when()[1], old.format("D MMM"));
+      el.querySelectorAll(".rp-win")[1].click(); await tick();
       assert.strictEqual(names(), "k6", "the others make room");
       assert.strictEqual(el.querySelector(".rp-details").textContent, "First win of the day14:38", "its time, as the date is above");
       assert.strictEqual(wait(60), "k6", "one is being read");
       el.querySelector(".rp-win").click(); await tick();
       plugin.settings.winSeconds = 0;
-      assert.strictEqual(wait(60), "k3,k4,k5,k6", "switched off");
+      assert.strictEqual(wait(60), "k5,k6,k3,k4", "switched off");
       await tickBox(el.querySelector(".rp-row input")); await tick();
       assert.ok(names().startsWith("a,k1"), names());
     } finally { restore(); }
@@ -152,7 +152,7 @@ run("features/wins", async (t) => {
     assert.ok(plugin.winsTurnedAt - was >= 1000, "time stands still while a win is open");
     el.querySelector(".rp-win").click(); await tick();
     plugin.winsTurnedAt = 0; plugin.autoTurnWins();
-    assert.ok(shown().startsWith("k2,k3"), shown());
+    assert.ok(shown().startsWith("k5,k2,k3,k4"), shown()); // one slot turned (UX-17)
     assert.strictEqual(fallen(), 0, "turned over");
     plugin.settings.winSeconds = 0; plugin.refresh(); await tick();
     assert.strictEqual(el.querySelector(".rp-timer"), null);
@@ -160,7 +160,7 @@ run("features/wins", async (t) => {
   // jsdom cannot animate, so without this stub the wins change without the movement.
   const animated = async (fn) => {
     const { prototype } = window.Element, runs = [];
-    prototype.animate = function () { const run = { el: this }; runs.push(run); return run; };
+    prototype.animate = function () { const run = { el: this, cancel() {} }; runs.push(run); return run; };
     try { await fn(() => runs.splice(0).filter((run) => run.el.matches(".rp-item"))); }
     finally { delete prototype.animate; }
   };
@@ -179,10 +179,10 @@ run("features/wins", async (t) => {
     const names = (block) => [...block.querySelectorAll(".rp-win .rp-text")].map((x) => x.textContent).join();
     plugin.winsTurnedAt = 0; plugin.autoTurnWins();
     const runs = moved();
-    assert.strictEqual(runs.length, 2, "one comes, one goes");
-    assert.ok(small.querySelector(".is-turning"));
-    runs[1].onfinish();
-    assert.deepStrictEqual([names(small), names(el), document.querySelector(".is-turning")], ["k1,k0", "k0,k1", null]);
+    assert.strictEqual(runs.length, 1, "the one in the slot fades out (UX-17)");
+    runs[0].onfinish();
+    assert.strictEqual(moved().length, 1, "the next one fades in");
+    assert.deepStrictEqual([names(small), names(el)], ["k1,k0", "k0,k1"]);
   }));
   await t("wins: they turn in a block with a limit above what it holds", () => animated(async (moved) => {
     const { plugin } = await setup("## Tasks\n" + "- [ ] a\n".repeat(60), someWins(70));
@@ -191,7 +191,7 @@ run("features/wins", async (t) => {
     const list = el.querySelectorAll(".rp-list")[1];
     plugin.winsTurnedAt = 0; plugin.autoTurnWins();
     moved().filter((run) => run.onfinish).forEach((run) => run.onfinish());
-    assert.deepStrictEqual([list.childElementCount, list.textContent.slice(0, 2), list.className], [50, "k1", "rp-list"]);
+    assert.deepStrictEqual([list.childElementCount, list.querySelector(".rp-win .rp-text").textContent, list.className], [50, "k50", "rp-list"]); // slot 1 took the next win (UX-17)
     assert.strictEqual(list.parentElement.querySelector(".rp-more").textContent, "+20", "those that are not in the block");
   }));
 });
