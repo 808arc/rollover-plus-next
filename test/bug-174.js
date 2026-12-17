@@ -1,7 +1,7 @@
 // BUG-174 (#174): "Improve the house: measure the area, order the carpet" must make a task with two subtasks on
 // every way in: typing in a note, quick capture and editing a task's text in the Inbox. English and Russian,
 // with and without trailing words or a trailing space.
-const { run, assert, setup, open, tick, NOTE, Plugin } = require("./features/_helpers");
+const { run, assert, setup, open, tick, TF, NOTE, Plugin } = require("./features/_helpers");
 
 const CASES = [
   ["Improve the house: measure the area, order the carpet", ["Improve the house", "measure the area", "order the carpet"]],
@@ -94,5 +94,17 @@ run("bug-174", async (t) => {
     await x.edit("Buy: eggs, milk");
     const made = x.plugin.state.events.filter((e) => e.type === "created" && e.parent === "buy").map((e) => e.key);
     assert.deepStrictEqual(made, ["eggs", "milk"]);
+  });
+  await t("BUG-174: Inbox edit puts the subtasks before a sibling task directly below, which stays a sibling", async () => {
+    const x = await inbox("## Tasks\n- [ ] Buy\n- [ ] other\n");
+    await x.edit("Buy: eggs, milk");
+    assert.strictEqual(x.tasks(), "## Tasks\n- [ ] Buy\n    - [ ] eggs\n    - [ ] milk\n- [ ] other\n");
+  });
+
+  await t("BUG-174: editing a subtask's text never splits it into subtasks of its own", async () => {
+    const x = await setup("## Tasks\n- [ ] Buy\n    - [ ] eggs\n");
+    const sub = Plugin.helpers.parseTasks(x.tasks(), "xX-")[0].children[0];
+    await x.plugin.editTitle(x.app.vault.getAbstractFileByPath(TF), sub, "Shop: eggs, milk");
+    assert.strictEqual(x.tasks(), "## Tasks\n- [ ] Buy\n    - [ ] Shop: eggs, milk\n");
   });
 });
