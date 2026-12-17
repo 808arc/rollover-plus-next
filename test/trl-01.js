@@ -98,6 +98,46 @@ run("trl-01", async (t) => {
     assert.ok(!g.edges.some((e) => e.type === "SAME_TASK" && [e.source, e.target].some((id) => id.startsWith("tag:private") || id === "tag:work")));
   });
 
+  // One task about #mom and #phone, with the given title: how many "Seen with" edges it makes.
+  const seenWith = (title, extra = {}) => {
+    const key = "k";
+    const g = buildGraph({ events: [{ ...ev(1, title, key), ...extra.ev }, ...(extra.events || [])], links: { [key]: { area: "Personal", spends: false, subjects: ["mom", "phone"], at: 1 }, ...extra.links }, topics: state().topics });
+    return g.edges.filter((e) => e.type === "SAME_TASK").length;
+  };
+
+  await t("private: the same tag rule as SEC-08, failing closed", () => {
+    assert.strictEqual(seenWith("call mom"), 1, "an ordinary task links its tags");
+    for (const title of ["call mom #private", "call mom #Private.", "call mom (#private)", "call mom,#private", "call mom \"#private\"", "#private call mom", "call mom [[x|#private]]", "call mom #private/family"]) {
+      assert.strictEqual(seenWith(title), 0, title);
+    }
+  });
+
+  await t("private: nested tags as SEC-08 decides: #private/x is private, #health/private and lookalikes are not", () => {
+    for (const title of ["call mom #health/private", "call mom #privately", "call mom #private-ish", "call mom a#private", "call mom x/#private", "call mom_#private"]) {
+      assert.ok(seenWith(title) > 0, title);
+    }
+  });
+
+  await t("private: a subtask of a #private task, at any depth, links no tags", () => {
+    const sub = (parent) => ({ ev: { parent }, events: [ev(0, "health #private", "top"), { ...ev(0, "middle", "mid"), parent: "top" }] });
+    assert.strictEqual(seenWith("call mom", sub("top")), 0, "subtask");
+    assert.strictEqual(seenWith("call mom", sub("mid")), 0, "subtask of a subtask");
+    assert.strictEqual(seenWith("call mom", { ev: { parent: "open" }, events: [ev(0, "plain", "open")] }), 1, "a subtask of an ordinary task");
+    const loop = { ev: { parent: "a" }, events: [{ ...ev(0, "a", "a"), parent: "b" }, { ...ev(0, "b", "b"), parent: "a" }] };
+    assert.strictEqual(seenWith("call mom", loop), 1, "a loop of parents ends");
+  });
+
+  await t("same task: a subject and its merged alias make no self link", () => {
+    const g = buildGraph({ events: [ev(1, "hug mom")], links: { "hug mom": { area: "Personal", spends: false, subjects: ["mom", "mama"], at: 1 } }, topics: state().topics });
+    assert.ok(!g.edges.some((e) => e.source === e.target), "self edge");
+    assert.ok(!g.edges.some((e) => e.type === "SAME_TASK"));
+  });
+
+  await t("area: an own #expenses tree alone still reaches Finances", () => {
+    const g = buildGraph({ events: [ev(1, "top up #expenses/phone")] });
+    assert.ok(has(g, "tag:expenses", "cat:Expenses", "SUBCATEGORY_OF") && has(g, "cat:Expenses", "cat:Finances", "SUBCATEGORY_OF"));
+  });
+
   await t("cache: a changed area shows at once (PRF-03 key covers it)", () => {
     const s = state(), one = buildGraph(s);
     s.topics.nana.area = "Personal";
