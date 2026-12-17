@@ -1,7 +1,7 @@
 {
   "id": "rollover-plus-next",
   "name": "Rollover Plus Next",
-  "version": "5.6.2",
+  "version": "5.6.3",
   "minAppVersion": "1.4.0",
   "description": "Roll unfinished tasks between daily notes, most important first. Scheduled tasks wait until they are due. Includes an Inbox and Wins block, typed dates and priorities, repeating tasks, an event log with a self-study graph, and an optional LLM.",
   "author": "Wren",
