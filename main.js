@@ -3543,6 +3543,18 @@ var import_obsidian15 = require("obsidian");
 // src/graph-data.js
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var JOINTS = ["", "-", "-", " ", ":"];
+var NO_AREA = "No area";
+var areaNamed = (name) => [...AREAS, "Expenses"].find((a) => a.toLowerCase() === String(name ?? "").toLowerCase()) || null;
+var TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
+var tagEnd = (tag) => {
+  const chars = Array.from(tag);
+  while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop();
+  return chars.join("");
+};
+var isPrivate = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].some((m) => {
+  const tag = tagEnd(m[1]).toLowerCase();
+  return tag === "#private" || tag.startsWith("#private/");
+});
 function taskRecords(events) {
   const tasks = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
@@ -3621,6 +3633,11 @@ function graphOf(events, wins, links, topics) {
     return id;
   };
   const areaId = (name) => addNode(`cat:${name}`, "Category", name, { group: "Area" });
+  const expenses = () => {
+    addEdge(areaId("Expenses"), areaId("Finances"), "SUBCATEGORY_OF");
+    return "cat:Expenses";
+  };
+  const topId = (name) => areaNamed(name) === "Expenses" ? expenses() : areaId(areaNamed(name) || NO_AREA);
   const { tasks, names } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
   const keyOf = (w) => {
     let key = w.key;
@@ -3630,6 +3647,7 @@ function graphOf(events, wins, links, topics) {
   for (const w of byTime2(wins)) {
     if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
+  const hidden = (r, seen = /* @__PURE__ */ new Set()) => isPrivate(r.title) || !seen.has(r.key) && seen.add(r.key) && tasks.has(r.parent) && hidden(tasks.get(r.parent), seen);
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
@@ -3650,30 +3668,35 @@ function graphOf(events, wins, links, topics) {
       short: linkOf(links, r.key)?.short || null,
       same: linkOf(links, r.key)?.same || null
     });
+    const mine = [];
+    const tag = (target, type) => {
+      mine.push(target);
+      addEdge(id, target, type);
+    };
     if (own) {
       const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
-      addEdge(id, ids.at(-1), "BELONGS_TO");
+      addEdge(ids[0], topId(categories[0]), "SUBCATEGORY_OF");
+      tag(ids.at(-1), "BELONGS_TO");
     } else {
-      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, areaId(area || "General"), "BELONGS_TO");
-      if (spends) {
-        addEdge(id, areaId("Expenses"), "BELONGS_TO");
-        addEdge(areaId("Expenses"), areaId("Finances"), "SUBCATEGORY_OF");
-      }
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) tag(areaId(area || "General"), "BELONGS_TO");
+      if (spends) tag(expenses(), "BELONGS_TO");
     }
     for (const { area: root, chain } of about) {
-      let broader = areaId(root);
+      let broader = topId(root);
       for (const subject of chain) {
         const node = addNode(`topic:${subject}`, "Category", subject, { group: "Subject" });
         addEdge(node, broader, "SUBCATEGORY_OF");
         broader = node;
       }
-      addEdge(id, broader, "ABOUT");
+      tag(broader, "ABOUT");
     }
     const action = linkOf(links, r.key)?.action;
     if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
     addEdge(id, timeId(since), "CREATED_AT");
+    if (!hidden(r)) mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK")));
   }
+  if (nodes.has("cat:General")) addEdge("cat:General", areaId(NO_AREA), "SUBCATEGORY_OF");
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
   for (const [key, { related }] of Object.entries(links)) {
     if (!tasks.has(key)) continue;
@@ -3878,6 +3901,7 @@ var LINK_TITLES = {
   ABOUT: ["About", "Tasks"],
   BELONGS_TO: ["About", "Tasks"],
   RELATED_TO: ["Related", "Related"],
+  SAME_TASK: ["Seen with", "Seen with"],
   DOES: ["Action", "Tasks"],
   SUBTASK_OF: ["Part of", "Subtasks"],
   CREATED_AT: ["Added", "Tasks"],

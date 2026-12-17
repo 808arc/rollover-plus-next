@@ -15,7 +15,7 @@ const kindOf = (n) => (n.type === "Task" && n.meta?.status === "completed" ? "Wi
 // How an edge reads from each end, as on a wiki page: [at its source, at its target].
 const LINK_TITLES = {
   SUBCATEGORY_OF: ["Part of", "Includes"], ABOUT: ["About", "Tasks"], BELONGS_TO: ["About", "Tasks"], RELATED_TO: ["Related", "Related"],
-  DOES: ["Action", "Tasks"], SUBTASK_OF: ["Part of", "Subtasks"], CREATED_AT: ["Added", "Tasks"], WITHIN: ["Part of", "Includes"],
+  SAME_TASK: ["Seen with", "Seen with"], DOES: ["Action", "Tasks"], SUBTASK_OF: ["Part of", "Subtasks"], CREATED_AT: ["Added", "Tasks"], WITHIN: ["Part of", "Includes"],
 };
 const TREE = new Set(["SUBCATEGORY_OF", "WITHIN"]); // what is inside what: drawn stronger
 // A few words are enough in the drawing; the page at the side has the whole text.

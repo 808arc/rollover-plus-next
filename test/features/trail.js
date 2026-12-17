@@ -86,7 +86,7 @@ run("features/trail", async (t) => {
     plugin.state.events = [{ ts: 1, day: TODAY, type: "created", key: "read a book", title: "read a book", path: TF }, { ts: 2, day: TODAY, type: "created", key: "lamp #home/desk", title: "lamp #home/desk", path: TF }];
     plugin.state.wins = [];
     plugin.learn("read a book", { area: "Learning", spends: false, subjects: ["book"], action: "read", short: "read book" }, { book: { parent: null, area: "Learning" } });
-    const words = { "read (verb)": "Читати", book: "книга", "read book": "Читати книгу", learning: "Навчання" }, asked = [];
+    const words = { "read (verb)": "Читати", book: "книга", "read book": "Читати книгу", learning: "Навчання", home: "Дім" }, asked = [];
     let skip = "book";
     obsidian.requestUrl = async (req) => {
       const body = JSON.parse(req.body); asked.push(body);

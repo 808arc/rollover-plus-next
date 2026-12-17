@@ -17,7 +17,7 @@ run("features/graph", async (t) => {
     const ev = (ts, title) => ({ ts, day: "2026-12-14", type: "completed", key: title.toLowerCase(), title, path: "T.md" });
     const g = buildGraph({ events: [ev(1, "pay rent"), ev(2, "clean the apartment"), ev(3, "lamp #home/shelter"), ev(4, "old")], links: { old: { categories: ["Weird"], related: ["pay rent"], at: 1 } } });
     const from = (type) => g.edges.filter((e) => e.type === type).map((e) => `${e.source} > ${e.target}`);
-    assert.deepStrictEqual(from("SUBCATEGORY_OF"), ["cat:Expenses > cat:Finances", "tag:home/shelter > tag:home"]);
+    assert.deepStrictEqual(from("SUBCATEGORY_OF"), ["cat:Expenses > cat:Finances", "tag:home/shelter > tag:home", "tag:home > cat:Home", "cat:General > cat:No area"]);
     assert.deepStrictEqual(from("BELONGS_TO"), ["task:pay rent > cat:Shelter", "task:pay rent > cat:Expenses", "task:clean the apartment > cat:Shelter", "task:lamp #home/shelter > tag:home/shelter", "task:old > cat:General"]);
     assert.deepStrictEqual(g.insights.expensesBySub, { Shelter: 1 });
     assert.strictEqual(from("RELATED_TO").length, 1);
