@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.1
+
 ### Added
 
 - **Commands for the Inbox**, for the keyboard: **Complete top Inbox task**, **Later top Inbox task** and **Open Inbox task file**. They act on the first task the Inbox shows, in its current order, the same way as its checkbox and **Later** button, with **Undo**. They have no hotkeys until you give them one in **Settings > Hotkeys**. When the Inbox is empty, a notice says so.
