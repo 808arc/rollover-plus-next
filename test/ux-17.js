@@ -118,6 +118,19 @@ async function setup(n, data = {}, tasks = 1) {
     assert.deepStrictEqual(shown(), ["k5", "k6", "k3", "k4"], "goes on with the next slot");
   });
 
+  await t("UX-17: changing the order of wins starts the slots over; the next turn is slot 1 again", async () => {
+    const { plugin, el, shown, turn } = await setup(6);
+    turn(); turn();
+    assert.deepStrictEqual(shown(), ["k5", "k6", "k3", "k4"]);
+    const sort = () => el.querySelectorAll(".rp-panel")[1].querySelector(".rp-sort");
+    sort().click(); await tick(80);
+    assert.strictEqual(plugin.settings.winSort, "oldest");
+    assert.strictEqual(plugin.winTurn, 0, "the turn count starts over");
+    assert.deepStrictEqual(shown(), ["k6", "k5", "k4", "k3"], "the first four in the new order, no slot kept from before");
+    turn();
+    assert.deepStrictEqual(shown(), ["k2", "k5", "k4", "k3"], "slot 1 turns first");
+  });
+
   await t("UX-17: wins that all fit do not turn", async () => {
     const { shown, turn } = await setup(4);
     turn(); turn();

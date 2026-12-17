@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Wins take turns one at a time.** Before, when not all wins fit, the whole list moved up by one on each turn, so every row changed. Now only one row changes per turn: the first, then the second, and so on, then the first again. Each time, the next win not on screen fades in, and the others stay where they are. The sand timer and the pause button work as before.
+
 ## 5.6.3
 
 ### Fixed
@@ -29,7 +33,6 @@
 
 ### Changed
 
-- **Wins take turns one at a time.** Before, when not all wins fit, the whole list moved up by one on each turn, so every row changed. Now only one row changes per turn: the first, then the second, and so on, then the first again. Each time, the next win not on screen fades in, and the others stay where they are. The sand timer and the pause button work as before.
 - **Every tag in Trail is connected.** Before, some tags floated alone: your own `#tags` that name no area (and the top of a `#tag/subtag` tree) linked only to their tasks, and a tag whose area was empty or unknown got a made-up area, or stopped the Trail tab from opening. Now each tag leads up to its area (one of Shelter, Utilities, Food, Commute, Treats, Finances, Work, Home, Health, Learning, Personal); a tag with no area hangs under one **No area** tag, with **General**. Tags used on the same task are linked (**Seen with**), except on tasks tagged `#private`. Nothing is sent to the LLM to build these links; the new **No area** tag, like any area, is translated only when you rename Trail into another language.
 - **Swiping an Inbox task on a touch screen: left is Later, right is Done.** Before, a swipe either way put the task off, also with a mouse, a slow drag counted, and nothing showed which way it would go. Now a swipe to the right finishes the task, the same as its checkbox, with **Undo**; a swipe to the left is **Later**. An icon shows the side while you swipe. Only a quick, clearly sideways swipe acts; a short or slow one snaps back, moving up or down scrolls, and holding a task still drags or edits it. With a mouse, dragging sideways no longer puts a task off. Wins cannot be swiped.
 - **Every change is released as soon as it is merged**, as the next patch version (5.6.1, 5.6.2, …), with notes from this changelog. Before, each release was made by hand, so fixes could wait in `main`. BRAT picks up each one; you need do nothing. Minor and major versions are still released by hand.
