@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.2
+
 ### Changed
 
 - **A task's text in the Inbox is editable where it stands; the Edit button and the long-press from 5.6.1 are gone.** Click or tap the text and type. Enter or clicking elsewhere saves, Escape puts the old text back, and empty text is never saved. Ticking the checkbox, dragging (on a touch screen, hold first, then move) and swiping work as before; holding the text still without moving does nothing. By keyboard or screen reader, Tab reaches each task's text, and after Enter the focus stays in it.
