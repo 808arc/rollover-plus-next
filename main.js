@@ -282,7 +282,7 @@ var DEFAULTS = {
   queueSort: "priority",
   // or newest, oldest, custom: the button at the top of the queue
   winSort: "newest",
-  // or oldest
+  // or oldest, or priority
   taskFile: "RolloverPlus/Tasks.md",
   // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
@@ -2064,7 +2064,7 @@ var withHistory = (Base) => class extends Base {
     if (this.state.wins.some((w) => w.day === day && w.key === task.key && w.path === file.path)) return;
     const steps = nested((task.children || []).filter((c) => c.status === "done")).map(({ sub, depth }) => ({ title: sub.title, depth }));
     const before = this.settings.winPhrases && this.state.wins.filter((w) => w.key === task.key && w.buff).pop();
-    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.parentKey && { parent: task.parentKey }, ...steps.length && { steps }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
+    const win = { id: winId(), day, key: task.key, title: task.title, outcome: task.effect || !before ? this.winText(task) : before.outcome, path: file.path, ts: Date.now(), ...task.priority && { priority: task.priority }, ...task.parentKey && { parent: task.parentKey }, ...steps.length && { steps }, ...before ? { buff: before.buff, phrased: !task.effect && Boolean(before.phrased), describedAt: Date.now() } : {} };
     this.state.wins.push(win);
     this.winTurn = 0;
     this.focusedWin = null;
@@ -2321,7 +2321,7 @@ function sandTimer(parent) {
 // src/queue.js
 var EMPTY2 = "The Inbox is clear for today.";
 var MIN_WINS = 4;
-var SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest"] };
+var SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest", "priority"] };
 var ICONS = { newest: "arrow-down", oldest: "arrow-up", custom: "grip-vertical" };
 var TITLES = { Queue: "Inbox" };
 var ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first", custom: "your order" };
@@ -2522,7 +2522,8 @@ var withQueue = (Base) => class extends Base {
       stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
     }
     const way = order === "oldest" ? -1 : 1;
-    return [...stacks.values()].sort((a, b) => way * (b.ts - a.ts));
+    const first = order === "priority" ? (a, b) => rank(b.priority) - rank(a.priority) : () => 0;
+    return [...stacks.values()].sort((a, b) => first(a, b) || way * (b.ts - a.ts));
   }
   // Tasks put off today come last in every order.
   queueOrder(skips, queueSort = this.settings.queueSort) {

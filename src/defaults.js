@@ -32,7 +32,7 @@ export const DEFAULTS = {
   eventLog: true,
   queueLimit: 4,
   queueSort: "priority", // or newest, oldest, custom: the button at the top of the queue
-  winSort: "newest", // or oldest
+  winSort: "newest", // or oldest, or priority
   taskFile: "RolloverPlus/Tasks.md", // blank = tasks live under today's Tasks heading
   exportFolder: "RolloverPlus",
   undoToast: true,

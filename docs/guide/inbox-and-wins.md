@@ -83,7 +83,7 @@ Wins are your finished tasks, the newest first. Each takes one line: the text an
 - **A number** such as `6` is how many subtasks you finished with it. Unfinished ones are not shown.
 - **The length** follows the Inbox. There is room for at least four wins, unless `limit` is lower.
 - **If not all fit**, the top one makes room for the next every 30 seconds. The sand timer at the top shows how long is left. The time stands still while a win is open, the list is scrolled down or Obsidian is hidden. Click the timer to pause, and click again to go on.
-- **The arrow at the top** switches between newest first (↓) and oldest first (↑).
+- **The arrow at the top** switches between newest first (↓), oldest first (↑) and by priority (`!`: highest first, then newest). A win takes its priority from the task line when you tick it.
 - **To see them all,** click `+N`. They open in a window.
 
 To show only today's wins, turn off **Keep earlier wins**. Other options are in the [settings](settings.md#inbox).
