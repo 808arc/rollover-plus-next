@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Sort wins by priority.** The sort button of Wins now also offers **by priority** (shown as `!`), as in the Inbox: highest first, and wins with the same priority newest first. A win takes its priority from the task line when you tick it (`[priority:: high]`), so wins from before this version count as having none. The default order stays newest first, and your saved choice is kept.
+
 ## 5.6.4
 
 ### Changed
@@ -24,7 +28,6 @@
 
 ### Added
 
-- **Sort wins by priority.** The sort button of Wins now also offers **by priority** (shown as `!`), as in the Inbox: highest first, and wins with the same priority newest first. A win takes its priority from the task line when you tick it (`[priority:: high]`), so wins from before this version count as having none. The default order stays newest first, and your saved choice is kept.
 - **Commands for the Inbox**, for the keyboard: **Complete top Inbox task**, **Later top Inbox task** and **Open Inbox task file**. They act on the first task the Inbox shows, in its current order, the same way as its checkbox and **Later** button, with **Undo**. They have no hotkeys until you give them one in **Settings > Hotkeys**. When the Inbox is empty, a notice says so.
 
 ### Security
