@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.6
+
 ### Fixed
 
 - On a wide screen, the buttons at the top of the Inbox (**Later for all shown** and `+N`) stood a few pixels left or right of the tasks' **Later** and **Drop** buttons, depending on how your system draws scrollbars (for example, scrollbars that show only while scrolling). They now stand exactly above them. On a phone they already lined up.

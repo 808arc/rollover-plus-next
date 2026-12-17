@@ -1,6 +1,6 @@
 {
   "name": "rollover-plus-next",
-  "version": "5.6.5",
+  "version": "5.6.6",
   "private": true,
   "description": "Roll unfinished tasks between daily notes.",
   "main": "main.js",
