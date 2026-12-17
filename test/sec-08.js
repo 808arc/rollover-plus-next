@@ -685,7 +685,8 @@ run("sec-08", async (t) => {
   await t("edit: renamed to the text of a task that already has a private origin, it stays private (Record events off)", async () => {
     fresh();
     const { plugin, app } = await setup(undefined, settings({ moveToQueue: true, eventLog: false }));
-    plugin.state.origins = { [VARGA]: { from: HIDDEN_PATH, at: Date.now(), private: true }, "buy bread": { from: "Notes/a.md", at: Date.now() } };
+    const at = Date.now() - 1000; // older than the copy the edit makes, so `from` stays the earliest note
+    plugin.state.origins = { [VARGA]: { from: HIDDEN_PATH, at, private: true }, "buy bread": { from: "Notes/a.md", at } };
     app.vault.set(TF, "## Tasks\n- [ ] Buy bread\n");
     const task = Plugin.helpers.parseTasks(app.vault.get(TF), "xX").find((x) => x.key === "buy bread");
     await plugin.editTitle(app.vault.getAbstractFileByPath(TF), task, "Call Varga");
