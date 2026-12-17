@@ -106,8 +106,8 @@ t("a suite that reports failures fails the run, even when it exits 0", () => {
 });
 
 t("a suite that hangs is killed after TEST_FILE_TIMEOUT and fails the run", () => {
-  const r = runWith({ "hang.js": `setInterval(() => {}, 1000);` });
-  failsNaming(r, "hang.js", /timed out after 2 s/);
+  const r = runWith({ "hang.js": `setInterval(() => {}, 1000);` }, { TEST_FILE_TIMEOUT: "1" });
+  failsNaming(r, "hang.js", /timed out after 1 s/);
   assert.ok(r.ms < 20000, `took ${r.ms} ms`);
 });
 
@@ -157,10 +157,11 @@ t("on timeout the whole process tree of the suite is stopped, grandchildren incl
   const pidFile = path.join(tmp, "grandchild.pid");
   let pid = 0;
   try {
-    const r = runWith({ "tree.js": grandchildSuite(pidFile) });
+    // 1 s: enough for the suite and its grandchild to start (two node startups), short enough to keep the file quick.
+    const r = runWith({ "tree.js": grandchildSuite(pidFile) }, { TEST_FILE_TIMEOUT: "1" });
     pid = readPid(pidFile);
     assert.ok(pid > 0, `the fixture never started its grandchild\n${r.out}`);
-    failsNaming(r, "tree.js", /timed out after 2 s/);
+    failsNaming(r, "tree.js", /timed out after 1 s/);
     assert.ok(await gone(pid), `grandchild ${pid} outlived the timed-out suite`);
   } finally {
     stop(pid);
