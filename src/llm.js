@@ -81,8 +81,11 @@ const checkTask = (t) => {
 };
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 
-// Text after a "#" up to a space, lower case and without trailing punctuation: "#Private," → "#private".
-const tagsOf = (title) => (String(title ?? "").match(/(?:^|\s)#[^\s#]+/gu) || []).map((t) => t.trim().replace(/[.,;:!?)\]]+$/u, "").toLowerCase());
+// Tags in a text, lower case, without what closes them: "(#Private)," → "#private". Fails closed: a "#" after any
+// character that is not a letter, digit, "_" or "/" starts a tag here ("(#private)", "[[x|#private]]", "\"#private\""),
+// even where Obsidian might not count it as one.
+const tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)]
+  .map((m) => m[1].replace(/[^\p{L}\p{N}_\-/]+$/u, "").toLowerCase());
 const listOf = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 export const PRIVATE_TAG = "#private";
 
@@ -195,12 +198,14 @@ export class LLM {
   allows(task) {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
     const state = this.state() || {};
-    const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
-    const logged = [task?.path, task?.source, origin?.from, origin?.also].flat().filter((p) => typeof p === "string" && p);
+    const above = this.ancestorsOf(key); // also the keys it had before an edit
+    // The origins of the task and of everything above it: a subtask comes from where its parent came from.
+    const origins = [key, ...above].map((k) => (k && state.origins && Object.hasOwn(state.origins, k) ? state.origins[k] : null)).filter(Boolean);
+    const logged = [task?.path, task?.source, ...origins.flatMap((o) => [o.from, o.also])].flat().filter((p) => typeof p === "string" && p);
     const paths = [...new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
-    const noteTags = [...(origin?.tags || []), ...paths.flatMap((p) => noteTagsOf(this.app, p))];
-    return sendable({ ...task, path: paths, source: null, noteTags, private: task?.private || origin?.private,
-      above: [...(task?.above || []), ...this.ancestorsOf(key)] }, this.settings());
+    const noteTags = [...origins.flatMap((o) => o.tags || []), ...paths.flatMap((p) => noteTagsOf(this.app, p))];
+    return sendable({ ...task, path: paths, source: null, noteTags, private: task?.private || origins.some((o) => o.private),
+      above: [...(task?.above || []), ...above] }, this.settings());
   }
 
   // Every key above `key`, at any depth. The map is built again only when the log or the wins change.

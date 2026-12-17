@@ -561,6 +561,126 @@ run("sec-08", async (t) => {
     await plugin_regen(plugin);
   });
 
+  // ---- review 2
+  for (const eventLog of [true, false]) {
+    await t(`edit: a task moved from an excluded folder, then renamed in the Inbox, is not sent when finished (Record events ${eventLog ? "on" : "off"})`, async () => {
+      fresh();
+      const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: true, eventLog }));
+      await app.vault.createFolder("Secret");
+      await app.vault.create(HIDDEN_PATH, "");
+      await type(HIDDEN_PATH, ["- [ ] Call Varga"]);
+      const inbox = app.vault.getAbstractFileByPath(TF);
+      const task = Plugin.helpers.parseTasks(app.vault.get(TF), "xX").find((x) => x.key === VARGA);
+      await plugin.editTitle(inbox, task, "Phone Varga again");
+      assert.match(app.vault.get(TF), /Phone Varga again/);
+      assert.strictEqual(plugin.state.origins["phone varga again"]?.private, true, "the origin went with the new key");
+      plugin.addWin(inbox, { key: "buy milk", title: "Buy milk", children: [] });
+      fresh();
+      await finishIn(plugin, app, TF, "x", (l) => /Varga/.test(l));
+      assert.doesNotMatch(sentText(), /varga/i, "win line");
+      await plugin_regen(plugin);
+    });
+  }
+
+  await t("edit: the origin of a key a task had before an edit counts, without the carried copy", async () => {
+    fresh();
+    const a = await deviceA();
+    // An edit seen only through the log (e.g. made on another device): the old key keeps the origin.
+    a.plugin.log("edited", { key: "phone varga", title: "Phone Varga" }, { path: TF }, { was: VARGA });
+    a.plugin.addWin(a.app.vault.getAbstractFileByPath(TF), { key: "phone varga", title: "Phone Varga", children: [] });
+    assert.ok(!a.plugin.state.origins["phone varga"]);
+    await plugin_regen(a.plugin);
+  });
+
+  for (const title of ["Pay Kessler (#private)", "Pay Kessler [[x|#private]]", 'Pay Kessler "#private"', "Pay Kessler,#private", "Pay Kessler #private.", "Pay Kessler #private…"]) {
+    await t(`tags: ${title} counts as #private (fails closed)`, async () => {
+      fresh();
+      const { plugin, app } = await setup(undefined, settings());
+      plugin.addWin(app.vault.getAbstractFileByPath(NOTE), { key: title.toLowerCase(), title, children: [] });
+      await tick(80);
+      assert.strictEqual(bodies.length, 0, sentText());
+    });
+  }
+  await t("tags: #private-notes and Note#private are other things, and are sent", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings());
+    plugin.addWin(app.vault.getAbstractFileByPath(NOTE), { key: "a", title: "Pay Kessler #private-notes", children: [] });
+    plugin.addWin(app.vault.getAbstractFileByPath(NOTE), { key: "b", title: "See [[Kessler note#private]]", children: [] });
+    await tick(80);
+    assert.strictEqual(bodies.length, 2);
+  });
+
+  await t("steps: a plain step inside a #private step stays out of the win line", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings());
+    plugin.addWin(app.vault.getAbstractFileByPath(NOTE), { key: "errands", title: "Errands", children: [
+      { status: "done", indent: "    ", title: "Pay Kessler #private", children: [] },
+      { status: "done", indent: "        ", title: "Bring Lutz form", children: [] },
+      { status: "done", indent: "    ", title: "Buy milk", children: [] },
+    ] });
+    await tick(80);
+    assert.match(sentText(), /Errands \[[^\]]*steps: Buy milk/);
+    assert.doesNotMatch(sentText(), NESTED);
+  });
+
+  await t("clear log: origins and renames are forgotten too", async () => {
+    const a = await deviceA();
+    a.plugin.noteRenamed({ path: "Secret/b.md" }, "Notes/b.md");
+    assert.ok(Object.keys(a.plugin.state.origins).length && Object.keys(a.plugin.state.renamed).length);
+    a.plugin.save = async () => {}; // clearLog itself forgets them, before any save or merge
+    await a.plugin.clearLog();
+    assert.deepStrictEqual([a.plugin.state.origins, a.plugin.state.renamed], [{}, {}]);
+  });
+
+  await t("sync: a device that cleared its log does not take older origins back", () => {
+    const { mergeState } = Plugin.helpers;
+    const merged = mergeState({ cleared: 100 }, { origins: { k: { from: HIDDEN_PATH, at: 50, private: true } }, renamed: { "a.md": { to: "b.md", at: 50 } } });
+    assert.deepStrictEqual([merged.origins, merged.renamed], [{}, {}]);
+    assert.ok(mergeState({ cleared: 100 }, { origins: { k: { from: HIDDEN_PATH, at: 150 } } }).origins.k);
+  });
+
+  await t("origin tags: a moved task whose note later lost its tag stays out once that tag is excluded", async () => {
+    fresh();
+    const { plugin, app, type } = await setup(undefined, settings({ moveToQueue: true, llmExcludedTags: "" }));
+    const tagged = "Journal/tagged.md";
+    await app.vault.create(tagged, "");
+    app.metadataCache.getFileCache = (f) => (f?.path === tagged ? { frontmatter: { tags: ["health"] } } : null);
+    await type(tagged, ["- [ ] Call Varga"]);
+    assert.deepStrictEqual([plugin.state.origins[VARGA].tags, plugin.state.origins[VARGA].private], [["health"], undefined]);
+    delete app.metadataCache.getFileCache; // the note's tag is gone
+    plugin.settings.llmExcludedTags = "health";
+    fresh();
+    await finishIn(plugin, app, TF);
+    assert.doesNotMatch(sentText(), /varga/i, "win line");
+    plugin.addWin(app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await plugin_regen(plugin);
+  });
+
+  await t("origin.also: a folder excluded after a sync covers the other note a task came from, also after it moves again", async () => {
+    fresh();
+    const a = await setup(undefined, settings({ moveToQueue: true, llmExcludedFolders: "" }));
+    await a.app.vault.createFolder("Notes");
+    await a.app.vault.create("Notes/a.md", "");
+    await a.type("Notes/a.md", ["- [ ] Call Varga"]);
+    clearTimeout(a.plugin.saveTimer);
+    const b = await setup(undefined, settings({ llmExcludedFolders: "" }));
+    await tick(5);
+    b.plugin.rememberOrigin({ key: VARGA, title: "Call Varga" }, "Other/b.md"); // B moved its copy from another note
+    await b.plugin.save();
+    a.plugin._data = JSON.parse(JSON.stringify(b.plugin._data));
+    await a.plugin.onExternalSettingsChange();
+    clearTimeout(a.plugin.saveTimer);
+    assert.deepStrictEqual([a.plugin.state.origins[VARGA].from, a.plugin.state.origins[VARGA].also], ["Notes/a.md", ["Other/b.md"]]);
+    a.plugin.rememberOrigin({ key: VARGA, title: "Call Varga" }, TF); // moved once more
+    assert.deepStrictEqual(a.plugin.state.origins[VARGA].also, ["Other/b.md"]);
+    a.plugin.settings.llmExcludedFolders = "Other";
+    fresh();
+    await finishIn(a.plugin, a.app, TF);
+    assert.doesNotMatch(sentText(), /varga/i, "win line");
+    a.plugin.addWin(a.app.vault.getAbstractFileByPath(TF), { key: "buy milk", title: "Buy milk", children: [] });
+    await plugin_regen(a.plugin);
+  });
+
   await t("changelog: #private is always skipped, said in the release note", () => {
     const log = fs.readFileSync(path.join(__dirname, "..", "CHANGELOG.md"), "utf8");
     const unreleased = log.split(/\n## /)[1];
@@ -568,5 +688,6 @@ run("sec-08", async (t) => {
     assert.match(unreleased, /Excluded folders/);
     assert.match(unreleased, /duplicate check[^.]*never sends more than one task without a click/i);
     assert.match(unreleased, /frontmatter/);
+    assert.match(unreleased, /1,000 moved tasks[^\n]*left-out tasks are kept, up to 5,000/);
   });
 });

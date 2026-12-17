@@ -6,6 +6,7 @@ export const withTagEdits = (Base) => class extends Base {
   renameLinks(from, to) {
     const { links } = this.state;
     if (from === to) return;
+    this.carryOrigin?.(from, to); // SEC-08: where it came from goes along
     const at = Date.now();
     if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: undefined, action: undefined, at }; // they were for the old text
     for (const link of Object.values(links)) if (link.fixed?.same === from) link.fixed = { ...link.fixed, same: to, at };

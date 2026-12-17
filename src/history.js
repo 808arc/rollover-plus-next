@@ -6,7 +6,7 @@ import { ordinal } from "./dates";
 import { AREA_BUFFS, categorize } from "./categories";
 import { takeBack } from "./diff";
 import { noteTagsOf, tonePhrase } from "./llm";
-import { keepPlaces, winKey } from "./sync";
+import { keepPlaces, mergeOrigins, winKey } from "./sync";
 // The items a subtask sits inside, when they say more than its parent: kept so the LLM never gets a subtask of a #private task (SEC-08).
 const aboveOf = (task, parent) => (task.above?.length && !(task.above.length === 1 && task.above[0] === parent) ? { above: task.above } : {});
 
@@ -28,6 +28,15 @@ export const withHistory = (Base) => class extends Base {
     const tags = [...new Set([...(old?.tags || []), ...noteTagsOf(this.app, from)])];
     origins[task.key] = { from: old?.from || from, at: Date.now(), ...(old?.also && { also: old.also }), ...(tags.length && { tags }), ...(left && { private: true }) };
     this.state.origins = keepPlaces(origins);
+  }
+
+  // A task's key changed (an edit in the Inbox): its origin goes along, joined with any the new key already has.
+  carryOrigin(from, to) {
+    const origins = this.state.origins;
+    if (from === to || !origins || !Object.hasOwn(origins, from)) return;
+    const here = { [to]: { ...origins[from], at: Date.now() } };
+    const merged = mergeOrigins(here, Object.hasOwn(origins, to) ? { [to]: origins[to] } : {}, 0);
+    this.state.origins = keepPlaces({ ...origins, [to]: merged[to] });
   }
 
   // A note or folder was renamed: kept so a task logged under the old path is checked against Excluded folders where it is now.

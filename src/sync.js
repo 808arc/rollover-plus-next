@@ -12,8 +12,11 @@ export const winKey = (w) => `${w.day}|${w.key}|${w.path}`;
 const eventKey = (e) => [e.ts, e.type, e.key, e.title, e.path].join("|");
 const PLACES = ["origins", "renamed"];
 export const PLACES_CAP = 1000;
-// The newest PLACES_CAP entries of a map of {at}. A `private` origin is never dropped for a newer ordinary one: ordinary
-// entries go first, and private ones only past LOG_CAP, the size of the log itself (SEC-08).
+// The newest PLACES_CAP entries of a map of {at} (origins, renames). The cap rule (SEC-08):
+// - a `private` origin is never dropped for an ordinary one: ordinary entries go first, oldest first;
+// - private origins go only past LOG_CAP, the most events and wins the log keeps, so such a task has left the log too;
+// - a task with no origin left is still checked by its own and its parents' tags, its note's current folder (after
+//   renames) and that note's frontmatter tags. Only when none of those excludes it is it sent.
 export function keepPlaces(map = {}) {
   const all = Object.entries(map).sort((x, y) => x[1].at - y[1].at);
   if (all.length <= PLACES_CAP) return map;
@@ -24,7 +27,7 @@ export function keepPlaces(map = {}) {
 }
 // Origins merge field by field: newest `at`, the earliest note it came from (`from`, the others in `also`),
 // all note tags, and `private` once any copy has it, so a newer record from another device cannot un-private a task.
-function mergeOrigins(a = {}, b = {}, cleared) {
+export function mergeOrigins(a = {}, b = {}, cleared) {
   const out = {};
   for (const [k, v] of [...Object.entries(a), ...Object.entries(b)]) {
     if (!(v?.at > cleared)) continue;

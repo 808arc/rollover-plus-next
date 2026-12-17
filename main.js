@@ -1705,7 +1705,7 @@ var checkTask = (t) => {
   return { ...checkArea(t), subjects, action: checkAction(t?.action, subjects), short: short(checkShort(t?.short), 3, 24) || "" };
 };
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
-var tagsOf = (title) => (String(title ?? "").match(/(?:^|\s)#[^\s#]+/gu) || []).map((t) => t.trim().replace(/[.,;:!?)\]]+$/u, "").toLowerCase());
+var tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].map((m) => m[1].replace(/[^\p{L}\p{N}_\-/]+$/u, "").toLowerCase());
 var listOf2 = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 var PRIVATE_TAG = "#private";
 function sendable(task, settings = {}) {
@@ -1801,17 +1801,18 @@ var LLM = class {
   allows(task) {
     const key = task?.key ?? (task?.title == null ? null : String(task.title).toLowerCase());
     const state = this.state() || {};
-    const origin = key && state.origins && Object.hasOwn(state.origins, key) ? state.origins[key] : null;
-    const logged = [task?.path, task?.source, origin?.from, origin?.also].flat().filter((p) => typeof p === "string" && p);
+    const above = this.ancestorsOf(key);
+    const origins = [key, ...above].map((k) => k && state.origins && Object.hasOwn(state.origins, k) ? state.origins[k] : null).filter(Boolean);
+    const logged = [task?.path, task?.source, ...origins.flatMap((o) => [o.from, o.also])].flat().filter((p) => typeof p === "string" && p);
     const paths = [.../* @__PURE__ */ new Set([...logged, ...logged.map((p) => currentPath(p, state.renamed))])];
-    const noteTags = [...origin?.tags || [], ...paths.flatMap((p) => noteTagsOf(this.app, p))];
+    const noteTags = [...origins.flatMap((o) => o.tags || []), ...paths.flatMap((p) => noteTagsOf(this.app, p))];
     return sendable({
       ...task,
       path: paths,
       source: null,
       noteTags,
-      private: task?.private || origin?.private,
-      above: [...task?.above || [], ...this.ancestorsOf(key)]
+      private: task?.private || origins.some((o) => o.private),
+      above: [...task?.above || [], ...above]
     }, this.settings());
   }
   // Every key above `key`, at any depth. The map is built again only when the log or the wins change.
@@ -2206,6 +2207,14 @@ var withHistory = (Base) => class extends Base {
     const tags = [.../* @__PURE__ */ new Set([...old?.tags || [], ...noteTagsOf(this.app, from)])];
     origins[task.key] = { from: old?.from || from, at: Date.now(), ...old?.also && { also: old.also }, ...tags.length && { tags }, ...left && { private: true } };
     this.state.origins = keepPlaces(origins);
+  }
+  // A task's key changed (an edit in the Inbox): its origin goes along, joined with any the new key already has.
+  carryOrigin(from, to) {
+    const origins = this.state.origins;
+    if (from === to || !origins || !Object.hasOwn(origins, from)) return;
+    const here = { [to]: { ...origins[from], at: Date.now() } };
+    const merged = mergeOrigins(here, Object.hasOwn(origins, to) ? { [to]: origins[to] } : {}, 0);
+    this.state.origins = keepPlaces({ ...origins, [to]: merged[to] });
   }
   // A note or folder was renamed: kept so a task logged under the old path is checked against Excluded folders where it is now.
   noteRenamed(file, oldPath) {
@@ -4857,6 +4866,7 @@ var withTagEdits = (Base) => class extends Base {
   renameLinks(from, to) {
     const { links } = this.state;
     if (from === to) return;
+    this.carryOrigin?.(from, to);
     const at = Date.now();
     if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: void 0, action: void 0, at };
     for (const link of Object.values(links)) if (link.fixed?.same === from) link.fixed = { ...link.fixed, same: to, at };
