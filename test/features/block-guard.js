@@ -28,4 +28,49 @@ run("features/block-guard", async (t) => {
     const other = "```rollover-plus\ncode\n```";
     assert.strictEqual(head(make(`a\n${other}`, 0), { selection: { anchor: 8 } }), 8, "an opening fence above other text is not a block");
   });
+
+  // ---- BUG-171: every fence Obsidian renders as the block is protected, not only ```rollover-plus
+  const guarded = (block) => {
+    const { EditorState } = require("@codemirror/state");
+    const doc = `top\n${block}\nend`, from = 4, to = 4 + block.length;
+    const state = EditorState.create({ doc, selection: { anchor: 0 }, extensions: Plugin.helpers.blockGuard(() => true) });
+    // Each place in the block: on the opening fence, between the fences, on the closing fence.
+    const results = [from + 2, from + block.indexOf("\n") + 1, to - 1].flatMap((at) => [
+      state.update({ selection: { anchor: at } }).state.selection.main.head === to + 1,
+      state.update({ changes: { from: at, insert: "x" }, userEvent: "input.type" }).state.doc.toString() === doc,
+    ]);
+    assert.ok(results.every((r) => r === results[0]), `protected only in part: ${JSON.stringify(block)} ${results}`);
+    return results[0];
+  };
+
+  for (const [open, close] of [
+    ["```rollover-plus", "```"],
+    ["``` rollover-plus", "```"],
+    ["```\trollover-plus", "```"],
+    ["````rollover-plus", "````"],
+    ["~~~rollover-plus", "~~~"],
+    ["~~~~ rollover-plus", "~~~~"],
+    ["   ```rollover-plus", "   ```"],
+    ["```rollover-plus  ", "```  "],
+    ["```rollover-plus my tasks", "```"],
+    ["```rollover-plus", "`````"],
+  ]) await t(`BUG-171: the block is protected with the fences ${JSON.stringify(open)} and ${JSON.stringify(close)}`, () => {
+    assert.ok(guarded(`${open}\nlimit: 4\n${close}`), "with a limit");
+    assert.ok(guarded(`${open}\n\n${close}`), "without one");
+  });
+
+  await t("BUG-171: what Obsidian does not render as the block stays editable", () => {
+    for (const [open, close] of [
+      ["````rollover-plus", "```"], // the closing fence is too short
+      ["```rollover-plus", "~~~"], // or made of the other character
+      ["~~~rollover-plus", "```"],
+      ["``rollover-plus", "``"],
+      ["   ```rollover-plus", "```"], // the two fences are not indented alike
+      ["```rollover-plus", "   ```"],
+      ["    ```rollover-plus", "    ```"], // indented code
+      ["```rollover-plus-next", "```"], // another language
+      ["```rollover-plus `x`", "```"], // inline code
+      ["```js rollover-plus", "```"],
+    ]) assert.ok(!guarded(`${open}\nlimit: 4\n${close}`), `${open} … ${close}`);
+  });
 });
