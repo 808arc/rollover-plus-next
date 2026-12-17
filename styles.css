@@ -31,7 +31,6 @@
 .rp-dash .rp-drop:hover, .rp-dash .rp-drop:focus-visible { color: var(--text-error); }
 @media (hover: none) { .rp-dash .clickable-icon { width: 36px; height: 32px; opacity: 1; --icon-size: 18px; } } /* no hover to bring them up */
 .rp-item { touch-action: pan-y; }
-.rp-swiping { transform: translateX(var(--rp-swipe-x)); opacity: var(--rp-swipe-opacity); } /* follows the finger while a task is swiped */
 .rp-head button:first-of-type { margin-left: auto; }
 /* A ring for the keyboard only: a click or a tap shows nothing new. */
 .rp-dash .rp-win:focus-visible, .rp-dash .rp-fold:focus-visible, .rp-dash input:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: -2px; border-radius: var(--radius-s); }
@@ -134,3 +133,16 @@
 /* Live Preview: no "edit this block" button on the Queue/Wins block */
 .cm-embed-block.cm-lang-rollover-plus .edit-block-button { display: none; }
 .markdown-source-view.mod-cm6 .cm-embed-block.cm-lang-rollover-plus:hover { box-shadow: none; } /* no frame: there is nothing to edit */
+/* UX-05: swipe an Inbox task on a touch screen. The row follows the finger; the icon under it shows the side. */
+.rp-item.rp-swipe { position: relative; }
+.rp-list > .rp-item > .rp-row { transition: transform .15s ease-out; } /* snaps back */
+.rp-item.rp-swipe-on > .rp-row { transform: translateX(var(--rp-swipe-x, 0)); transition: none; }
+.rp-swipe-icon { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; color: var(--text-faint); pointer-events: none; --icon-size: 18px; }
+.rp-swipe-icon.is-later { right: 8px; }
+.rp-swipe-icon.is-done { left: 8px; }
+.rp-swipe-icon.is-ready { color: var(--interactive-accent); }
+.rp-swipe-icon.is-done.is-ready { color: var(--color-green); }
+@media (prefers-reduced-motion: reduce) {
+  .rp-list > .rp-item > .rp-row { transition: none; }
+  .rp-item.rp-swipe-on > .rp-row { transform: none; }
+}

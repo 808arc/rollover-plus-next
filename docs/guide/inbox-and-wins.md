@@ -43,14 +43,16 @@ The first button at the top of the Inbox changes this. Its sign shows the order:
 
 | To do this | Do that |
 |---|---|
-| Finish a task | Tick its checkbox |
+| Finish a task | Tick its checkbox. On a touch screen you can also swipe the task to the right. |
 | See subtasks | Click the count next to the task, such as `1/3`: one of three is done. The other tasks are hidden until you click it again. |
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
 | Make your own order | Drag a task up or down. On a touch screen, hold it first, then move it. |
-| Put a task off for today | Press **Later**, the round arrow next to it, or swipe the task sideways |
+| Put a task off for today | Press **Later**, the round arrow next to it. On a touch screen you can also swipe the task to the left. |
 | Put off all tasks shown | Press the round arrow at the top of the Inbox. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Press **Edit**, the pencil next to it. On a touch screen you can also hold the text and let go without moving. Enter saves and Escape cancels. Clicking elsewhere saves too; on a touch screen, tapping elsewhere cancels. |
+
+**Swiping** works on a touch screen, in the Inbox only. Swipe quickly and clearly sideways: a check (Done) or a round arrow (Later) shows which side you are on, and lights up when letting go will act. A short or slow swipe snaps back and does nothing, and moving up or down scrolls the note as usual. After a swipe to the right, **Undo** in the notice takes it back, as after ticking. Swiping needs **Later** on, and can be turned off with **Swipe for later**. With reduced motion set on your device, the task does not slide; the swipe still acts.
 
 **Your own order** is kept on the next days. New tasks come last in it, except `!!!` ones: they come first until you drag them. A task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
 
