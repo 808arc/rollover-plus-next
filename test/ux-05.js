@@ -80,6 +80,32 @@ const untouched = (calls, file, el) => {
   assert.strictEqual(item.style.getPropertyValue("--rp-swipe-x"), "", "no offset left");
 };
 
+// A finger `id` on the first task's text at (x0, Y), moved through `points` ([dx, dy] from there), lifted after `ms`
+// on a fake clock (only Date.now is faked: drag.js and the long-press keep their real timers and stay quiet).
+// `during` sees the row before the lift. Returns what `during` returned.
+const gesture = async (el, points, { x0 = X, ms = 100, id = 1, during } = {}) => {
+  layOut(el);
+  const target = el.querySelector(".rp-row .rp-text");
+  const realNow = Date.now, base = realNow();
+  let now = base;
+  Date.now = () => now;
+  try {
+    const at = (type, dx, dy) => {
+      const e = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { clientX: x0 + dx, clientY: Y + dy, button: 0, pointerId: id, pointerType: "touch" });
+      target.dispatchEvent(e);
+    };
+    at("pointerdown", 0, 0);
+    for (const [dx, dy] of points) at("pointermove", dx, dy);
+    const seen = during && during(el.querySelector(".rp-list > .rp-item"));
+    now = base + ms;
+    const [dx, dy] = points[points.length - 1] || [0, 0];
+    at("pointerup", dx, dy);
+    return seen;
+  } finally { Date.now = realNow; await tick(80); }
+};
+const iconOf = (item) => item.querySelector(".rp-swipe-icon")?.dataset.icon || null;
+const acted = (calls) => calls.later.length + calls.complete.length;
+
 (async () => {
   await t("UX-05: a left swipe runs Later, through the same later() as the button", async () => {
     const { el, calls, file } = await setup();
@@ -277,6 +303,100 @@ const untouched = (calls, file, el) => {
     await tick(80);
     assert.strictEqual(calls.later.length, 0);
     assert.strictEqual(calls.complete.length, before);
+  });
+
+  await t("UX-05: a second finger landing mid-swipe neither stops the swipe nor leaves the row stuck", async () => {
+    const { el, plugin, calls } = await setup();
+    layOut(el);
+    const text = el.querySelector(".rp-row .rp-text");
+    const finger = (type, id, x) => text.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { clientX: x, clientY: Y, button: 0, pointerId: id, pointerType: "touch" }));
+    finger("pointerdown", 1, X);
+    finger("pointermove", 1, X - 40);
+    finger("pointerdown", 2, X + 100); // a second finger
+    finger("pointermove", 2, X + 160);
+    finger("pointerup", 2, X + 160); // lifted first: ignored
+    const item = el.querySelector(".rp-list > .rp-item");
+    assert.ok(item.classList.contains("rp-swipe-on"), "the first finger still swipes");
+    finger("pointermove", 1, X - 80);
+    finger("pointerup", 1, X - 80);
+    await tick(80);
+    assert.strictEqual(calls.later.length, 1, "Later from the first finger");
+    assert.strictEqual(calls.complete.length, 0);
+    assert.strictEqual(el.querySelector(".rp-swipe-on, .rp-swipe, .rp-swipe-icon"), null, "nothing stuck");
+    assert.strictEqual(titles(el), "beta,gamma,alpha", "the block was redrawn");
+    // And a second finger on a swipe too short to act: the row still snaps back when the first one lifts.
+    const again = el.querySelector(".rp-list > .rp-item .rp-text");
+    const f = (type, id, x) => again.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { clientX: x, clientY: Y, button: 0, pointerId: id, pointerType: "touch" }));
+    f("pointerdown", 1, X); f("pointermove", 1, X - 30); f("pointerdown", 2, X + 50); f("pointerup", 1, X - 30); f("pointerup", 2, X + 50);
+    await tick(80);
+    assert.strictEqual(el.querySelector(".rp-swipe-on, .rp-swipe, .rp-swipe-icon"), null, "snapped back");
+    assert.strictEqual(calls.later.length, 1);
+    plugin.refresh();
+  });
+
+  await t("UX-05: boundary: a swipe starting within 28 px of a screen edge is left to the system", async () => {
+    const W = window.innerWidth;
+    for (const [x0, dx, acts] of [[27, 80, false], [28, 80, true], [W - 27, -80, false], [W - 28, -80, true]]) {
+      const { el, calls } = await setup();
+      await gesture(el, [[dx / 2, 0], [dx, 0]], { x0 });
+      assert.strictEqual(acted(calls), acts ? 1 : 0, `start at ${x0}`);
+    }
+  });
+
+  await t("UX-05: boundary: the side is decided at 12 px, not before", async () => {
+    const { el } = await setup();
+    assert.strictEqual(await gesture(el, [[-11, 0]], { during: iconOf }), null, "11 px: undecided");
+    assert.strictEqual(await gesture(el, [[-12, 0]], { during: iconOf }), "rotate-cw", "12 px: Later");
+    assert.strictEqual(await gesture(el, [[11, 0]], { during: iconOf }), null);
+    assert.strictEqual(await gesture(el, [[12, 0]], { during: iconOf }), "check", "12 px: Done");
+  });
+
+  await t("UX-05: boundary: sideways means at least 1.5 times the vertical move", async () => {
+    const { el, calls } = await setup();
+    assert.strictEqual(await gesture(el, [[-15, 10], [-80, 10]], { during: iconOf }), "rotate-cw", "15 by 10: a swipe");
+    assert.strictEqual(calls.later.length, 1);
+    assert.strictEqual(await gesture(el, [[-14, 10], [-80, 10]], { during: iconOf }), null, "14 by 10: a scroll, for the whole touch");
+    assert.strictEqual(await gesture(el, [[15, -10], [80, -10]], { during: iconOf }), "check");
+    assert.strictEqual(calls.complete.length, 1);
+    assert.strictEqual(await gesture(el, [[14, -10], [80, -10]], { during: iconOf }), null);
+    assert.strictEqual(acted(calls), 2);
+  });
+
+  await t("UX-05: boundary: it acts from 48 px", async () => {
+    const { el, calls } = await setup();
+    const ready = (item) => item.querySelector(".rp-swipe-icon").classList.contains("is-ready");
+    assert.strictEqual(await gesture(el, [[-20, 0], [-47, 0]], { during: ready }), false);
+    assert.strictEqual(acted(calls), 0, "47 px: nothing");
+    assert.strictEqual(await gesture(el, [[-20, 0], [-48, 0]], { during: ready }), true);
+    assert.strictEqual(calls.later.length, 1, "48 px: Later");
+    await gesture(el, [[20, 0], [47, 0]]);
+    assert.strictEqual(calls.complete.length, 0, "47 px: nothing");
+    await gesture(el, [[20, 0], [48, 0]]);
+    assert.strictEqual(calls.complete.length, 1, "48 px: Done");
+  });
+
+  await t("UX-05: boundary: it acts only when lifted within 600 ms", async () => {
+    const { el, calls } = await setup();
+    await gesture(el, [[-40, 0], [-80, 0]], { ms: 601 });
+    assert.strictEqual(acted(calls), 0, "601 ms: too slow");
+    await gesture(el, [[-40, 0], [-80, 0]], { ms: 600 });
+    assert.strictEqual(calls.later.length, 1, "600 ms: Later");
+    await gesture(el, [[-40, 0], [-80, 0]], { ms: 450 });
+    assert.strictEqual(calls.later.length, 2, "450 ms: Later");
+    await gesture(el, [[40, 0], [80, 0]], { ms: 601 });
+    assert.strictEqual(calls.complete.length, 0);
+    await gesture(el, [[40, 0], [80, 0]], { ms: 450 });
+    assert.strictEqual(calls.complete.length, 1, "450 ms: Done");
+  });
+
+  await t("UX-05: boundary: the row follows the finger up to 96 px", async () => {
+    const { el } = await setup();
+    const x = (item) => item.style.getPropertyValue("--rp-swipe-x");
+    assert.strictEqual(await gesture(el, [[-96, 0]], { during: x, ms: 900 }), "-96px");
+    assert.strictEqual(await gesture(el, [[-97, 0]], { during: x, ms: 900 }), "-96px");
+    assert.strictEqual(await gesture(el, [[-250, 0]], { during: x, ms: 900 }), "-96px");
+    assert.strictEqual(await gesture(el, [[95, 0]], { during: x, ms: 900 }), "95px");
+    assert.strictEqual(await gesture(el, [[250, 0]], { during: x, ms: 900 }), "96px");
   });
 
   console.log(`ux-05: ${pass} passed, ${fail} failed`);

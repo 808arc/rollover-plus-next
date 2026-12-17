@@ -23,7 +23,7 @@ export const EDITING = "[contenteditable='true']";
 const NO_GRAB = `input, button, .rp-text${EDITING}`; // the note around a block is editable too
 export const BUSY = `${EDITING}, .is-dragging, .rp-swipe-on`; // not redrawn until that ends
 // Swipe on a touch screen (UX-05), in px and ms.
-const DECIDE = 12, COMMIT = 48, SWIPE_MS = 600, SWIPE_MAX = 96, SCREEN_EDGE = 28;
+const DECIDE = 12, SIDEWAYS = 1.5, COMMIT = 48, SWIPE_MS = 600, SWIPE_MAX = 96, SCREEN_EDGE = 28;
 const TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
 
 // Enter and Space press a control, as they press a button. The browser's own click is cancelled, so it runs once.
@@ -588,7 +588,9 @@ export const withQueue = (Base) => class extends Base {
       item.style.removeProperty("--rp-swipe-x");
     };
     item.addEventListener("pointerdown", (e) => {
+      if (start && e.pointerId !== start.id) return; // a second finger: the first one's swipe goes on
       start = null;
+      reset();
       if (e.pointerType !== "touch" || e.button > 0 || e.target.closest(NO_GRAB)) return;
       if (e.clientX < SCREEN_EDGE || e.clientX > window.innerWidth - SCREEN_EDGE) return; // the system's back gesture
       start = { x: e.clientX, y: e.clientY, id: e.pointerId, at: Date.now(), sideways: false };
@@ -598,7 +600,7 @@ export const withQueue = (Base) => class extends Base {
       const dx = e.clientX - start.x, dy = e.clientY - start.y;
       if (!start.sideways) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < DECIDE) return;
-        if (Math.abs(dx) < 1.5 * Math.abs(dy)) { start = null; return; } // a scroll: not a swipe for this touch
+        if (Math.abs(dx) < SIDEWAYS * Math.abs(dy)) { start = null; reset(); return; } // a scroll: not a swipe for this touch
         start.sideways = true;
       }
       show(dx);
@@ -612,8 +614,8 @@ export const withQueue = (Base) => class extends Base {
       if (!start || e.pointerId !== start.id) return;
       const { x, at, sideways } = start, dx = e.clientX - x;
       start = null;
-      if (!sideways) return;
       reset();
+      if (!sideways) return;
       // The click that ends a swipe does nothing more.
       const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
       item.addEventListener("click", stop, true);

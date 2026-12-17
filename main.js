@@ -2333,6 +2333,7 @@ var EDITING = "[contenteditable='true']";
 var NO_GRAB = `input, button, .rp-text${EDITING}`;
 var BUSY2 = `${EDITING}, .is-dragging, .rp-swipe-on`;
 var DECIDE = 12;
+var SIDEWAYS = 1.5;
 var COMMIT = 48;
 var SWIPE_MS = 600;
 var SWIPE_MAX = 96;
@@ -2904,7 +2905,9 @@ var withQueue = (Base) => class extends Base {
       item.style.removeProperty("--rp-swipe-x");
     };
     item.addEventListener("pointerdown", (e) => {
+      if (start && e.pointerId !== start.id) return;
       start = null;
+      reset();
       if (e.pointerType !== "touch" || e.button > 0 || e.target.closest(NO_GRAB)) return;
       if (e.clientX < SCREEN_EDGE || e.clientX > window.innerWidth - SCREEN_EDGE) return;
       start = { x: e.clientX, y: e.clientY, id: e.pointerId, at: Date.now(), sideways: false };
@@ -2914,8 +2917,9 @@ var withQueue = (Base) => class extends Base {
       const dx = e.clientX - start.x, dy = e.clientY - start.y;
       if (!start.sideways) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < DECIDE) return;
-        if (Math.abs(dx) < 1.5 * Math.abs(dy)) {
+        if (Math.abs(dx) < SIDEWAYS * Math.abs(dy)) {
           start = null;
+          reset();
           return;
         }
         start.sideways = true;
@@ -2931,8 +2935,8 @@ var withQueue = (Base) => class extends Base {
       if (!start || e.pointerId !== start.id) return;
       const { x, at, sideways } = start, dx = e.clientX - x;
       start = null;
-      if (!sideways) return;
       reset();
+      if (!sideways) return;
       const stop = (c) => {
         c.stopPropagation();
         c.preventDefault();
