@@ -92,4 +92,23 @@ run("features/history-undo", async (t) => {
     assert.deepStrictEqual(tasks().split("\n").slice(1, 4), ["- [ ] a", "- [ ] b", c]);
     assert.deepStrictEqual(plugin.state.wins.map((w) => w.key), ["c"]);
   });
+
+  await t("undo: a file that changes between the read and the write keeps its newer text and the win", async () => {
+    const { plugin, app, tasks, undos, file, at } = await undoable("## Tasks\n- [ ] a\n- [ ] b\n");
+    await plugin.complete(file, at("a"));
+    const newer = `${tasks()}- [ ] typed in between \u00e9\r\n`, wins = plugin.state.wins.length;
+    const { read } = app.vault;
+    let raced = false;
+    app.vault.read = async (f) => {
+      const text = await read.call(app.vault, f);
+      if (f === file && !raced) { raced = true; app.vault.set(TF, newer); }
+      return text; // undo gets the old text, the file already has the new one
+    };
+    await plugin.undo(undos[0]);
+    app.vault.read = read;
+    assert.ok(raced);
+    assert.strictEqual(tasks(), newer);
+    assert.ok(/changed meanwhile/.test(String(notices.at(-1))), String(notices.at(-1)));
+    assert.strictEqual(plugin.state.wins.length, wins, "the win stays as the text does");
+  });
 });
