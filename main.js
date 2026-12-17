@@ -1705,7 +1705,13 @@ var checkTask = (t) => {
   return { ...checkArea(t), subjects, action: checkAction(t?.action, subjects), short: short(checkShort(t?.short), 3, 24) || "" };
 };
 var numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
-var tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].map((m) => m[1].replace(/[^\p{L}\p{N}_\-/]+$/u, "").toLowerCase());
+var TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
+var tagEnd = (tag) => {
+  const chars = Array.from(tag);
+  while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop();
+  return chars.join("");
+};
+var tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].map((m) => tagEnd(m[1]).toLowerCase());
 var listOf2 = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 var PRIVATE_TAG = "#private";
 function sendable(task, settings = {}) {

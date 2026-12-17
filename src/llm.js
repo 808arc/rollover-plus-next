@@ -84,8 +84,14 @@ const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`).join("\n");
 // Tags in a text, lower case, without what closes them: "(#Private)," → "#private". Fails closed: a "#" after any
 // character that is not a letter, digit, "_" or "/" starts a tag here ("(#private)", "[[x|#private]]", "\"#private\""),
 // even where Obsidian might not count it as one.
-const tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)]
-  .map((m) => m[1].replace(/[^\p{L}\p{N}_\-/]+$/u, "").toLowerCase());
+// The closing characters are dropped one by one from the end: linear, where a regex would be quadratic on a long run.
+const TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
+const tagEnd = (tag) => {
+  const chars = Array.from(tag);
+  while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop();
+  return chars.join("");
+};
+const tagsOf = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].map((m) => tagEnd(m[1]).toLowerCase());
 const listOf = (value) => String(value ?? "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 export const PRIVATE_TAG = "#private";
 

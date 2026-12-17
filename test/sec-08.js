@@ -681,6 +681,44 @@ run("sec-08", async (t) => {
     await plugin_regen(a.plugin);
   });
 
+  // ---- approval follow-ups
+  await t("edit: renamed to the text of a task that already has a private origin, it stays private (Record events off)", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings({ moveToQueue: true, eventLog: false }));
+    plugin.state.origins = { [VARGA]: { from: HIDDEN_PATH, at: Date.now(), private: true }, "buy bread": { from: "Notes/a.md", at: Date.now() } };
+    app.vault.set(TF, "## Tasks\n- [ ] Buy bread\n");
+    const task = Plugin.helpers.parseTasks(app.vault.get(TF), "xX").find((x) => x.key === "buy bread");
+    await plugin.editTitle(app.vault.getAbstractFileByPath(TF), task, "Call Varga");
+    assert.deepStrictEqual([plugin.state.origins[VARGA].private, plugin.state.origins[VARGA].from], [true, HIDDEN_PATH]);
+    fresh();
+    await finishIn(plugin, app, TF, "x", (l) => /Varga/.test(l));
+    assert.doesNotMatch(sentText(), /varga/i);
+  });
+
+  await t("edit: a private task renamed to the text of a task with an ordinary origin stays private (Record events off)", async () => {
+    fresh();
+    const { plugin, app } = await setup(undefined, settings({ moveToQueue: true, eventLog: false }));
+    plugin.state.origins = { [VARGA]: { from: HIDDEN_PATH, at: Date.now(), private: true }, "ring varga": { from: "Notes/a.md", at: Date.now() } };
+    app.vault.set(TF, "## Tasks\n- [ ] Call Varga\n");
+    const task = Plugin.helpers.parseTasks(app.vault.get(TF), "xX").find((x) => x.key === VARGA);
+    await plugin.editTitle(app.vault.getAbstractFileByPath(TF), task, "Ring Varga");
+    assert.strictEqual(plugin.state.origins["ring varga"].private, true);
+    fresh();
+    await finishIn(plugin, app, TF, "x", (l) => /Varga/.test(l));
+    assert.doesNotMatch(sentText(), /varga/i);
+  });
+
+  await t("tags: a long run of punctuation is read in linear time", async () => {
+    const { plugin } = await setup(undefined, settings());
+    const run = "!".repeat(200000);
+    const started = Date.now();
+    assert.strictEqual(plugin.llm.allows({ title: `Pay Kessler #${run}a` }), true);
+    assert.strictEqual(plugin.llm.allows({ title: `Pay Kessler #private${run}` }), false);
+    assert.strictEqual(plugin.llm.allows({ title: `Pay Kessler #private${run} x` }), false);
+    const took = Date.now() - started;
+    assert.ok(took < 1000, `took ${took} ms`);
+  });
+
   await t("changelog: #private is always skipped, said in the release note", () => {
     const log = fs.readFileSync(path.join(__dirname, "..", "CHANGELOG.md"), "utf8");
     const unreleased = log.split(/\n## /)[1];
@@ -688,6 +726,7 @@ run("sec-08", async (t) => {
     assert.match(unreleased, /Excluded folders/);
     assert.match(unreleased, /duplicate check[^.]*never sends more than one task without a click/i);
     assert.match(unreleased, /frontmatter/);
+    assert.match(unreleased, /by hand in the task file \(`Tasks.md`\)[^\n]*sends it again/);
     assert.match(unreleased, /1,000 moved tasks[^\n]*left-out tasks are kept, up to 5,000/);
   });
 });
