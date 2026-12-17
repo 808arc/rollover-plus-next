@@ -2331,7 +2331,12 @@ var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
 var EDITING = "[contenteditable='true']";
 var NO_GRAB = `input, button, .rp-text${EDITING}`;
-var BUSY2 = `${EDITING}, .is-dragging`;
+var BUSY2 = `${EDITING}, .is-dragging, .rp-swipe-on`;
+var DECIDE = 12;
+var COMMIT = 48;
+var SWIPE_MS = 600;
+var SWIPE_MAX = 96;
+var SCREEN_EDGE = 28;
 var TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
 function pressable(el, kind) {
   el.dataset.control = kind;
@@ -2725,7 +2730,7 @@ var withQueue = (Base) => class extends Base {
         () => this.refresh()
       );
     }
-    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
+    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task), () => this.complete(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
@@ -2871,39 +2876,75 @@ var withQueue = (Base) => class extends Base {
     const s = this.settings;
     return s.typeToSchedule ? parseTokens(raw, today, { implicit: s.implicitDates, languages: s.dateLanguages }) : { title: raw, changed: false };
   }
-  // Horizontal swipe = Later. Ignores 28px screen edges (system gestures) and vertical scrolls.
-  attachSwipe(el, onSwipe) {
-    let sx = 0, sy = 0, dx = 0, active = false, horizontal = false;
-    el.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(NO_GRAB) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
-      sx = e.clientX;
-      sy = e.clientY;
-      dx = 0;
-      active = true;
-      horizontal = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      if (!active) return;
-      const x = e.clientX - sx, y = e.clientY - sy;
-      if (!horizontal && Math.abs(y) > 12 && Math.abs(y) > Math.abs(x)) {
-        active = false;
-        return;
+  // On a touch screen, a swipe left runs Later and a swipe right runs Done, the same as their buttons (and Undo).
+  // The side is decided after DECIDE px, only for a clearly sideways move; a vertical one is left to scroll the note.
+  // It acts when the finger lifts at least COMMIT px aside within SWIPE_MS of touching; otherwise the row snaps back.
+  // A hold (HOLD ms, src/drag.js) drags or edits instead: both give up after 8 px, before a swipe is decided.
+  attachSwipe(item, onLeft, onRight) {
+    let start = null, side = 0, icon = null;
+    const show = (dx) => {
+      const now = dx < 0 ? -1 : 1;
+      if (now !== side || !icon) {
+        side = now;
+        icon?.remove();
+        icon = item.createDiv({ cls: side < 0 ? "rp-swipe-icon is-later" : "rp-swipe-icon is-done", attr: { "aria-hidden": "true" } });
+        (0, import_obsidian10.setIcon)(icon, side < 0 ? "rotate-cw" : "check");
+        item.addClass("rp-swipe");
       }
-      if (!horizontal && Math.abs(x) > 14 && Math.abs(x) > Math.abs(y) * 1.3) horizontal = true;
-      if (!horizontal) return;
-      dx = Math.max(-100, Math.min(100, x));
-      el.style.setProperty("--rp-swipe-x", `${dx}px`);
-      el.style.setProperty("--rp-swipe-opacity", String(1 - Math.abs(dx) / 160));
-      el.addClass("rp-swiping");
-    });
-    const end = () => {
-      if (!active) return;
-      active = false;
-      if (horizontal && Math.abs(dx) > 55) onSwipe();
-      else el.removeClass("rp-swiping");
+      icon.toggleClass("is-ready", Math.abs(dx) >= COMMIT);
+      if (still()) return;
+      item.addClass("rp-swipe-on");
+      item.style.setProperty("--rp-swipe-x", `${Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, dx))}px`);
     };
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+    const reset = () => {
+      icon?.remove();
+      icon = null;
+      side = 0;
+      item.removeClass("rp-swipe", "rp-swipe-on");
+      item.style.removeProperty("--rp-swipe-x");
+    };
+    item.addEventListener("pointerdown", (e) => {
+      start = null;
+      if (e.pointerType !== "touch" || e.button > 0 || e.target.closest(NO_GRAB)) return;
+      if (e.clientX < SCREEN_EDGE || e.clientX > window.innerWidth - SCREEN_EDGE) return;
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId, at: Date.now(), sideways: false };
+    });
+    item.addEventListener("pointermove", (e) => {
+      if (!start || e.pointerId !== start.id || item.classList.contains("is-dragging")) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!start.sideways) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < DECIDE) return;
+        if (Math.abs(dx) < 1.5 * Math.abs(dy)) {
+          start = null;
+          return;
+        }
+        start.sideways = true;
+      }
+      show(dx);
+    });
+    item.addEventListener("touchmove", (e) => {
+      if (!start?.sideways) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { passive: false });
+    const end = (e, cancelled) => {
+      if (!start || e.pointerId !== start.id) return;
+      const { x, at, sideways } = start, dx = e.clientX - x;
+      start = null;
+      if (!sideways) return;
+      reset();
+      const stop = (c) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      item.addEventListener("click", stop, true);
+      window.setTimeout(() => item.removeEventListener("click", stop, true), 0);
+      if (cancelled || Math.abs(dx) < COMMIT || Date.now() - at > SWIPE_MS) return;
+      if (dx < 0) onLeft();
+      else onRight();
+    };
+    item.addEventListener("pointerup", (e) => end(e, false));
+    item.addEventListener("pointercancel", (e) => end(e, true));
   }
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
   async replaceLine(file, task, lines) {
