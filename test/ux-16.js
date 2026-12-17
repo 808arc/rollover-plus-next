@@ -59,12 +59,10 @@ const rightOf = (el, line) => {
     });
   }
 
-  await t("UX-16: the head and the rows end at the same right edge (scrollbar gutter included)", () => {
+  // The right edges themselves, with any scrollbar, are checked in test/ux-16b.js: the 4px gutter sum that was here
+  // held only for a 4px scrollbar, not for overlay or thin ones (UX-16b, #169).
+  await t("UX-16: one width for the icon buttons of the head and the rows", () => {
     const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
-    const list = css.match(/\.rp-block \.rp-list \{[^}]*max-height[^}]*\}/)[0];
-    const px = (prop) => Number((list.match(new RegExp(`${prop}:\\s*(-?\\d+)px`)) || [])[1] || 0);
-    const bar = Number(css.match(/\.rp-block \.rp-list::-webkit-scrollbar \{ width: (\d+)px/)[1]);
-    assert.strictEqual(px("margin-right") + px("padding-right") + bar, 0, "the list's right edge is the head's");
     assert.match(css, /\.rp-dash \.clickable-icon \{[^}]*width: 28px/, "one width for every icon button");
     assert.match(css, /@media \(hover: none\) \{ \.rp-dash \.clickable-icon \{ width: 36px/, "one width on a phone too");
   });
