@@ -171,12 +171,15 @@ export const withCapture = (Base) => class extends Base {
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
+    const mark = this.graphMark(); // an answer asked for before Clear log or Go back is dropped
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
-    this.learn(task.key, label, label.topics);
-    void this.renameGraph();
-    void this.checkDuplicates();
-    this.saveSoon();
+    if (this.graphMark() === mark) { // the priority and effect still go into the note
+      this.learn(task.key, label, label.topics);
+      void this.renameGraph();
+      void this.checkDuplicates();
+      this.saveSoon();
+    }
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);

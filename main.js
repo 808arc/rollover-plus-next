@@ -2331,7 +2331,13 @@ var SAID = 2500;
 var CREATED = /(?:\[created::\s*|➕\uFE0F?\s*)(\d{4}-\d{2}-\d{2})/;
 var EDITING = "[contenteditable='true']";
 var NO_GRAB = `input, button, .rp-text${EDITING}`;
-var BUSY2 = `${EDITING}, .is-dragging`;
+var BUSY2 = `${EDITING}, .is-dragging, .rp-swipe-on`;
+var DECIDE = 12;
+var SIDEWAYS = 1.5;
+var COMMIT = 48;
+var SWIPE_MS = 600;
+var SWIPE_MAX = 96;
+var SCREEN_EDGE = 28;
 var TABBABLE = "button:not([tabindex='-1']), input, [tabindex='0']";
 function pressable(el, kind) {
   el.dataset.control = kind;
@@ -2725,7 +2731,7 @@ var withQueue = (Base) => class extends Base {
         () => this.refresh()
       );
     }
-    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task));
+    if (s.queueRotation && s.swipeGestures) this.attachSwipe(item, () => this.later(file, task), () => this.complete(file, task));
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
@@ -2871,39 +2877,78 @@ var withQueue = (Base) => class extends Base {
     const s = this.settings;
     return s.typeToSchedule ? parseTokens(raw, today, { implicit: s.implicitDates, languages: s.dateLanguages }) : { title: raw, changed: false };
   }
-  // Horizontal swipe = Later. Ignores 28px screen edges (system gestures) and vertical scrolls.
-  attachSwipe(el, onSwipe) {
-    let sx = 0, sy = 0, dx = 0, active = false, horizontal = false;
-    el.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(NO_GRAB) || e.clientX < 28 || e.clientX > window.innerWidth - 28) return;
-      sx = e.clientX;
-      sy = e.clientY;
-      dx = 0;
-      active = true;
-      horizontal = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      if (!active) return;
-      const x = e.clientX - sx, y = e.clientY - sy;
-      if (!horizontal && Math.abs(y) > 12 && Math.abs(y) > Math.abs(x)) {
-        active = false;
-        return;
+  // On a touch screen, a swipe left runs Later and a swipe right runs Done, the same as their buttons (and Undo).
+  // The side is decided after DECIDE px, only for a clearly sideways move; a vertical one is left to scroll the note.
+  // It acts when the finger lifts at least COMMIT px aside within SWIPE_MS of touching; otherwise the row snaps back.
+  // A hold (HOLD ms, src/drag.js) drags or edits instead: both give up after 8 px, before a swipe is decided.
+  attachSwipe(item, onLeft, onRight) {
+    let start = null, side = 0, icon = null;
+    const show = (dx) => {
+      const now = dx < 0 ? -1 : 1;
+      if (now !== side || !icon) {
+        side = now;
+        icon?.remove();
+        icon = item.createDiv({ cls: side < 0 ? "rp-swipe-icon is-later" : "rp-swipe-icon is-done", attr: { "aria-hidden": "true" } });
+        (0, import_obsidian10.setIcon)(icon, side < 0 ? "rotate-cw" : "check");
+        item.addClass("rp-swipe");
       }
-      if (!horizontal && Math.abs(x) > 14 && Math.abs(x) > Math.abs(y) * 1.3) horizontal = true;
-      if (!horizontal) return;
-      dx = Math.max(-100, Math.min(100, x));
-      el.style.setProperty("--rp-swipe-x", `${dx}px`);
-      el.style.setProperty("--rp-swipe-opacity", String(1 - Math.abs(dx) / 160));
-      el.addClass("rp-swiping");
-    });
-    const end = () => {
-      if (!active) return;
-      active = false;
-      if (horizontal && Math.abs(dx) > 55) onSwipe();
-      else el.removeClass("rp-swiping");
+      icon.toggleClass("is-ready", Math.abs(dx) >= COMMIT);
+      if (still()) return;
+      item.addClass("rp-swipe-on");
+      item.style.setProperty("--rp-swipe-x", `${Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, dx))}px`);
     };
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+    const reset = () => {
+      icon?.remove();
+      icon = null;
+      side = 0;
+      item.removeClass("rp-swipe", "rp-swipe-on");
+      item.style.removeProperty("--rp-swipe-x");
+    };
+    item.addEventListener("pointerdown", (e) => {
+      if (start && e.pointerId !== start.id) return;
+      start = null;
+      reset();
+      if (e.pointerType !== "touch" || e.button > 0 || e.target.closest(NO_GRAB)) return;
+      if (e.clientX < SCREEN_EDGE || e.clientX > window.innerWidth - SCREEN_EDGE) return;
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId, at: Date.now(), sideways: false };
+    });
+    item.addEventListener("pointermove", (e) => {
+      if (!start || e.pointerId !== start.id || item.classList.contains("is-dragging")) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!start.sideways) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < DECIDE) return;
+        if (Math.abs(dx) < SIDEWAYS * Math.abs(dy)) {
+          start = null;
+          reset();
+          return;
+        }
+        start.sideways = true;
+      }
+      show(dx);
+    });
+    item.addEventListener("touchmove", (e) => {
+      if (!start?.sideways) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { passive: false });
+    const end = (e, cancelled) => {
+      if (!start || e.pointerId !== start.id) return;
+      const { x, at, sideways } = start, dx = e.clientX - x;
+      start = null;
+      reset();
+      if (!sideways) return;
+      const stop = (c) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      item.addEventListener("click", stop, true);
+      window.setTimeout(() => item.removeEventListener("click", stop, true), 0);
+      if (cancelled || Math.abs(dx) < COMMIT || Date.now() - at > SWIPE_MS) return;
+      if (dx < 0) onLeft();
+      else onRight();
+    };
+    item.addEventListener("pointerup", (e) => end(e, false));
+    item.addEventListener("pointercancel", (e) => end(e, true));
   }
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
   async replaceLine(file, task, lines) {
@@ -3278,12 +3323,15 @@ ${t.key}` : t.key;
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
+    const mark = this.graphMark();
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
-    this.learn(task.key, label, label.topics);
-    void this.renameGraph();
-    void this.checkDuplicates();
-    this.saveSoon();
+    if (this.graphMark() === mark) {
+      this.learn(task.key, label, label.topics);
+      void this.renameGraph();
+      void this.checkDuplicates();
+      this.saveSoon();
+    }
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
@@ -3498,6 +3546,18 @@ var import_obsidian15 = require("obsidian");
 // src/graph-data.js
 var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var JOINTS = ["", "-", "-", " ", ":"];
+var NO_AREA = "No area";
+var areaNamed = (name) => [...AREAS, "Expenses"].find((a) => a.toLowerCase() === String(name ?? "").toLowerCase()) || null;
+var TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
+var tagEnd = (tag) => {
+  const chars = Array.from(tag);
+  while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop();
+  return chars.join("");
+};
+var isPrivate = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].some((m) => {
+  const tag = tagEnd(m[1]).toLowerCase();
+  return tag === "#private" || tag.startsWith("#private/");
+});
 function taskRecords(events) {
   const tasks = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
@@ -3576,6 +3636,11 @@ function graphOf(events, wins, links, topics) {
     return id;
   };
   const areaId = (name) => addNode(`cat:${name}`, "Category", name, { group: "Area" });
+  const expenses = () => {
+    addEdge(areaId("Expenses"), areaId("Finances"), "SUBCATEGORY_OF");
+    return "cat:Expenses";
+  };
+  const topId = (name) => areaNamed(name) === "Expenses" ? expenses() : areaId(areaNamed(name) || NO_AREA);
   const { tasks, names } = taskRecords(byTime2(events.filter((e) => e?.key && e.day)));
   const keyOf = (w) => {
     let key = w.key;
@@ -3585,6 +3650,7 @@ function graphOf(events, wins, links, topics) {
   for (const w of byTime2(wins)) {
     if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
+  const hidden = (r, seen = /* @__PURE__ */ new Set()) => isPrivate(r.title) || !seen.has(r.key) && seen.add(r.key) && tasks.has(r.parent) && hidden(tasks.get(r.parent), seen);
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
@@ -3605,30 +3671,35 @@ function graphOf(events, wins, links, topics) {
       short: linkOf(links, r.key)?.short || null,
       same: linkOf(links, r.key)?.same || null
     });
+    const mine = [];
+    const tag = (target, type) => {
+      mine.push(target);
+      addEdge(id, target, type);
+    };
     if (own) {
       const ids = categories.map((name, i) => addNode(`tag:${categories.slice(0, i + 1).join("/").toLowerCase()}`, "Category", name, { group: i || categories.length === 1 ? "Subject" : "Area" }));
       ids.slice(1).forEach((child, i) => addEdge(child, ids[i], "SUBCATEGORY_OF"));
-      addEdge(id, ids.at(-1), "BELONGS_TO");
+      addEdge(ids[0], topId(categories[0]), "SUBCATEGORY_OF");
+      tag(ids.at(-1), "BELONGS_TO");
     } else {
-      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) addEdge(id, areaId(area || "General"), "BELONGS_TO");
-      if (spends) {
-        addEdge(id, areaId("Expenses"), "BELONGS_TO");
-        addEdge(areaId("Expenses"), areaId("Finances"), "SUBCATEGORY_OF");
-      }
+      if (!about.length ? area || !spends : area && !about.some((t) => t.area === area)) tag(areaId(area || "General"), "BELONGS_TO");
+      if (spends) tag(expenses(), "BELONGS_TO");
     }
     for (const { area: root, chain } of about) {
-      let broader = areaId(root);
+      let broader = topId(root);
       for (const subject of chain) {
         const node = addNode(`topic:${subject}`, "Category", subject, { group: "Subject" });
         addEdge(node, broader, "SUBCATEGORY_OF");
         broader = node;
       }
-      addEdge(id, broader, "ABOUT");
+      tag(broader, "ABOUT");
     }
     const action = linkOf(links, r.key)?.action;
     if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
     addEdge(id, timeId(since), "CREATED_AT");
+    if (!hidden(r)) mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK")));
   }
+  if (nodes.has("cat:General")) addEdge("cat:General", areaId(NO_AREA), "SUBCATEGORY_OF");
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
   for (const [key, { related }] of Object.entries(links)) {
     if (!tasks.has(key)) continue;
@@ -3833,6 +3904,7 @@ var LINK_TITLES = {
   ABOUT: ["About", "Tasks"],
   BELONGS_TO: ["About", "Tasks"],
   RELATED_TO: ["Related", "Related"],
+  SAME_TASK: ["Seen with", "Seen with"],
   DOES: ["Action", "Tasks"],
   SUBTASK_OF: ["Part of", "Subtasks"],
   CREATED_AT: ["Added", "Tasks"],
@@ -4485,26 +4557,32 @@ async function runParallel(jobs, limit, onDone = () => {
 }
 var withRegenerate = (Base) => class extends Base {
   // Keeps what the LLM found about a task. A subject keeps its place unless everything is redone (`since`);
-  // what the user corrected (`fixed`) always stays.
+  // what the user corrected (`fixed`) always stays. So does the place of every subject a hand-placed one sits under
+  // or was merged into: moving that would move the user's subject too.
   learn(key, { area, spends, subjects, action = null, short: short2 = "" }, topics, related = [], since = 0) {
     const at = Date.now();
     const { links, topics: known } = this.state;
+    const pinned = new Set(Object.keys(known).filter((id) => known[id].fixed).flatMap((id) => topicPath(id, known)?.chain || []));
     for (const [id, t] of Object.entries(topics)) {
       const old = Object.hasOwn(known, id) ? known[id] : null;
       const orphan = old && !old.parent && t.parent;
-      if (old && old.at >= since && !orphan) continue;
+      if (old && (old.at >= since && !orphan || pinned.has(id))) continue;
       const loop = t.parent && topicPath(t.parent, known)?.chain.includes(id);
       known[id] = { ...t, ...loop && { parent: null }, at, ...old?.fixed && { fixed: old.fixed } };
     }
     const fixed = Object.hasOwn(links, key) && links[key].fixed;
     links[key] = { area, spends, subjects: subjects.filter((id) => Object.hasOwn(known, id)), action, short: short2, related, at, ...fixed && { fixed } };
   }
+  // Changes when the log is cleared or an earlier graph is brought back: an answer asked for before is then dropped.
+  graphMark() {
+    return `${this.state.cleared || 0}|${this.state.graphReset || 0}`;
+  }
   // Writes the phrase and the buff. A task's own outcome (%%fx%%) stays. `wins` have different keys.
-  async describeWins(wins, cleared = this.state.cleared) {
+  async describeWins(wins, cleared = this.graphMark()) {
     const { links, topics } = this.state;
     const known = wins.map((w) => Boolean(ownTag(w.title) || linkOf(links, w.key)));
     const answers = await this.llm.describeWins(wins.map((w, i) => ({ title: w.title, times: this.state.wins.filter((x) => x.key === w.key).length, steps: w.steps?.map((x) => x.title), path: known[i] ? categorize(w.title, w.key, links, topics).path : [] })), topics);
-    if (!answers || this.state.cleared !== cleared) return false;
+    if (!answers || this.graphMark() !== cleared) return false;
     wins.forEach(({ key }, i) => {
       const { outcome, buff } = answers.wins[i];
       if (!outcome && !buff) return;
@@ -4521,7 +4599,7 @@ var withRegenerate = (Base) => class extends Base {
   }
   async connectTasks(tasks, from, size, cleared, since) {
     const answers = await this.llm.connect(tasks.map((t) => t.title), from, size, this.state.topics);
-    if (!answers || this.state.cleared !== cleared) return false;
+    if (!answers || this.graphMark() !== cleared) return false;
     answers.tasks.forEach((a, i) => {
       if (!a) return;
       const { key } = tasks[from + i];
@@ -4549,9 +4627,9 @@ var withRegenerate = (Base) => class extends Base {
       await this.commitGraph("before regenerating");
       const { list, tags, wins } = this.regenPlan(options);
       const since = options.all && !options.keys ? Date.now() : 0;
-      const { cleared } = this.state;
+      const cleared = this.graphMark();
       const connect = chunks(list.slice(0, tags), TASKS_PER_REQUEST).map((c, i) => () => this.connectTasks(list, i * TASKS_PER_REQUEST, c.length, cleared, since));
-      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.state.cleared === cleared && this.describeWins(c, cleared));
+      const describe = chunks(wins, WINS_PER_REQUEST).map((c) => () => this.graphMark() === cleared && this.describeWins(c, cleared));
       const all = connect.length + describe.length;
       if (!all) return new import_obsidian17.Notice("Nothing to regenerate.");
       onProgress?.(0, all);
@@ -4598,12 +4676,12 @@ var withGraphNames = (Base) => class extends Base {
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
-      const { cleared } = this.state, list = [...words3];
+      const mark = this.graphMark(), list = [...words3];
       let renamed = 0;
       const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
         const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
         const names = await this.llm.translate(part.map(([id, word]) => id.startsWith("action:") ? `${word} (verb)` : word), language);
-        if (this.state.cleared !== cleared) return;
+        if (this.graphMark() !== mark) return;
         names.forEach((name, n) => {
           if (!name) return;
           this.state.names[`${language.toLowerCase()}|${part[n][0]}`] = { name, at: Date.now() };
