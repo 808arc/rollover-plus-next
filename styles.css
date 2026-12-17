@@ -6,7 +6,8 @@
 .rp-list { display: flex; flex-direction: column; gap: var(--size-4-1); }
 .rp-row, .rp-win, .rp-sub { display: flex; align-items: center; gap: var(--size-4-2); }
 .rp-text { flex: 1; min-width: 0; }
-.rp-text[contenteditable="true"] { outline: none; background: var(--background-modifier-hover); border-radius: var(--radius-s); }
+.rp-row .rp-text[contenteditable] { outline: none; cursor: text; border-radius: var(--radius-s); } /* UX-15: editable where it stands */
+.rp-row .rp-text.is-editing { background: var(--background-modifier-hover); }
 .rp-high { font-weight: var(--font-semibold); }
 .rp-win .rp-text, .rp-sub { color: var(--text-muted); }
 .rp-win { cursor: pointer; }
@@ -51,9 +52,9 @@
   .rp-block .rp-list.is-focus { height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); }
   .rp-block .rp-item { flex: none; scroll-snap-align: start; }
   .rp-block .rp-list { scroll-snap-type: y proximity; }
-  .rp-block .rp-list:has(.is-dragging), .rp-block .rp-list.is-turning { scroll-snap-type: none; overflow-anchor: none; }
+  .rp-block .rp-list:has(.is-dragging) { scroll-snap-type: none; overflow-anchor: none; }
   .rp-block .rp-row, .rp-block .rp-win { min-height: var(--rp-line); }
-  .rp-block .rp-row .rp-text:not([contenteditable]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line each, level with the wins */
+  .rp-block .rp-row .rp-text:not(.is-editing) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line each, level with the wins */
   .rp-list.is-focus .rp-row, .rp-list.is-focus .rp-win { position: sticky; top: 0; z-index: 1; background: var(--background-primary); }
   .rp-list.is-focus .rp-item { scroll-snap-align: none; }
   .rp-list.is-focus .rp-sub, .rp-list.is-focus .rp-details > div { min-height: var(--rp-line); margin-top: var(--size-4-1); scroll-snap-align: end; }
@@ -66,7 +67,7 @@
 .rp-block .rp-list::-webkit-scrollbar-thumb:hover { background: var(--interactive-accent); }
 .rp-item.is-dragging { position: relative; z-index: 2; border-radius: var(--radius-s); background: var(--background-secondary); box-shadow: var(--shadow-s); cursor: grabbing; }
 .rp-list:has(.is-dragging) { user-select: none; }
-@media (hover: none) { .rp-row .rp-text:not([contenteditable]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } } /* holding a task moves it, or edits it when let go without moving */
+@media (hover: none) { .rp-row .rp-text:not(.is-editing) { -webkit-touch-callout: none; } } /* holding a task moves it: no menu; a tap places the caret */
 .rp-more { font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
 .rp-empty { color: var(--text-faint); }
 

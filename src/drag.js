@@ -1,5 +1,5 @@
 // Moving a row of a list up or down: with the mouse at once, on a touch screen after holding it.
-export const HOLD = 400; // ms, also the long-press that edits an Inbox task (src/queue.js)
+export const HOLD = 400; // ms
 const EDGE = 18; // px from the edge of a list where it starts to scroll
 
 const scrollerOf = (el) => {
@@ -20,6 +20,9 @@ export function attachDrag(item, ignore, onDrop, onCancel) {
     dragging = true;
     before = [...item.parentElement.children];
     item.addClass("is-dragging");
+    // A text that took the focus as the button went down is left: a drag is no edit (UX-15).
+    const typing = item.ownerDocument.activeElement;
+    if (typing !== item && item.contains(typing)) typing.blur();
     window.getSelection?.()?.removeAllRanges();
     try { item.setPointerCapture?.(start.id); } catch { /* the pointer is gone already */ }
     const scroller = scrollerOf(item.parentElement);
@@ -36,7 +39,7 @@ export function attachDrag(item, ignore, onDrop, onCancel) {
     if (!dragging) return;
     dragging = false;
     item.removeClass("is-dragging");
-    // The click that ends a drag must not open the text for editing.
+    // The click that ends a drag must not put the caret into the text.
     const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
     item.addEventListener("click", stop, true);
     window.setTimeout(() => item.removeEventListener("click", stop, true), 0);

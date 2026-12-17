@@ -1,5 +1,5 @@
 // UX-05: on a touch screen, swiping an Inbox task left puts it off (Later), right finishes it (Done), through the
-// same later() and complete() as its buttons. Vertical moves scroll; holds still drag and edit; a tap does nothing.
+// same later() and complete() as its buttons. Vertical moves scroll; holds still drag; a tap does nothing.
 const assert = require("assert");
 const Module = require("module");
 const path = require("path");
@@ -41,7 +41,7 @@ async function setup(data = {}) {
   return { app, plugin, el, calls, file: () => app.vault.get(TF) };
 }
 const titles = (el) => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent).join();
-const editing = (el) => el.querySelector(".rp-row .rp-text[contenteditable='true']");
+const editing = (el) => el.querySelector(".rp-row .rp-text.is-editing"); // UX-15: the text is always editable; this one has the focus
 const layOut = (el) => {
   const list = el.querySelector(".rp-list");
   for (const r of list.children) r.getBoundingClientRect = () => { const top = [...list.children].indexOf(r) * 28; return { top, height: 28, bottom: top + 28 }; };
@@ -81,7 +81,7 @@ const untouched = (calls, file, el) => {
 };
 
 // A finger `id` on the first task's text at (x0, Y), moved through `points` ([dx, dy] from there), lifted after `ms`
-// on a fake clock (only Date.now is faked: drag.js and the long-press keep their real timers and stay quiet).
+// on a fake clock (only Date.now is faked: drag.js keeps its real timers and stay quiet).
 // `during` sees the row before the lift. Returns what `during` returned.
 const gesture = async (el, points, { x0 = X, ms = 100, id = 1, during } = {}) => {
   layOut(el);
@@ -209,7 +209,8 @@ const acted = (calls) => calls.later.length + calls.complete.length;
 
   await t("UX-05: a swipe from a button or the checkbox does nothing", async () => {
     const { el, calls, file } = await setup();
-    await swipe(el, -80, 0, { on: ".rp-row .rp-edit" });
+    el.querySelector(".rp-row .clickable-icon[aria-label='Later']").onclick = null; // its own click is not the swipe's (UX-15 took the edit button)
+    await swipe(el, -80, 0, { on: ".rp-row .clickable-icon[aria-label='Later']" });
     untouched(calls, file, el);
     await swipe(el, 80, 0, { on: ".rp-row input" });
     // The checkbox's own click ticks it, as a tap would; the swipe adds nothing.
@@ -239,7 +240,7 @@ const acted = (calls) => calls.later.length + calls.complete.length;
     assert.deepStrictEqual(plugin.state.order?.keys, ["beta", "gamma", "alpha"]);
   });
 
-  await t("UX-05: holding still still edits, and swipes nothing", async () => {
+  await t("UX-05: holding still swipes nothing (UX-15: and edits nothing either)", async () => {
     const { el, calls, file } = await setup();
     layOut(el);
     const text = el.querySelector(".rp-row .rp-text");
@@ -247,7 +248,7 @@ const acted = (calls) => calls.later.length + calls.complete.length;
     await tick(HOLD + 60);
     pointer(text, "pointerup", X, Y);
     click(text);
-    assert.strictEqual(text.getAttribute("contenteditable"), "true", "the long-press edits");
+    assert.strictEqual(editing(el), null, "the long-press does not edit (UX-15)");
     assert.strictEqual(calls.later.length + calls.complete.length, 0, "no swipe");
     assert.strictEqual(file(), TASKS);
   });
