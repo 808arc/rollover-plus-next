@@ -6,8 +6,8 @@ run("features/queue", async (t) => {
     const { plugin, el, tasks } = await setup("## Tasks\n- [ ] milk [priority:: high] ^m\n");
     const edit = async (value, key) => {
       const text = el.querySelector(".rp-row .rp-text");
-      text.closest(".rp-row").querySelector(".rp-edit").click();
-      assert.strictEqual(text.getAttribute("contenteditable"), "true");
+      assert.strictEqual(text.getAttribute("contenteditable"), "true"); // editable as it stands (UX-15)
+      text.focus();
       text.textContent = value;
       plugin.refresh(); await tick();
       assert.ok(text.isConnected, "a refresh does not interrupt the edit");
@@ -73,9 +73,9 @@ run("features/queue", async (t) => {
     await tick();
     assert.strictEqual(rows(".rp-row"), "a,c");
     assert.ok(/\[x\] b/.test(tasks()) && el.isConnected);
-    modal.contentEl.querySelector(".rp-row .rp-edit").click();
+    modal.contentEl.querySelector(".rp-row .rp-text").focus(); // UX-15: no edit button, the text takes the focus
     modal.close();
-    assert.strictEqual(modal.contentEl.querySelector("[contenteditable='true']"), null);
+    assert.strictEqual(modal.contentEl.querySelector(".rp-text.is-editing"), null);
     assert.ok(modal.contentEl.querySelector(".rp-row") || (await tick(), modal.contentEl.querySelector(".rp-row")), "Escape ends the edit first");
     const before = plugin.renderers.size;
     modal.close();
@@ -178,7 +178,7 @@ run("features/queue", async (t) => {
     assert.strictEqual(order(el), "bacd");
     await drag(el, 3, 0);
     assert.deepStrictEqual([order(el), plugin.settings.queueSort, tasks()], ["dbac", "custom", text]);
-    assert.strictEqual(el.querySelector(".rp-text[contenteditable='true']"), null, "the end of a drag is not a click");
+    assert.strictEqual(el.querySelector(".rp-text.is-editing"), null, "the end of a drag is not a click");
     assert.deepStrictEqual((await plugin.loadData())._state.order.keys, ["d", "b", "a", "c"]);
     plugin.state.skips = { [TODAY]: { d: 1 } }; plugin.refresh(); await tick();
     assert.strictEqual(order(el), "bacd", "put off = last for today");
