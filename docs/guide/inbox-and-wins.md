@@ -50,7 +50,7 @@ The first button at the top of the Inbox changes this. Its sign shows the order:
 | Put a task off for today | Press **Later**, the round arrow next to it. On a touch screen you can also swipe the task to the left. |
 | Put off all tasks shown | Press the round arrow at the top of the Inbox. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
-| Change the text | Press **Edit**, the pencil next to it. On a touch screen you can also hold the text and let go without moving. Enter saves and Escape cancels. Clicking elsewhere saves too; on a touch screen, tapping elsewhere cancels. |
+| Change the text | Click or tap the text and type. Enter saves, and so does clicking elsewhere. Escape puts the old text back. Empty text is never saved. |
 
 **Swiping** works on a touch screen, in the Inbox only. Swipe quickly and clearly sideways: a check (Done) or a round arrow (Later) shows which side you are on, and lights up when letting go will act. A short or slow swipe snaps back and does nothing, and moving up or down scrolls the note as usual. After a swipe to the right, **Undo** in the notice takes it back, as after ticking. Swiping needs **Later** on, and can be turned off with **Swipe for later**. With reduced motion set on your device, the task does not slide; the swipe still acts.
 

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- With **Drop** off, the round arrow at the top of the Inbox (**Later for all shown**) stood one button left of each task's **Later**. It now stands right above them. `+N` moves to its left in that case.
+
+## 5.6.2
+
+### Changed
+
+- **A task's text in the Inbox is editable where it stands; the Edit button and the long-press from 5.6.1 are gone.** Click or tap the text and type. Enter or clicking elsewhere saves, Escape puts the old text back, and empty text is never saved. Ticking the checkbox, dragging (on a touch screen, hold first, then move) and swiping work as before; holding the text still without moving does nothing. By keyboard or screen reader, Tab reaches each task's text, and after Enter the focus stays in it.
+
+## 5.6.1
+
 ### Added
 
 - **Commands for the Inbox**, for the keyboard: **Complete top Inbox task**, **Later top Inbox task** and **Open Inbox task file**. They act on the first task the Inbox shows, in its current order, the same way as its checkbox and **Later** button, with **Undo**. They have no hotkeys until you give them one in **Settings > Hotkeys**. When the Inbox is empty, a notice says so.
@@ -17,6 +29,7 @@
 
 - **Every tag in Trail is connected.** Before, some tags floated alone: your own `#tags` that name no area (and the top of a `#tag/subtag` tree) linked only to their tasks, and a tag whose area was empty or unknown got a made-up area, or stopped the Trail tab from opening. Now each tag leads up to its area (one of Shelter, Utilities, Food, Commute, Treats, Finances, Work, Home, Health, Learning, Personal); a tag with no area hangs under one **No area** tag, with **General**. Tags used on the same task are linked (**Seen with**), except on tasks tagged `#private`. Nothing is sent to the LLM to build these links; the new **No area** tag, like any area, is translated only when you rename Trail into another language.
 - **Swiping an Inbox task on a touch screen: left is Later, right is Done.** Before, a swipe either way put the task off, also with a mouse, a slow drag counted, and nothing showed which way it would go. Now a swipe to the right finishes the task, the same as its checkbox, with **Undo**; a swipe to the left is **Later**. An icon shows the side while you swipe. Only a quick, clearly sideways swipe acts; a short or slow one snaps back, moving up or down scrolls, and holding a task still drags or edits it. With a mouse, dragging sideways no longer puts a task off. Wins cannot be swiped.
+- **Every change is released as soon as it is merged**, as the next patch version (5.6.1, 5.6.2, …), with notes from this changelog. Before, each release was made by hand, so fixes could wait in `main`. BRAT picks up each one; you need do nothing. Minor and major versions are still released by hand.
 - **Editing a task in the Inbox starts from Edit, the pencil next to it.** Before, a tap on a task's text started an edit, which on a phone happened by accident while scrolling, and a stray tap elsewhere then saved it. Now a tap or click on the text does nothing; on a touch screen you can also hold the text and let go without moving (holding and moving still drags it). Enter saves and Escape cancels. Clicking elsewhere still saves what you typed; an edit begun by touch is cancelled by tapping elsewhere. By keyboard or screen reader, Tab reaches **Edit** instead of the text, and the focus goes back to it after the edit.
 - **Replace this device's API key?** now says to replace the key only if you entered it yourself, for example in an older version of the plugin or on another device. Before, it said only "if you changed the key on another device", which missed the usual case. After you choose **Keep this device's key**, you are no longer asked about that same key on every start while an older plugin version keeps writing it to `data.json`; a different key is still asked about. This device remembers only a short fingerprint of the key you turned down, never the key or its last characters, and it is not synced.
 
@@ -27,7 +40,6 @@
 ### Fixed
 
 - **Trail keeps the tags you placed by hand.** Before, when you moved a tag under another tag or merged it into one, **Regenerate** or a newly typed task could move that other tag to another area or under a new parent, and your tag moved with it. Now the LLM leaves the place of those tags alone. Also, if you go back to an earlier version of Trail or clear the log while the LLM is still answering (**Regenerate**, tags for a task you just typed, names in another language), its answers are no longer written over the version you brought back.
-- With **Drop** off, the round arrow at the top of the Inbox (**Later for all shown**) stood one button left of each task's **Later**. It now stands right above them. `+N` moves to its left in that case.
 - Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
 - With **Rotate wins** on, a Wins list that shows everything stays as it is. Before, an error came up every time the wins should have changed, and an empty list lost its `Nothing yet.`
 - The same error in a block with a `limit` above 50. Its lists are now at most 50 rows high, which is what a block holds, and `+N` counts all wins that are not in it.

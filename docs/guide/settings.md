@@ -82,7 +82,7 @@ How this works: [Inbox and Wins](inbox-and-wins.md).
 | **Wins panel** | On | Shows Wins beside the Inbox. |
 | **Keep earlier wins** | On | Also shows wins from earlier days. |
 | **Rotate wins** | 30 | Seconds until the next win comes up, when not all fit. At least 5. 0 means never. |
-| **Edit in the Inbox** | On | Shows **Edit**, the pencil, to change a task's text. |
+| **Edit in the Inbox** | On | Lets you change a task's text where it stands: click it and type. |
 | **Later button** | On | Puts a task off for today. Also shows the button for all tasks at the top. |
 | **Swipe for later** | On | Swipe a task sideways to put it off. Needs the Later button. |
 | **Drop button** | On | Marks a task as dropped. |

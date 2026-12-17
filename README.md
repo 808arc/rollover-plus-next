@@ -57,6 +57,10 @@ You need Obsidian 1.4.0 or newer.
 2. Copy `main.js`, `styles.css` and `manifest.json` into it.
 3. Restart Obsidian, open **Settings > Community plugins**, and turn on **Rollover Plus Next**.
 
+### Updates
+
+Every change merged into `main` is released at once as the next patch version (for example 5.6.0, then 5.6.1), with `main.js`, `manifest.json` and `styles.css` attached to the GitHub release and the notes from `CHANGELOG.md`. BRAT and the release page always have the latest. Minor and major versions (5.7.0, 6.0.0) are released by hand.
+
 ### Moving from Rollover Plus
 
 Before version 5.3.0 the plugin had the id `rollover-plus`. Obsidian sees the new one as a different plugin. To keep your settings and wins:
@@ -108,6 +112,8 @@ What is new in each version is in the [changelog](CHANGELOG.md).
 ## Development
 
 The source is in `src/`. Run `npm install`, then `npm run build` to make `main.js`, the one file Obsidian loads. Commit both. `npm run check` builds again, confirms that `main.js` is up to date, and runs the tests.
+
+Every merge to `main` is a release. `.github/workflows/release.yml` runs the checks, raises the patch version in `manifest.json`, `package.json` and `package-lock.json` with `tools/release-bump.mjs`, turns `## Unreleased` in `CHANGELOG.md` into that version (or, when it is empty, uses the merged pull request titles), commits `Release x.y.z`, tags `vx.y.z` and publishes the release. Pull requests never change the version. For a minor or major release, run the workflow by hand (**Actions > Release > Run workflow**) and pick the level. There is no tag trigger, so pushing a tag by hand releases nothing. The release commit and its tag are pushed together or not at all; if publishing fails after that, re-run all jobs and the existing tag is published.
 
 `node tools/bench-graph.mjs` times how long Trail takes to build its graph from 1k to 20k events, and counts how often it is built on a Trail open, a refresh and a change. It is not part of `npm test`.
 

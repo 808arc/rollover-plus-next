@@ -1,7 +1,7 @@
 // All tasks or all wins in a window: what the number at the top of a list opens.
 import { Modal } from "obsidian";
 import { count } from "./defaults";
-import { BUSY, EDITING, TITLES, focusIn, giveFocusBack } from "./queue";
+import { BUSY, EDITING, TITLES, cancelEdit, focusIn, giveFocusBack } from "./queue";
 
 class ListModal extends Modal {
   constructor(app, plugin, label) { super(app); Object.assign(this, { plugin, label }); }
@@ -13,12 +13,11 @@ class ListModal extends Modal {
     this.plugin.renderers.add(this.entry); // redrawn together with the blocks
     void this.entry.fn();
   }
-  // Escape in a task's text ends the edit, not the window.
+  // Escape in a task's text restores it and ends the edit, not the window.
   close() {
     const text = this.contentEl.querySelector(EDITING);
     if (!text) return super.close();
-    text.removeAttribute("contenteditable");
-    void this.entry.fn();
+    cancelEdit(text);
   }
   onClose() {
     this.plugin.renderers.delete(this.entry);
