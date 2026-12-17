@@ -3323,12 +3323,15 @@ ${t.key}` : t.key;
   async labelTask(editor, info, file, raw) {
     const task = parseLine(raw, 0, this.settings.doneStatusMarkers);
     if (task.priority && task.effect) return;
+    const mark = this.graphMark();
     const label = await this.llm.label(task.title, isoOf(), this.state.topics);
     if (!label) return;
-    this.learn(task.key, label, label.topics);
-    void this.renameGraph();
-    void this.checkDuplicates();
-    this.saveSoon();
+    if (this.graphMark() === mark) {
+      this.learn(task.key, label, label.topics);
+      void this.renameGraph();
+      void this.checkDuplicates();
+      this.saveSoon();
+    }
     if (!label.priority && !label.effect) return;
     const body = rebuildBody(task.body, task.title, { priority: task.priority || label.priority, effect: task.effect || label.effect });
     const next = formatLine(task, task.mark, body);
@@ -4649,12 +4652,12 @@ var withGraphNames = (Base) => class extends Base {
     this.renaming = true;
     if (all) void this.commitGraph("before renaming everything");
     try {
-      const { cleared } = this.state, list = [...words3];
+      const mark = this.graphMark(), list = [...words3];
       let renamed = 0;
       const jobs = Array.from({ length: Math.ceil(list.length / WORDS_PER_REQUEST) }, (_, i) => async () => {
         const part = list.slice(i * WORDS_PER_REQUEST, (i + 1) * WORDS_PER_REQUEST);
         const names = await this.llm.translate(part.map(([id, word]) => id.startsWith("action:") ? `${word} (verb)` : word), language);
-        if (this.state.cleared !== cleared) return;
+        if (this.graphMark() !== mark) return;
         names.forEach((name, n) => {
           if (!name) return;
           this.state.names[`${language.toLowerCase()}|${part[n][0]}`] = { name, at: Date.now() };

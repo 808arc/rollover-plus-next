@@ -35,11 +35,15 @@ const AGAINST = {
     { name: "aunt", parent: null, area: "Work" }, { name: "laptop", parent: null, area: "Work" },
   ],
 };
-const llm = () => {
-  const asked = { connect: 0, label: 0, wins: 0 };
+const llm = (delay = 10) => {
+  const asked = { connect: 0, label: 0, wins: 0, names: 0 };
   obsidian.requestUrl = async (req) => {
     const { system, messages } = JSON.parse(req.body);
-    await tick(10);
+    await tick(delay);
+    if (system.startsWith("Translate")) {
+      asked.names++;
+      return { status: 200, json: claude({ names: messages[0].content.split("\n").map((l) => ({ n: parseInt(l, 10), name: "Слово" })) }) };
+    }
     if (system.includes("Find duplicates")) return { status: 200, json: claude({ same: [[1, 2], [3, 4]] }) };
     const range = system.match(/for tasks (\d+) to (\d+) only/);
     const subjects = AGAINST.topics;
@@ -170,5 +174,77 @@ run("trl-02", async (t) => {
     const after = JSON.stringify([plugin.state.links, plugin.state.topics]);
     await running;
     assert.strictEqual(JSON.stringify([plugin.state.links, plugin.state.topics]), after, "the graph the user went back to stays");
+  });
+
+  // Answers asked for before Go back or Clear log are dropped on every path, not only Regenerate's tags.
+  const versionOf = (plugin) => JSON.parse(JSON.stringify({ at: Date.now() - 1000, message: "x", links: plugin.state.links, topics: plugin.state.topics, names: plugin.state.names, pairs: {} }));
+  const graphOf = (plugin) => JSON.stringify([plugin.state.links, plugin.state.topics, plugin.state.names]);
+  const typed = (plugin, title) => plugin.labelTask({ getValue: () => "" }, { file: null }, { path: NOTE }, `- [ ] ${title}`);
+
+  await t("learning a typed task: an answer that arrives after Go back is not written over the version", async () => {
+    const { plugin } = await prepared(() => {});
+    const asked = llm(80);
+    const waiting = typed(plugin, "call mom");
+    await tick(5);
+    await plugin.restoreGraph(versionOf(plugin));
+    const after = graphOf(plugin);
+    await waiting;
+    assert.strictEqual(asked.label, 1);
+    assert.strictEqual(graphOf(plugin), after);
+    assert.deepStrictEqual([plugin.state.links["call mom"].area, plugin.state.links["call mom"].subjects], ["Personal", ["mom"]]);
+  });
+
+  await t("learning a typed task: an answer that arrives after Clear log brings nothing back", async () => {
+    const { plugin } = await prepared(() => {});
+    const asked = llm(80);
+    const waiting = typed(plugin, "call mom");
+    await tick(5);
+    await plugin.clearLog();
+    await waiting;
+    assert.strictEqual(asked.label, 1);
+    assert.deepStrictEqual([plugin.state.links, plugin.state.topics], [{}, {}]);
+  });
+
+  const withWins = (plugin) => { plugin.state.wins = ["call mom", "new thing"].map((t, i) => ({ id: `w${i}`, day: TODAY, key: t, title: t, outcome: t, path: TF, ts: i + 1 })); };
+  const winsOf = (plugin) => plugin.state.wins.map((w) => [w.outcome, w.buff || null, w.describedAt || null]);
+
+  await t("win phrases: an answer that arrives after Go back is dropped", async () => {
+    const { plugin } = await prepared(withWins);
+    assert.strictEqual(plugin.settings.winPhrases, true);
+    const asked = llm(80);
+    const running = plugin.regenerate({ wins: true, all: true });
+    await tick(5);
+    await plugin.restoreGraph(versionOf(plugin));
+    const after = graphOf(plugin);
+    await running;
+    assert.strictEqual(asked.wins, 1, "the request was out before Go back");
+    assert.deepStrictEqual(winsOf(plugin), [["call mom", null, null], ["new thing", null, null]]);
+    assert.strictEqual(graphOf(plugin), after, "no tags learned for the new task either");
+  });
+
+  await t("win phrases: after Go back during the tags, the wins are not even asked for", async () => {
+    const { plugin } = await prepared(withWins);
+    const asked = llm(80);
+    const running = plugin.regenerate({ tags: true, wins: true, all: true });
+    await tick(5);
+    await plugin.restoreGraph(versionOf(plugin));
+    await running;
+    assert.deepStrictEqual([asked.connect, asked.wins], [1, 0]);
+    assert.deepStrictEqual(winsOf(plugin), [["call mom", null, null], ["new thing", null, null]]);
+  });
+
+  await t("names in another language: an answer that arrives after Go back is not written over the version", async () => {
+    const { plugin } = await prepared(() => {});
+    plugin.settings.graphLanguage = "Українська";
+    const asked = llm(80);
+    const renaming = plugin.renameGraph({ all: true });
+    await tick(5);
+    await plugin.restoreGraph(versionOf(plugin));
+    await renaming;
+    assert.strictEqual(asked.names, 1);
+    assert.deepStrictEqual(plugin.state.names, {});
+    // and without Go back the same answer is kept, so the test above proves the guard
+    await plugin.renameGraph({ all: true });
+    assert.ok(Object.keys(plugin.state.names).length > 0);
   });
 });
