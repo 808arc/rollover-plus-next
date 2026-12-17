@@ -2706,15 +2706,18 @@ var withQueue = (Base) => class extends Base {
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
-    if (onReroll) {
+    const reroll = () => {
       const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
       (0, import_obsidian10.setIcon)(b, "rotate-cw");
       b.onclick = onReroll;
-    }
+    };
+    const countFirst = onReroll && !this.settings.dropTasks;
+    if (onReroll && !countFirst) reroll();
     if (hidden > 0) {
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
       pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }), "more").onclick = () => this.openFullList(label);
     }
+    if (countFirst) reroll();
     return panel.createDiv({ cls: "rp-list" });
   }
   // `open` = its subtasks are shown, onFold = its count was clicked.

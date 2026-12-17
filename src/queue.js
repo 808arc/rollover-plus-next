@@ -408,15 +408,20 @@ export const withQueue = (Base) => class extends Base {
       else b.addClass("rp-sand");
       b.onclick = () => this.pauseWins();
     }
-    if (onReroll) {
+    const reroll = () => {
       const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
       setIcon(b, "rotate-cw"); // the same icon as Later for one task; the aria-label tells them apart
       b.onclick = onReroll;
-    }
+    };
+    // Later for all stands over each task's Later (UX-16): as many buttons right of it as right of Later, which is
+    // Drop, or nothing when Drop is off. Then the count goes before it.
+    const countFirst = onReroll && !this.settings.dropTasks;
+    if (onReroll && !countFirst) reroll();
     if (hidden > 0) { // the only count in a head: it brings up the ones not shown
       const more = `Show ${count(hidden, label === "Wins" ? "more win" : "more task")} in the full list`;
       pressable(head.createEl("button", { cls: "clickable-icon rp-more", text: `+${hidden}`, attr: { "aria-label": more } }), "more").onclick = () => this.openFullList(label);
     }
+    if (countFirst) reroll();
     return panel.createDiv({ cls: "rp-list" });
   }
 

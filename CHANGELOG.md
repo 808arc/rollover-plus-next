@@ -27,6 +27,7 @@
 ### Fixed
 
 - **Trail keeps the tags you placed by hand.** Before, when you moved a tag under another tag or merged it into one, **Regenerate** or a newly typed task could move that other tag to another area or under a new parent, and your tag moved with it. Now the LLM leaves the place of those tags alone. Also, if you go back to an earlier version of Trail or clear the log while the LLM is still answering (**Regenerate**, tags for a task you just typed, names in another language), its answers are no longer written over the version you brought back.
+- With **Drop** off, the round arrow at the top of the Inbox (**Later for all shown**) stood one button left of each task's **Later**. It now stands right above them. `+N` moves to its left in that case.
 - Nothing told you when **Daily note folder** was set to a folder that does not exist, so rollover and capture seemed broken. The setting now shows a warning, with the folder that is used if you leave it blank.
 - With **Rotate wins** on, a Wins list that shows everything stays as it is. Before, an error came up every time the wins should have changed, and an empty list lost its `Nothing yet.`
 - The same error in a block with a `limit` above 50. Its lists are now at most 50 rows high, which is what a block holds, and `+N` counts all wins that are not in it.
