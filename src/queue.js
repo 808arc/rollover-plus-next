@@ -132,11 +132,11 @@ export const withQueue = (Base) => class extends Base {
 
     const grid = el.createDiv({ cls: s.winsPanel ? "rp-dash rp-block" : "rp-dash rp-block rp-single" });
     const hidden = queue.length - limit;
+    const focus = this.focusedTask(queue);
     const qList = this.panel(grid, "Queue", {
-      hidden, sort: queue.length > 1 && "queueSort", onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)),
+      hidden: focus ? queue.length - 1 : hidden, sort: queue.length > 1 && "queueSort", onReroll: s.queueRotation && hidden > 0 && (() => this.laterAll(file, queue, limit)),
     });
     if (!queue.length) qList.createDiv({ cls: "rp-empty", text: "Clear for today." });
-    const focus = this.focusedTask(queue);
     const look = (key) => { this.focused = key; this.refresh(); };
     const view = { sorts: s, sortedAt: this.sortedAt };
     this.shownTasks(queue).forEach((task, i) => {
@@ -148,11 +148,11 @@ export const withQueue = (Base) => class extends Base {
     this.keepHeight(qList, rows, places, `queue ${focus?.key || ""}`, focus);
     if (!s.winsPanel) return;
     const turns = wins.length > rows; // they do not all fit
+    const win = wins.find((w) => w.key === this.focusedWin);
     const wList = this.panel(grid, "Wins", {
-      hidden: wins.length - rows, sort: wins.length > 1 && "winSort", timer: s.winSeconds > 0 && turns,
+      hidden: wins.length - (win ? 1 : rows), sort: wins.length > 1 && "winSort", timer: s.winSeconds > 0 && turns,
     });
     if (!wins.length) wList.createDiv({ cls: "rp-empty", text: "Nothing yet." });
-    const win = wins.find((w) => w.key === this.focusedWin);
     const lookAt = (key) => { this.focusedWin = key; this.refresh(); };
     const draw = () => {
       if (win) return this.winRow(wList, win, true, () => lookAt(null));
