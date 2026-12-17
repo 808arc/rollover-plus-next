@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Editing a task's text in the Inbox to `Improve the house: measure the area, order the carpet` kept it as one task with the colon and commas in its name. It now becomes **Improve the house** with two subtasks, as when you type the line in a note. Subtasks the task already has stay first and are not added twice. With **Commas make subtasks** off, the text is kept as typed.
+
 ## 5.6.7
 
 ### Fixed

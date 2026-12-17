@@ -1,7 +1,7 @@
 // The ```rollover-plus``` Queue/Wins block.
 import { Notice, moment, setIcon } from "obsidian";
 import { count, isoOf, stamp } from "./defaults";
-import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate } from "./markdown";
+import { nested, splitLines, setField, rank, parseTasks, formatLine, completedLines, rebuildBody, locate, splitSubtasks } from "./markdown";
 import { parseTokens } from "./dates";
 import { categorize } from "./categories";
 import { finishWithTasks } from "./tasks-plugin";
@@ -526,8 +526,14 @@ export const withQueue = (Base) => class extends Base {
     const today = isoOf();
     const p = this.parseTyped(raw, today);
     if (rank(p.priority) <= rank(task.priority)) p.priority = null;
-    const change = await this.editLine(file, task, [formatLine(task, task.mark, rebuildBody(task.body, p.title, p))]);
+    // "X: a, b" makes subtasks, as typing in a note does (BUG-174); they go after the ones the task already has.
+    const [title, ...split] = (this.settings.splitSubtasks && !task.indent && splitSubtasks(p.title)) || [p.title];
+    const subs = split.filter((x) => !task.children.some((c) => c.title.toLowerCase() === x.toLowerCase()));
+    const under = task.children[0] || { indent: `${task.indent}    `, bullet: task.bullet };
+    const change = await this.editLine(file, task, [formatLine(task, task.mark, rebuildBody(task.body, title, p))],
+      subs.map((x) => `${under.indent}${under.bullet} [ ] ${x}`));
     if (!change) return;
+    p.title = title;
     const key = p.title.toLowerCase();
     const skips = this.state.skips[today];
     if (skips?.[task.key]) skips[key] = skips[task.key]; // keeps its place in the queue
@@ -538,6 +544,7 @@ export const withQueue = (Base) => class extends Base {
     if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => (k === task.key ? key : k)), at: Date.now() };
     this.renameLinks(task.key, key);
     this.log("edited", { key, title: p.title }, file, { was: task.key });
+    for (const sub of subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
   }
@@ -615,12 +622,16 @@ export const withQueue = (Base) => class extends Base {
   }
 
   // Replaces the task's line with `lines`, wherever it is now. Returns an undo change, or null if the line is gone.
-  async replaceLine(file, task, lines) {
+  // `subs` go after the task's own indented lines.
+  async replaceLine(file, task, lines, subs = []) {
     let change = null;
     await this.app.vault.process(file, (c) => {
       const { lines: all, nl } = splitLines(c);
       const at = locate(all, [task.raw], task.line);
       if (at < 0) return c;
+      let end = at + 1;
+      while (subs.length && end < all.length && all[end].search(/\S/) > task.indent.length) end++;
+      all.splice(end, 0, ...subs);
       all.splice(at, 1, ...lines);
       change = { file, content: c, after: all.join(nl) };
       return change.after;
@@ -629,8 +640,8 @@ export const withQueue = (Base) => class extends Base {
   }
 
   // The same for an edit the user asked for: says so when the line is gone.
-  async editLine(file, task, lines) {
-    const change = await this.replaceLine(file, task, lines);
+  async editLine(file, task, lines, subs) {
+    const change = await this.replaceLine(file, task, lines, subs);
     if (!change) {
       new Notice("Rollover Plus Next: that task changed meanwhile. Nothing was edited.");
       this.refresh();
