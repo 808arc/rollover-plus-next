@@ -51,7 +51,7 @@
   .rp-block .rp-list.is-focus { height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); }
   .rp-block .rp-item { flex: none; scroll-snap-align: start; }
   .rp-block .rp-list { scroll-snap-type: y proximity; }
-  .rp-block .rp-list:has(.is-dragging), .rp-block .rp-list.is-turning { scroll-snap-type: none; overflow-anchor: none; }
+  .rp-block .rp-list:has(.is-dragging) { scroll-snap-type: none; overflow-anchor: none; }
   .rp-block .rp-row, .rp-block .rp-win { min-height: var(--rp-line); }
   .rp-block .rp-row .rp-text:not([contenteditable]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line each, level with the wins */
   .rp-list.is-focus .rp-row, .rp-list.is-focus .rp-win { position: sticky; top: 0; z-index: 1; background: var(--background-primary); }

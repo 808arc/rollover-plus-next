@@ -159,7 +159,7 @@ run("features/queue", async (t) => {
     assert.strictEqual(el.querySelectorAll(".rp-list")[1].scrollTop, 40, "a redraw keeps the place");
     el.querySelectorAll(".rp-list")[1].scrollTop = 0;
     plugin.winsTurnedAt = 0; plugin.autoTurnWins();
-    assert.strictEqual(el.querySelector(".rp-win .rp-text").textContent, "k58");
+    assert.deepStrictEqual([...el.querySelectorAll(".rp-win .rp-text")].slice(0, 2).map((x) => x.textContent), ["k55", "k58"], "slot 1 took the next win (UX-17)");
   });
   await t("window: sorting there leaves the block alone until it is pinned", async () => {
     const { plugin, el } = await setup("## Tasks\n- [ ] a\n- [ ] b [priority:: high]\n- [ ] c\n- [ ] d\n- [ ] e\n");

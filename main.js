@@ -2391,6 +2391,13 @@ function giveFocusBack(el, was) {
   const same3 = controls[was.control]?.dataset.control === was.kind ? controls[was.control] : controls.find((c) => c.dataset.control === was.kind);
   (same3 || controls[0] || panel.querySelector(TABBABLE))?.focus();
 }
+function winSlots(wins, turn, rows) {
+  const n = wins.length;
+  if (!turn || n <= rows) return wins;
+  const last2 = rows - 1 + turn;
+  const slots = Array.from({ length: rows }, (_, s) => wins[(last2 - (last2 - s) % rows) % n]);
+  return [...slots, ...Array.from({ length: n - rows }, (_, i) => wins[(last2 + 1 + i) % n])];
+}
 var withQueue = (Base) => class extends Base {
   refresh() {
     for (const r of [...this.renderers]) {
@@ -2452,8 +2459,7 @@ var withQueue = (Base) => class extends Base {
     };
     const draw = () => {
       if (win) return this.winRow(wList, win, true, () => lookAt(null));
-      const from = turns ? this.winTurn % wins.length : 0;
-      for (const [i, w] of [...wins.slice(from), ...wins.slice(0, from)].slice(0, IN_BLOCK).entries()) {
+      for (const [i, w] of winSlots(wins, turns ? this.winTurn : 0, rows).slice(0, IN_BLOCK).entries()) {
         this.winRow(wList, w, false, () => lookAt(w.key)).toggleClass("is-more", i >= rows);
       }
     };
@@ -2580,37 +2586,29 @@ var withQueue = (Base) => class extends Base {
     await this.save();
     this.refresh();
   }
-  // Wins that do not fit take turns: the top one leaves and the next comes up from below.
+  // Wins that do not fit take turns, one slot at a time (UX-17): the win in that slot fades out and the next one fades in.
   // Only their list is redrawn, so a task being edited or swiped is left alone.
   turnWins(turn = this.winTurn + 1) {
     this.winTurn = turn;
     this.winsTurnedAt = Date.now();
     for (const [list, { draw, rows, turns }] of this.shownWinLists()) {
       if (!turns) continue;
+      const slot = (turn - 1) % rows;
       const redraw = () => {
         list.empty();
         draw();
       };
-      const old = list.firstElementChild;
-      if (!old?.animate) redraw();
-      else if (still()) {
-        list.animate({ opacity: [1, 0] }, { duration: 350, easing: "ease-in", fill: "forwards" }).onfinish = (e) => {
-          redraw();
-          list.animate({ opacity: [0, 1] }, { duration: 550, easing: "ease-out" });
-          e.target.cancel();
-        };
-      } else {
+      const old = list.children[slot];
+      if (!old?.animate) {
         redraw();
-        list.addClass("is-turning");
-        const next = list.children[rows - 1], height = `${next.offsetHeight}px`, gap = `-${getComputedStyle(list).rowGap}`;
-        list.prepend(old);
-        const timing = { duration: 1e3, easing: "cubic-bezier(.45, 0, .15, 1)" };
-        next.animate({ height: ["0px", height], marginTop: [gap, "0px"], opacity: [0, 1] }, timing);
-        old.animate({ height: [height, "0px"], marginBottom: ["0px", gap], opacity: [1, 0] }, timing).onfinish = () => {
-          old.remove();
-          list.removeClass("is-turning");
-        };
+        continue;
       }
+      const out = old.animate({ opacity: [1, 0] }, { duration: 350, easing: "ease-in", fill: "forwards" });
+      out.onfinish = () => {
+        redraw();
+        list.children[slot]?.animate({ opacity: [0, 1] }, { duration: 550, easing: "ease-out" });
+        out.cancel();
+      };
     }
     this.drawTimers(true);
   }
