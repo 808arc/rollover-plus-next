@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.7
+
 ### Fixed
 
 - In Live Preview, the Inbox/Wins block was protected only if its first line was exactly ` ```rollover-plus `. Written another way that Obsidian also shows as the block, such as ` ``` rollover-plus ` with a space, with more backticks or with `~~~`, the cursor could go inside and typing changed it. It is now protected in all these forms.
