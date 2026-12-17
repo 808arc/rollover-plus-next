@@ -11,7 +11,7 @@ import { GRAINS, sandTimer, still } from "./sand-timer";
 const EMPTY = "The Inbox is clear for today."; // a command found nothing to act on
 const MIN_WINS = 4; // a short or empty queue still leaves room for some wins
 // The orders each sort button goes through, its setting first. The usual order has no mark.
-const SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest"] };
+const SORTS = { queueSort: ["priority", "newest", "oldest", "custom"], winSort: ["newest", "oldest", "priority"] };
 const ICONS = { newest: "arrow-down", oldest: "arrow-up", custom: "grip-vertical" };
 export const TITLES = { Queue: "Inbox" }; // what the block calls it
 const ORDERS = { priority: "by priority", newest: "newest first", oldest: "oldest first", custom: "your order" };
@@ -232,7 +232,8 @@ export const withQueue = (Base) => class extends Base {
       stacks.set(w.key, { ...(old?.ts > w.ts ? old : w), count: (old?.count || 0) + 1 });
     }
     const way = order === "oldest" ? -1 : 1;
-    return [...stacks.values()].sort((a, b) => way * (b.ts - a.ts));
+    const first = order === "priority" ? (a, b) => rank(b.priority) - rank(a.priority) : () => 0; // UX-18; ties: newest
+    return [...stacks.values()].sort((a, b) => first(a, b) || way * (b.ts - a.ts));
   }
 
   // Tasks put off today come last in every order.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Sort wins by priority.** The sort button of Wins now also offers **by priority** (shown as `!`), as in the Inbox: highest first, and wins with the same priority newest first. A win takes its priority from the task line when you tick it (`[priority:: high]`), so wins from before this version count as having none. The default order stays newest first, and your saved choice is kept.
+
 ## 5.6.4
 
 ### Changed
