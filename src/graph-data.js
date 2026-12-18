@@ -8,13 +8,6 @@ const JOINTS = ["", "-", "-", " ", ":"]; // 2020-10-10 14:38
 const NO_AREA = "No area"; // the one hub for tags whose chain names no area, so no tag floats alone (TRL-01)
 // The area a name stands for, in the case of the fixed list, or null: "finances" → Finances, "Pets" → null.
 const areaNamed = (name) => [...AREAS, "Expenses"].find((a) => a.toLowerCase() === String(name ?? "").toLowerCase()) || null;
-// A task tagged #private adds no link between its tags: SEC-08's rule (#138), copied until it lands. Fails closed:
-// a "#" after any character that is not a letter, digit, "_" or "/" starts a tag ("(#private)", ",#private", "\"#private\"").
-// Nested: #private/x is private (and #Private, #private.), #health/private is not, as in SEC-08.
-const TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
-const tagEnd = (tag) => { const chars = Array.from(tag); while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop(); return chars.join(""); };
-const isPrivate = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)]
-  .some((m) => { const tag = tagEnd(m[1]).toLowerCase(); return tag === "#private" || tag.startsWith("#private/"); });
 
 // One record per task, oldest event first. An edit renames the record, so a task keeps one history.
 function taskRecords(events) {
@@ -91,8 +84,6 @@ function graphOf(events, wins, links, topics) {
     if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
 
-  // A subtask of a #private task, at any depth, is private too (SEC-08).
-  const hidden = (r, seen = new Set()) => isPrivate(r.title) || (!seen.has(r.key) && seen.add(r.key) && tasks.has(r.parent) && hidden(tasks.get(r.parent), seen));
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
@@ -125,7 +116,7 @@ function graphOf(events, wins, links, topics) {
     const action = linkOf(links, r.key)?.action;
     if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
     addEdge(id, timeId(since), "CREATED_AT");
-    if (!hidden(r)) mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK"))); // tags on one task
+    mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK"))); // tags on one task
   }
   if (nodes.has("cat:General")) addEdge("cat:General", areaId(NO_AREA), "SUBCATEGORY_OF");
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");

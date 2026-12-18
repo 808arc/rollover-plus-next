@@ -3601,16 +3601,6 @@ var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var JOINTS = ["", "-", "-", " ", ":"];
 var NO_AREA = "No area";
 var areaNamed = (name) => [...AREAS, "Expenses"].find((a) => a.toLowerCase() === String(name ?? "").toLowerCase()) || null;
-var TAG_CHAR = /[\p{L}\p{N}_\-/]/u;
-var tagEnd = (tag) => {
-  const chars = Array.from(tag);
-  while (chars.length && !TAG_CHAR.test(chars[chars.length - 1])) chars.pop();
-  return chars.join("");
-};
-var isPrivate = (title) => [...String(title ?? "").matchAll(/(?:^|[^\p{L}\p{N}_/])(#[^\s#]+)/gu)].some((m) => {
-  const tag = tagEnd(m[1]).toLowerCase();
-  return tag === "#private" || tag.startsWith("#private/");
-});
 function taskRecords(events) {
   const tasks = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
@@ -3703,7 +3693,6 @@ function graphOf(events, wins, links, topics) {
   for (const w of byTime2(wins)) {
     if (!tasks.has(keyOf(w))) tasks.set(w.key, { key: w.key, title: w.title, status: "completed", firstSeen: w.day, created: null, since: null, completed: w.day, rolled: 0, skipped: 0, path: w.path, source: null, heading: null, parent: null });
   }
-  const hidden = (r, seen = /* @__PURE__ */ new Set()) => isPrivate(r.title) || !seen.has(r.key) && seen.add(r.key) && tasks.has(r.parent) && hidden(tasks.get(r.parent), seen);
   for (const r of tasks.values()) {
     const { path: categories, area, spends, own } = categorize(r.title, r.key, links, topics);
     const about = subjectsOf(r.title, r.key, links, topics).map((s) => topicPath(s, topics)).filter(Boolean);
@@ -3750,7 +3739,7 @@ function graphOf(events, wins, links, topics) {
     const action = linkOf(links, r.key)?.action;
     if (action) addEdge(id, addNode(`action:${action}`, "Action", action), "DOES");
     addEdge(id, timeId(since), "CREATED_AT");
-    if (!hidden(r)) mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK")));
+    mine.sort().forEach((a, i) => mine.slice(i + 1).forEach((b) => addEdge(a, b, "SAME_TASK")));
   }
   if (nodes.has("cat:General")) addEdge("cat:General", areaId(NO_AREA), "SUBCATEGORY_OF");
   for (const r of tasks.values()) if (tasks.has(r.parent) && r.parent !== r.key) addEdge(`task:${r.key}`, `task:${r.parent}`, "SUBTASK_OF");
