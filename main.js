@@ -30,6 +30,8 @@ var import_obsidian = require("obsidian");
 
 // src/date-words.js
 var UNITS = ["day", "week", "month", "year"];
+var ONE_LETTER_AND = /* @__PURE__ */ new Set(["и", "і"]);
+var AND_ELSEWHERE = /* @__PURE__ */ new Set(["en", "et", "ve"]);
 var END = "(?=\\s|$|[.,;:!?])";
 var START = "(?:^|\\s)";
 var EXTRA = {
@@ -236,6 +238,9 @@ function build(languages) {
     offsetRe: find(`(${alt(words3.offsets.keys())})`),
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
     repeatRe: find(`(${alt([...words3.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
+    // "and" as a whole word, for SUB-01 (#185): joins the items of a list after a colon. One-letter words are left
+    // out unless listed in ONE_LETTER_AND (a Czech "a" would split "order a carpet", a Polish "i" would split "I will").
+    andRe: new RegExp(`(?:^|\\s+)(?:${alt(all.and.filter((w) => w.length > 1 ? !AND_ELSEWHERE.has(w) : ONE_LETTER_AND.has(w)))})(?:\\s+|$)`, "iu"),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"
@@ -593,10 +598,20 @@ function completedLines(t, today, recur, stamp2 = true) {
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
+var LIST_LANGUAGES = "en, ru, uk, pl, es, de, fr, it, pt, nl, cs, sv, tr";
+var ONE_TOKEN = /(?:https?:\/\/|www\.)(?:[^\s,]|,(?!\s|$))+|\d{1,2}:\d{2}(?::\d{2})?/giu;
 function splitSubtasks(title) {
-  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+  const { andRe } = dateWords(LIST_LANGUAGES);
+  const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "")).replace(/(\d),(?=\d)/gu, "$1").split(",").flatMap((x) => {
+    if (!joins) return [x];
+    const parts2 = x.split(andRe).map((y) => y.trim()).filter(Boolean);
+    return parts2.length ? parts2 : [x];
+  }).map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
-  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  if (colon && items(colon[2]).length > 1) {
+    const list = items(colon[2], true);
+    return list.length ? [colon[1].trim(), ...list] : null;
+  }
   const parts = items(title);
   return parts.length > 1 ? parts : null;
 }

@@ -2,6 +2,7 @@
 import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
 import { nextOccurrence } from "./dates";
+import { dateWords } from "./date-words";
 
 export function splitLines(content) {
   return { lines: content.split(/\r\n|\n|\r/), nl: content.match(/\r\n|\n|\r/)?.[0] || "\n" };
@@ -140,12 +141,33 @@ export function completedLines(t, today, recur, stamp = true) {
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
 
+// Every language that has an "and" word in date-words.js (SUB-01, #185). A fixed list, not the user's dateLanguages
+// setting, so the parser does not change with a setting. Hebrew has no "and" word here (it joins with a prefix).
+const LIST_LANGUAGES = "en, ru, uk, pl, es, de, fr, it, pt, nl, cs, sv, tr";
+
 // "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
-// Never splits a comma between digits (1,200). A colon splits only before a comma list. null = one task.
+// Never splits a comma between digits (1,200). A colon splits only before a comma list. Inside that list,
+// "and" (and its equivalents in every date-words language) also separates items: "Improve home: measure the area,
+// order a carpet and arrange delivery" gives four parts. Without a colon, "and" stays text. null = one task.
+// A URL (up to a comma that ends a word, `https://x.com/a,b` keeps its comma) or a time is one token: its commas
+// are kept, so the list does not split inside it.
+const ONE_TOKEN = /(?:https?:\/\/|www\.)(?:[^\s,]|,(?!\s|$))+|\d{1,2}:\d{2}(?::\d{2})?/giu;
+
 export function splitSubtasks(title) {
-  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+  const { andRe } = dateWords(LIST_LANGUAGES);
+  const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "\uE001")).replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
+    // An item that is only an "and" word ("milk, och, eggs") is kept as text, never dropped.
+    .flatMap((x) => {
+      if (!joins) return [x];
+      const parts = x.split(andRe).map((y) => y.trim()).filter(Boolean);
+      return parts.length ? parts : [x];
+    })
+    .map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
-  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  if (colon && items(colon[2]).length > 1) {
+    const list = items(colon[2], true);
+    return list.length ? [colon[1].trim(), ...list] : null;
+  }
   const parts = items(title);
   return parts.length > 1 ? parts : null;
 }

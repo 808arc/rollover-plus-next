@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- A link with a comma in it, such as `https://x.com/a,b`, is kept whole: a task is no longer split at the comma inside the link. Times such as `10:30` are kept whole too.
+- In a list after a colon, **and** also separates subtasks, as commas already did: `Improve home: measure the area, order a carpet and arrange delivery` makes three subtasks under **Improve home**. The same works in Russian (`и`), Ukrainian (`і`, `та`), German (`und`), Polish (`oraz`) and Swedish (`och`). Commas work as before, and numbers such as `1,000`, links, times and text without a colon stay as they were.
+
 ## 5.6.16
 
 ### Added
