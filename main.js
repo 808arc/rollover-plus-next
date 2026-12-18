@@ -31,7 +31,7 @@ var import_obsidian = require("obsidian");
 // src/date-words.js
 var UNITS = ["day", "week", "month", "year"];
 var ONE_LETTER_AND = /* @__PURE__ */ new Set(["и", "і"]);
-var AND_ELSEWHERE = /* @__PURE__ */ new Set(["en", "et"]);
+var AND_ELSEWHERE = /* @__PURE__ */ new Set(["en", "et", "ve"]);
 var END = "(?=\\s|$|[.,;:!?])";
 var START = "(?:^|\\s)";
 var EXTRA = {
@@ -602,7 +602,11 @@ var LIST_LANGUAGES = "en, ru, uk, pl, es, de, fr, it, pt, nl, cs, sv, tr";
 var ONE_TOKEN = /(?:https?:\/\/|www\.)(?:[^\s,]|,(?!\s|$))+|\d{1,2}:\d{2}(?::\d{2})?/giu;
 function splitSubtasks(title) {
   const { andRe } = dateWords(LIST_LANGUAGES);
-  const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "")).replace(/(\d),(?=\d)/gu, "$1").split(",").flatMap((x) => joins ? x.split(andRe) : [x]).map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
+  const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "")).replace(/(\d),(?=\d)/gu, "$1").split(",").flatMap((x) => {
+    if (!joins) return [x];
+    const parts2 = x.split(andRe).map((y) => y.trim()).filter(Boolean);
+    return parts2.length ? parts2 : [x];
+  }).map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
   if (colon && items(colon[2]).length > 1) {
     const list = items(colon[2], true);

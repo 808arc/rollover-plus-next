@@ -5,7 +5,8 @@ const UNITS = ["day", "week", "month", "year"];
 // (Italian e, Spanish y, a letter in a list such as "X, Y and Z") and short words common elsewhere (Dutch en:
 // "en route"; French et: "et al") are left out, as is "&" ("Research & Development" is a name).
 const ONE_LETTER_AND = new Set(["и", "і"]);
-const AND_ELSEWHERE = new Set(["en", "et"]);
+// Turkish ve is Czech for "in" ("ve středu"), so it is left out too.
+const AND_ELSEWHERE = new Set(["en", "et", "ve"]);
 const END = "(?=\\s|$|[.,;:!?])";
 const START = "(?:^|\\s)";
 

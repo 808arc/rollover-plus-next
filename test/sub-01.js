@@ -27,7 +27,10 @@ const LISTS = [
   ["Einkaufen: Eier, Milch und Brot", ["Einkaufen", "Eier", "Milch", "Brot"]], // de
   ["Zakupy: jajka, mleko oraz chleb", ["Zakupy", "jajka", "mleko", "chleb"]], // pl
   ["Inköp: ägg, mjölk och bröd", ["Inköp", "ägg", "mjölk", "bröd"]], // sv
-  ["Alışveriş: yumurta, süt ve ekmek", ["Alışveriş", "yumurta", "süt", "ekmek"]], // tr
+  ["Alışveriş: yumurta, süt ve ekmek", ["Alışveriş", "yumurta", "süt ve ekmek"]], // tr "ve" is not joined: Czech for "in"
+  ["Plán: koupit, ve středu, zavolat", ["Plán", "koupit", "ve středu", "zavolat"]], // Czech "ve" is "in"
+  ["Plan: milk, och, eggs", ["Plan", "milk", "och", "eggs"]], // a bare "and" word between commas is kept as text
+  ["Plan: milk, ve, eggs", ["Plan", "milk", "ve", "eggs"]], // a bare "ve" is kept as text
   ["Vitamins: A, E, K", ["Vitamins", "A", "E", "K"]], // "E" is not "and"
   ["Vitamins: A, E and K", ["Vitamins", "A", "E", "K"]], // "E" is not "and"
   ["Options: X, Y and Z", ["Options", "X", "Y", "Z"]], // "Y" is not "and"

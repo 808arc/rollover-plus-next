@@ -156,7 +156,12 @@ const ONE_TOKEN = /(?:https?:\/\/|www\.)(?:[^\s,]|,(?!\s|$))+|\d{1,2}:\d{2}(?::\
 export function splitSubtasks(title) {
   const { andRe } = dateWords(LIST_LANGUAGES);
   const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "\uE001")).replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
-    .flatMap((x) => (joins ? x.split(andRe) : [x]))
+    // An item that is only an "and" word ("milk, och, eggs") is kept as text, never dropped.
+    .flatMap((x) => {
+      if (!joins) return [x];
+      const parts = x.split(andRe).map((y) => y.trim()).filter(Boolean);
+      return parts.length ? parts : [x];
+    })
     .map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
   if (colon && items(colon[2]).length > 1) {
