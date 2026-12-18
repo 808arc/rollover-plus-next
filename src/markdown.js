@@ -149,11 +149,15 @@ const LIST_LANGUAGES = "en, ru, uk, pl, es, de, fr, it, pt, nl, cs, sv, tr";
 // Never splits a comma between digits (1,200). A colon splits only before a comma list. Inside that list,
 // "and" (and its equivalents in every date-words language) also separates items: "Improve home: measure the area,
 // order a carpet and arrange delivery" gives four parts. Without a colon, "and" stays text. null = one task.
+// A URL (up to a comma that ends a word, `https://x.com/a,b` keeps its comma) or a time is one token: its commas
+// are kept, so the list does not split inside it.
+const ONE_TOKEN = /(?:https?:\/\/|www\.)(?:[^\s,]|,(?!\s|$))+|\d{1,2}:\d{2}(?::\d{2})?/giu;
+
 export function splitSubtasks(title) {
   const { andRe } = dateWords(LIST_LANGUAGES);
-  const items = (s, joins = false) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
+  const items = (s, joins = false) => s.replace(ONE_TOKEN, (m) => m.replace(/,/gu, "\uE001")).replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
     .flatMap((x) => (joins ? x.split(andRe) : [x]))
-    .map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+    .map((x) => x.replace(/[\uE000\uE001]/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
   if (colon && items(colon[2]).length > 1) {
     const list = items(colon[2], true);

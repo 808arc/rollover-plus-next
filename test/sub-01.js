@@ -9,7 +9,10 @@ const { splitSubtasks } = Plugin.helpers;
 const LISTS = [
   ["Improve home: measure the area, order a carpet and arrange delivery", ["Improve home", "measure the area", "order a carpet", "arrange delivery"]],
   ["Improve home: measure the area, order a carpet and arrange delivery and install", ["Improve home", "measure the area", "order a carpet", "arrange delivery", "install"]],
-  ["Buy: eggs, milk & bread", ["Buy", "eggs", "milk", "bread"]],
+  ["Buy: eggs, milk and bread", ["Buy", "eggs", "milk", "bread"]],
+  ["Meet: 10:30 and 11:00, lunch", ["Meet", "10:30", "11:00", "lunch"]],
+  ["Links: https://x.com/a,b, call Bob and eat", ["Links", "https://x.com/a,b", "call Bob", "eat"]],
+  ["Read https://x.com/a,b, then call", ["Read https://x.com/a,b", "then call"]],
   ["Buy: eggs, Milk And bread", ["Buy", "eggs", "Milk", "bread"]],
   ["Улучшить дом: измерить площадь, заказать ковёр и организовать доставку", ["Улучшить дом", "измерить площадь", "заказать ковёр", "организовать доставку"]],
   ["Покращити дім: виміряти площу, замовити килим і організувати доставку", ["Покращити дім", "виміряти площу", "замовити килим", "організувати доставку"]],
@@ -31,6 +34,7 @@ const LISTS = [
   ["Alışveriş: yumurta, süt ve ekmek", ["Alışveriş", "yumurta", "süt", "ekmek"]], // tr
   ["Trip: Paris, Ana, Pisa", ["Trip", "Paris", "Ana", "Pisa"]], // a letter inside a name is not "and"
   ["Plan: call Bob, I will pay", ["Plan", "call Bob", "I will pay"]], // "I" is not a separator
+  ["Plan: Research & Development, Tom & Jerry", ["Plan", "Research & Development", "Tom & Jerry"]], // "&" is not "and"
   ["Plan: order a carpet, a desk", ["Plan", "order a carpet", "a desk"]], // "a" is not a separator
 ];
 
@@ -43,6 +47,10 @@ const PLAIN = [
   "RE: invoice and receipt", // a colon with one item (no comma list)
   "Note: call and confirm", // the colon list has no comma, so it is not a list
   "Buy: eggs and milk", // a bare "and" does not make a list: no comma, one task
+  "Research & Development: budget", // "&" is not "and": a name keeps it
+  "Links: https://x.com/a,b and c", // a URL with a comma is one token: no split inside it
+  "See https://x.com/a,b and c", // same without a colon
+  "Meet at 10:30 and 11:00", // times, no list colon
   "Plan: order a carpet", // the English article "a" is not a separator (the Czech "a" is not one either)
   "Заметка: позвонить и подтвердить",
   "Нотатка: подзвонити та підтвердити",
@@ -79,9 +87,9 @@ run("sub-01", async (t) => {
 
   const block = ([title, ...subs]) => [`- [ ] ${title}`, ...subs.map((s) => `    - [ ] ${s}`)].join("\n");
   for (const [text, parts] of [
-    ["Improve home: measure the area, order a carpet and arrange delivery", LISTS[0][1]],
-    ["Покращити дім: виміряти площу, замовити килим і організувати доставку", LISTS[5][1]],
-    ["Улучшить дом: измерить площадь, заказать ковёр и организовать доставку", LISTS[4][1]],
+    ["Improve home: measure the area, order a carpet and arrange delivery", ["Improve home", "measure the area", "order a carpet", "arrange delivery"]],
+    ["Покращити дім: виміряти площу, замовити килим і організувати доставку", ["Покращити дім", "виміряти площу", "замовити килим", "організувати доставку"]],
+    ["Улучшить дом: измерить площадь, заказать ковёр и организовать доставку", ["Улучшить дом", "измерить площадь", "заказать ковёр", "организовать доставку"]],
   ]) {
     await t(`SUB-01: quick capture makes the subtasks: ${JSON.stringify(text)}`, async () => {
       const x = await setup();

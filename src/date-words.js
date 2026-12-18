@@ -2,7 +2,8 @@
 // tomorrow, next week / month / year and "in 3 weeks" for any language. EXTRA adds only what Intl lacks.
 const UNITS = ["day", "week", "month", "year"];
 // One-letter "and" words that may join list items (SUB-01): Italian and Portuguese e, Spanish y, Cyrillic и, і, й.
-const ONE_LETTER_AND = new Set(["&", "e", "y", "и", "і", "й"]);
+// "&" is not one of them: "Research & Development" is a name.
+const ONE_LETTER_AND = new Set(["e", "y", "и", "і", "й"]);
 const END = "(?=\\s|$|[.,;:!?])";
 const START = "(?:^|\\s)";
 
