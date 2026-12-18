@@ -1,9 +1,11 @@
 // Date words per language. Intl (built into Obsidian) gives weekday and month names, units with their plurals,
 // tomorrow, next week / month / year and "in 3 weeks" for any language. EXTRA adds only what Intl lacks.
 const UNITS = ["day", "week", "month", "year"];
-// One-letter "and" words that may join list items (SUB-01): Italian and Portuguese e, Spanish y, Cyrillic и, і, й.
-// "&" is not one of them: "Research & Development" is a name.
-const ONE_LETTER_AND = new Set(["e", "y", "и", "і", "й"]);
+// The only one-letter "and" words that may join list items (SUB-01): Cyrillic и and і. Other one-letter words
+// (Italian e, Spanish y, a letter in a list such as "X, Y and Z") and short words common elsewhere (Dutch en:
+// "en route"; French et: "et al") are left out, as is "&" ("Research & Development" is a name).
+const ONE_LETTER_AND = new Set(["и", "і"]);
+const AND_ELSEWHERE = new Set(["en", "et"]);
 const END = "(?=\\s|$|[.,;:!?])";
 const START = "(?:^|\\s)";
 
@@ -172,8 +174,8 @@ function build(languages) {
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
     repeatRe: find(`(${alt([...words.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
     // "and" as a whole word, for SUB-01 (#185): joins the items of a list after a colon. One-letter words are left
-    // out unless listed here: a Czech "a" would split "order a carpet", a Polish "i" would split "I will".
-    andRe: new RegExp(`(?:^|\\s+)(?:${alt(all.and.filter((w) => w.length > 1 || ONE_LETTER_AND.has(w)))})(?:\\s+|$)`, "iu"),
+    // out unless listed in ONE_LETTER_AND (a Czech "a" would split "order a carpet", a Polish "i" would split "I will").
+    andRe: new RegExp(`(?:^|\\s+)(?:${alt(all.and.filter((w) => (w.length > 1 ? !AND_ELSEWHERE.has(w) : ONE_LETTER_AND.has(w))))})(?:\\s+|$)`, "iu"),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"

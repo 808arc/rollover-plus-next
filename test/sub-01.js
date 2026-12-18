@@ -22,16 +22,19 @@ const LISTS = [
   ["Trip: Andorra, Tallinn and Tampere", ["Trip", "Andorra", "Tallinn", "Tampere"]],
   ["Список: тарелка, Иван и Таня", ["Список", "тарелка", "Иван", "Таня"]],
   ["Список: ложка, Таня та Андрій", ["Список", "ложка", "Таня", "Андрій"]],
-  ["Покупки: яйця, молоко й хліб", ["Покупки", "яйця", "молоко", "хліб"]],
-  ["Compra: huevos, leche y pan", ["Compra", "huevos", "leche", "pan"]], // es
-  ["Compra: uova, latte e pane", ["Compra", "uova", "latte", "pane"]], // it
-  ["Compras: ovos, leite e pão", ["Compras", "ovos", "leite", "pão"]], // pt
+  ["Покупки: яйця, молоко та хліб", ["Покупки", "яйця", "молоко", "хліб"]],
+  ["Покупки: яйця, молоко й хліб", ["Покупки", "яйця", "молоко й хліб"]], // "й" is not joined (one-letter word)
   ["Einkaufen: Eier, Milch und Brot", ["Einkaufen", "Eier", "Milch", "Brot"]], // de
-  ["Courses: œufs, lait et pain", ["Courses", "œufs", "lait", "pain"]], // fr
   ["Zakupy: jajka, mleko oraz chleb", ["Zakupy", "jajka", "mleko", "chleb"]], // pl
-  ["Boodschappen: eieren, melk en brood", ["Boodschappen", "eieren", "melk", "brood"]], // nl
   ["Inköp: ägg, mjölk och bröd", ["Inköp", "ägg", "mjölk", "bröd"]], // sv
   ["Alışveriş: yumurta, süt ve ekmek", ["Alışveriş", "yumurta", "süt", "ekmek"]], // tr
+  ["Vitamins: A, E, K", ["Vitamins", "A", "E", "K"]], // "E" is not "and"
+  ["Vitamins: A, E and K", ["Vitamins", "A", "E", "K"]], // "E" is not "and"
+  ["Options: X, Y and Z", ["Options", "X", "Y", "Z"]], // "Y" is not "and"
+  ["Plan: call Bob, en route to work", ["Plan", "call Bob", "en route to work"]], // "en" is not "and"
+  ["Refs: Smith, Jones et al", ["Refs", "Smith", "Jones et al"]], // "et" is not "and"
+  ["Compra: huevos, leche y pan", ["Compra", "huevos", "leche y pan"]], // "y" is not "and" (Spanish)
+  ["Compra: uova, latte e pane", ["Compra", "uova", "latte e pane"]], // "e" is not "and" (Italian)
   ["Trip: Paris, Ana, Pisa", ["Trip", "Paris", "Ana", "Pisa"]], // a letter inside a name is not "and"
   ["Plan: call Bob, I will pay", ["Plan", "call Bob", "I will pay"]], // "I" is not a separator
   ["Plan: Research & Development, Tom & Jerry", ["Plan", "Research & Development", "Tom & Jerry"]], // "&" is not "and"

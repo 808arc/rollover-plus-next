@@ -30,7 +30,8 @@ var import_obsidian = require("obsidian");
 
 // src/date-words.js
 var UNITS = ["day", "week", "month", "year"];
-var ONE_LETTER_AND = /* @__PURE__ */ new Set(["e", "y", "и", "і", "й"]);
+var ONE_LETTER_AND = /* @__PURE__ */ new Set(["и", "і"]);
+var AND_ELSEWHERE = /* @__PURE__ */ new Set(["en", "et"]);
 var END = "(?=\\s|$|[.,;:!?])";
 var START = "(?:^|\\s)";
 var EXTRA = {
@@ -238,8 +239,8 @@ function build(languages) {
     // Phrases ("every day") and habits ("montags"). Other single words, such as "weekly" or "diario", need an @.
     repeatRe: find(`(${alt([...words3.repeats.keys()].filter((w) => w.includes(" ") || habits.includes(w)))})`),
     // "and" as a whole word, for SUB-01 (#185): joins the items of a list after a colon. One-letter words are left
-    // out unless listed here: a Czech "a" would split "order a carpet", a Polish "i" would split "I will".
-    andRe: new RegExp(`(?:^|\\s+)(?:${alt(all.and.filter((w) => w.length > 1 || ONE_LETTER_AND.has(w)))})(?:\\s+|$)`, "iu"),
+    // out unless listed in ONE_LETTER_AND (a Czech "a" would split "order a carpet", a Polish "i" would split "I will").
+    andRe: new RegExp(`(?:^|\\s+)(?:${alt(all.and.filter((w) => w.length > 1 ? !AND_ELSEWHERE.has(w) : ONE_LETTER_AND.has(w)))})(?:\\s+|$)`, "iu"),
     onRe: find(`(?:${alt(all.on)})\\s+(${days})`),
     nextRe: find(`(?:${alt(all.next)})\\s+(${days})`),
     // "every monday", "every monday and friday", "every monday, wednesday and friday"
