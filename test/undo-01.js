@@ -27,6 +27,25 @@ async function quickCaptureModal(plugin, text) {
 }
 
 const inboxTexts = (el) => [...el.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent);
+// Runs `fn` as if `ms` milliseconds had passed (the plugin reads Date.now()).
+async function later(ms, fn) {
+  const real = Date.now;
+  Date.now = () => real() + ms;
+  try { await fn(); } finally { Date.now = real; }
+}
+// A note open in its editor, with "- [ ] Pay the rent" typed and submitted with Enter, then Undo (no reload yet).
+async function typedAndUndone() {
+  const o = await open(["## Journal", ""]);
+  const undo = await undoNotice(async () => {
+    o.edit(1, "- [ ] Pay the rent");
+    o.edit(2, "", 1);
+    await tick(100);
+  });
+  undo.click();
+  await tick(150);
+  assert.strictEqual(o.tasks(), "## Tasks\n", "the Tasks file is back as it was");
+  return o;
+}
 
 run("undo-01", async (t) => {
   await t("UNDO-01: Quick capture, then Undo: the task is gone from the Markdown and from the Inbox", async () => {
@@ -71,5 +90,38 @@ run("undo-01", async (t) => {
     await tick(150);
     assert.strictEqual(o.tasks(), "## Tasks\n", "the restored line is not captured again");
     assert.ok(!inboxTexts(o.el).includes("Pay the rent"), "the Inbox has no task after Undo");
+  });
+
+  await t("UNDO-01: the reload skip is used once: a second edit after the reload is captured", async () => {
+    const o = await typedAndUndone();
+    o.lines.splice(0, o.lines.length, ...o.app.vault.get(NOTE).split("\n"));
+    o.editor.cursor = { line: 2, ch: 0 };
+    o.app.workspace.emit("editor-change", o.editor, o.info); // the reload: skipped
+    await tick(150);
+    assert.strictEqual(o.tasks(), "## Tasks\n", "the reload is skipped");
+    o.edit(2, "- [ ] Second");
+    o.edit(3, "", 1); // Enter on the next task
+    await tick(150);
+    assert.strictEqual(o.tasks(), "## Tasks\n- [ ] Second", "a later edit is captured");
+  });
+
+  await t("UNDO-01: the reload skip matches only the restored text: another edit to the same note is captured", async () => {
+    const o = await typedAndUndone();
+    // The first change after Undo is another task, typed and submitted in one change: it must not be skipped.
+    o.lines.splice(1, 1, "- [ ] Other", "");
+    o.editor.cursor = { line: 2, ch: 0 };
+    o.app.workspace.emit("editor-change", o.editor, o.info);
+    await tick(150);
+    assert.strictEqual(o.tasks(), "## Tasks\n- [ ] Other", "a different edit is captured, not skipped");
+  });
+
+  await t("UNDO-01: the reload skip expires: retyping the same text later is captured", async () => {
+    const o = await typedAndUndone(); // no reload arrives
+    await later(5000, async () => {
+      o.edit(1, "- [ ] Pay the rent");
+      o.edit(2, "", 1); // the editor now shows the restored text again
+      await tick(150);
+    });
+    assert.strictEqual(o.tasks(), "## Tasks\n- [ ] Pay the rent", "retyped after the skip expired, so captured");
   });
 });

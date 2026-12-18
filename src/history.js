@@ -41,7 +41,7 @@ export const withHistory = (Base) => class extends Base {
     const done = (text, key) => flatTasks(parseTasks(text, this.settings.doneStatusMarkers)).filter((t) => t.status === "done" && t.key === key).length;
     for (const [file, { now, next }] of texts) {
       if (!(await this.writeIfUnchanged(file, now, next))) return new Notice(`Rollover Plus Next: ${file.path} changed meanwhile and was left as it is.`);
-      this.restored.set(file.path, next); // UNDO-01: an open editor reloading this text is not typing (capture.js)
+      this.noteRestored(file.path, next); // UNDO-01: an open editor reloading this text is not typing (capture.js)
       // Today's wins go if their task is open again.
       for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && done(next, x.key) < done(now, x.key))) this.dropWin(file, w);
     }
