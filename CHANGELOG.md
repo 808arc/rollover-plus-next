@@ -5,7 +5,7 @@
 ### Changed
 
 - `!` marks priority only at the start or the end of a task: `! Buy milk`, `Buy milk !`. Spaces after it do not matter, so `Buy milk ! ` works too. A `!` inside the text, such as `Buy ! milk` or `a != b`, used to set priority and now stays text. `!` is medium, `!!` high and `!!!` highest, as before; a single `!` right after a word (`Done!`) is still punctuation.
-- Changing a task's text now reads its priority again. In the Inbox, a new `!` sets the priority, also to a lower one; text without `!` keeps the priority the task has. In a note, a task you edit gets its `!` read when the cursor leaves the line. `move dentist to friday !!` sets the priority too.
+- Changing a task's text now reads its priority again. In the Inbox, a new `!` sets the priority, also to a lower one; text without `!` keeps the priority the task has. In a note, a task you edit gets its `!` read when the cursor leaves the line or you click outside the note, also if you open another note. `move dentist to friday !!` sets the priority too.
 
 ## 5.6.8
 

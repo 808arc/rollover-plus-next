@@ -77,7 +77,7 @@ Every language in the list is checked for every task. If words are read as dates
 
 Put it at the start or the end of the task, with a space between it and the text: `! buy milk` or `buy milk !`. Spaces after it do not matter. `!!` and `!!!` also work right after the last word: `buy milk!!`. A single `!` after a word is only punctuation, and a `!` inside the text (`buy ! milk`, `a != b`) is left alone. The `!` leaves the text and becomes `[priority:: …]` on the task line.
 
-To change the priority later, type a new `!` at the start or end of the task: in the Inbox when you edit its text, or in the note before you move the cursor to another line. Text without `!` keeps the priority the task has.
+To change the priority later, type a new `!` at the start or end of the task: in the Inbox when you edit its text, or in the note, where it is read when you move the cursor to another line or click outside the note. Text without `!` keeps the priority the task has.
 
 ## Repeating
 

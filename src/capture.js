@@ -19,7 +19,7 @@ export const withCapture = (Base) => class extends Base {
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     // Leaving the editor (another note, the keyboard closed) also finishes a checkbox. Switching apps does not.
     this.registerDomEvent(document, "focusout", (e) => {
-      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) { this.finishFresh(); this.finishEdited({ left: true }); }
     });
     // The task is moved after the Enter key is released: plugins that react to the release still see its line.
     this.registerDomEvent(document, "keydown", (e) => {
@@ -61,7 +61,8 @@ export const withCapture = (Base) => class extends Base {
     if (this.writing) return;
     const { line } = editor.getCursor();
     if (this.fresh?.editor === editor && this.fresh.line !== line) this.finishFresh();
-    if (this.edited?.editor === editor && this.edited.line !== line) this.finishEdited();
+    const edited = this.edited;
+    if (edited?.editor === editor && (edited.line !== line || edited.info.file?.path !== edited.file.path)) this.finishEdited();
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
 
@@ -71,25 +72,27 @@ export const withCapture = (Base) => class extends Base {
     if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
   }
 
-  // UX-19: a task edited in the note gets its `!` marker read once the cursor leaves the line, in place: the
-  // marker leaves the title and sets [priority:: …]. Runs after any capture of the same line, which wins. Only a
-  // line the user typed on, and never while the cursor is on it.
-  finishEdited() {
-    const { editor, info, line } = this.edited || {};
+  // UX-19: a task edited in the note gets its `!` marker read once the cursor leaves the line, or focus leaves the
+  // editor (`left`), in place: the marker leaves the title and sets [priority:: …]. Runs after any capture of the same
+  // line, which wins. Only a line the user typed on; while they may still type (focus in the editor, cursor on the
+  // line) it is left alone. Another note opened in the editor, or the note closed: the edited note's file is changed.
+  finishEdited({ left = false } = {}) {
+    const { editor, info, line, file, raw } = this.edited || {};
     this.edited = null;
-    const file = info?.file;
-    if (!file || !this.settings.typeToSchedule) return;
-    const raw = editor.getLine(line);
-    if (!takeBang(this.taskAt(editor, line)?.title || "").priority) return;
-    this.captures = this.captures.then(() => {
-      const lines = editor.getValue().split("\n");
-      const at = info.file?.path === file.path ? locate(lines, [raw], line) : -1;
-      const task = at >= 0 && markdownMask(lines)[at] && this.taskAt(editor, at);
-      if (!task || task.status !== "todo" || editor.getCursor().line === at) return; // never the line being typed on
+    const markers = this.settings.doneStatusMarkers;
+    if (!file || !this.settings.typeToSchedule || !takeBang(parseLine(raw, line, markers)?.title || "").priority) return;
+    this.captures = this.captures.then(async () => {
+      const here = info.file?.path === file.path; // still shown in this editor, maybe with unsaved text
+      const lines = here ? editor.getValue().split("\n") : splitLines(await this.app.vault.read(file)).lines;
+      const at = locate(lines, [raw], line);
+      if (at < 0 || !markdownMask(lines)[at] || (here && !left && editor.getCursor().line === at)) return;
+      const task = parseLine(lines[at], at, markers);
+      if (!task || task.status !== "todo") return;
       const { text, priority } = takeBang(task.title);
       if (!priority || !text) return;
       const next = formatLine(task, task.mark, rebuildBody(task.body, text, { priority }));
-      this.editorWrite(editor, () => editor.replaceRange(next, { line: at, ch: 0 }, { line: at, ch: raw.length }));
+      if (here) this.editorWrite(editor, () => editor.replaceRange(next, { line: at, ch: 0 }, { line: at, ch: raw.length }));
+      else if (!(await this.replaceLine(file, task, [next]))) return;
       this.log("edited", { key: text.toLowerCase(), title: text }, file, { was: task.key, priority });
     }).catch((error) => console.error("Rollover Plus Next: priority failed", error));
   }
@@ -139,7 +142,9 @@ export const withCapture = (Base) => class extends Base {
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
     const last = this.lastLine; // the cursor line as it was: only a line the user typed on counts as edited
-    if (last?.editor === editor && last.line === cursor.line && last.text !== editor.getLine(cursor.line)) this.edited = { editor, info, line: cursor.line };
+    if (last?.editor === editor && last.line === cursor.line && last.text !== editor.getLine(cursor.line)) {
+      this.edited = { editor, info, line: cursor.line, file, raw: editor.getLine(cursor.line) }; // file and text kept for a note switch
+    }
     this.trackFresh(editor, info, cursor.line, added);
     window.clearTimeout(this.scanTimer);
     this.scanTimer = window.setTimeout(() => { if (info.file?.path === file.path) void this.scanCompletions(editor, file); }, 500); // the pane may show another note by then

@@ -134,6 +134,45 @@ run("ux-19", async (t) => {
     assert.strictEqual(o.lines[1], "- [ ] молоко !!");
   });
 
+  // Leaving the editor: focus moves out of the note's text (".cm-content"), the cursor still on the line.
+  document.hasFocus = () => true; // the Obsidian window has focus (jsdom says no)
+  const leave = () => {
+    const cm = document.body.createDiv({ cls: "cm-content" });
+    cm.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
+    cm.remove();
+  };
+  // Obsidian saves the note and shows another one (or none) in the same editor.
+  const switchTo = (o, path, lines) => {
+    o.app.vault.set(NOTE, o.lines.join("\n"));
+    o.info.file = path ? o.app.vault.getAbstractFileByPath(path) : null;
+    o.lines.splice(0, o.lines.length, ...lines);
+  };
+
+  await t("UX-19: a click into the Inbox reads the marker, though the cursor is still on the line", async () => {
+    const o = await open(["a", "- [ ] Buy milk", "b"]);
+    o.go(1); o.edit(1, "- [ ] Buy milk ! "); leave(); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] Buy milk [priority:: medium]");
+  });
+
+  await t("UX-19: another note opened in the same editor: the edited note gets the marker read", async () => {
+    const o = await open(["a", "- [ ] молоко", "b"]);
+    await o.app.vault.create("other.md", "x\n- [ ] молоко !!\ny");
+    o.go(1); o.edit(1, "- [ ] молоко !!");
+    switchTo(o, "other.md", ["x", "- [ ] молоко !!", "y"]);
+    o.go(1); leave(); await tick(100);
+    assert.strictEqual(o.get(NOTE), "a\n- [ ] молоко [priority:: high]\nb");
+    assert.deepStrictEqual(o.lines, ["x", "- [ ] молоко !!", "y"], "the note now shown is not touched");
+    assert.strictEqual(o.get("other.md"), "x\n- [ ] молоко !!\ny");
+  });
+
+  await t("UX-19: the note closed after the edit: the marker is still read", async () => {
+    const o = await open(["a", "- [ ] Call mom", "b"]);
+    o.go(1); o.edit(1, "- [ ] Call mom !!!");
+    switchTo(o, null, []);
+    leave(); await tick(100);
+    assert.strictEqual(o.get(NOTE), "a\n- [ ] Call mom [priority:: highest]\nb");
+  });
+
   await t("UX-19: a task that is only a marker is left as typed", async () => {
     const o = await open(["a", "- [ ] x", "b"]);
     o.go(1); o.edit(1, "- [ ] !"); o.go(2); await tick(100);
