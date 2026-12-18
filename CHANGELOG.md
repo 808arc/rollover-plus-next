@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.11
+
 ### Changed
 
 - In Trail, tags on a task tagged `#private`, or on one of its subtasks, were not linked as **Seen with**. `#private` no longer means anything special: these tags are now linked like the tags on any other task.
