@@ -53,7 +53,7 @@ More: [Duplicates](docs/guide/trail.md#same-thing) and [History](docs/guide/trai
 
 You need Obsidian 1.4.0 or newer.
 
-1. In your vault, create the folder `.obsidian/plugins/rollover-plus-next/`.
+1. In your vault, create the folder `.obsidian/plugins/rollover-plus-next-next/`.
 2. Copy `main.js`, `styles.css` and `manifest.json` into it.
 3. Restart Obsidian, open **Settings > Community plugins**, and turn on **Rollover Plus Next**.
 
@@ -63,20 +63,20 @@ Every change merged into `main` is released at once as the next patch version (f
 
 ### Moving from Rollover Plus
 
-Before version 5.3.0 the plugin had the id `rollover-plus`. Obsidian sees the new one as a different plugin. To keep your settings and wins:
+Before version 5.3.0 the plugin had the id `rollover-plus-next`. Obsidian sees the new one as a different plugin. To keep your settings and wins:
 
 1. Turn the old plugin off. Both use the same notes, so they must not run together.
-2. Copy `data.json` from `.obsidian/plugins/rollover-plus/` to `.obsidian/plugins/rollover-plus-next/`.
+2. Copy `data.json` from `.obsidian/plugins/rollover-plus-next/` to `.obsidian/plugins/rollover-plus-next-next/`.
 3. Turn the new plugin on, and set your hotkeys again.
 
-Your notes do not change. The code block is still called `rollover-plus`, and the folder is still `RolloverPlus/`.
+Your notes do not change. The code block is still called `rollover-plus-next`, and the folder is still `RolloverPlus/`.
 
 ## Quick start
 
 1. Turn on Obsidian's **Daily notes** plugin, and add this block to your daily note template, or to today's note:
 
    ````markdown
-   ```rollover-plus
+   ```rollover-plus-next
    ```
    ````
 
@@ -135,11 +135,11 @@ Options go after `--`: `npm run test-vault -- --reset --watch --with-hot-reload`
 
 Safety: it writes only into a folder that is new, empty, or holds the file `.rollover-test-vault`, which it leaves there; any other folder is refused, and so is any folder inside a vault (a parent folder holds `.obsidian/`), so a real vault is never touched. It does not write through links or hard links. `--reset` works only in such a marked vault and deletes nothing outside it. The sample notes hold no real data and no keys. It goes online only with a `--with-*` option, only to GitHub (`github.com` and its release download hosts), and at most 20 MB per file. It starts programs with `execFile`, a fixed program and fixed arguments (`/usr/bin/open` on macOS, `%SystemRoot%\System32\rundll32.exe url.dll,FileProtocolHandler` on Windows, `/usr/bin/xdg-open` on Linux) and no shell. `--watch` needs Node 20 or newer. If Obsidian does not open, use **Open folder as vault** with the printed path.
 
-`rollover-plus-agent-kit/` is a separate copy of the plan, tests and target code used for the 5.2 rewrite.
+`rollover-plus-next-agent-kit/` is a separate copy of the plan, tests and target code used for the 5.2 rewrite.
 
 ## Attribution and licence
 
-Kudos to [turnipsforme](https://github.com/turnipsforme) for [Rollover Plus](https://github.com/turnipsforme/rollover-plus), the plugin this one started from.
+Kudos to [turnipsforme](https://github.com/turnipsforme) for [Rollover Plus](https://github.com/turnipsforme/rollover-plus-next), the plugin this one started from.
 
 Rollover Plus is itself based on [Rollover Daily Todos by Lukas Mölschl](https://github.com/lumoe/obsidian-rollover-daily-todos), originally created by Matthew Sessions.
 
