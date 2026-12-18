@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 5.6.13
+
+- Delete .github/workflows/codacy.yml
+- Delete .github/workflows/apisec-scan.yml
+- Create apisec-scan.yml
+- Create codacy.yml
+
 ## 5.6.12
 
 - Update README.md
