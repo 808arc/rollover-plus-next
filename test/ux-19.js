@@ -106,6 +106,40 @@ run("ux-19", async (t) => {
     assert.strictEqual(o.lines[2], "- [ ] Готово!", "no marker: the line is left as typed");
   });
 
+  await t("UX-19: the re-read waits until the cursor leaves the line, not each keystroke", async () => {
+    const o = await open(["a", "- [ ] Buy milk", "b"]);
+    o.go(1); o.edit(1, "- [ ] Buy milk !"); o.go(1); await tick(100); // Obsidian moves the cursor on each keystroke
+    assert.strictEqual(o.lines[1], "- [ ] Buy milk !", "still typing: left as it is");
+    o.edit(1, "- [ ] Buy milk !!"); o.go(1); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] Buy milk !!");
+    o.go(2); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] Buy milk [priority:: high]");
+  });
+
+  await t("UX-19: a change elsewhere never rewrites the line the cursor is parked on", async () => {
+    const o = await open(["a", "- [ ] legacy task !", "b"]);
+    o.go(1);
+    o.lines[2] = "b, changed by sync"; // the cursor stays on line 1
+    o.app.workspace.emit("editor-change", o.editor, o.info);
+    o.go(0); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] legacy task !", "the user never typed on it");
+  });
+
+  await t("UX-19: the cursor back on the line before the re-read runs: the line is left alone", async () => {
+    const o = await open(["a", "- [ ] молоко", "b"]);
+    let release;
+    o.plugin.captures = new Promise((r) => { release = r; }); // an earlier capture still running
+    o.go(1); o.edit(1, "- [ ] молоко !!"); o.go(2); o.go(1);
+    release(); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] молоко !!");
+  });
+
+  await t("UX-19: a task that is only a marker is left as typed", async () => {
+    const o = await open(["a", "- [ ] x", "b"]);
+    o.go(1); o.edit(1, "- [ ] !"); o.go(2); await tick(100);
+    assert.strictEqual(o.lines[1], "- [ ] !");
+  });
+
   await t("UX-19: the Inbox edit re-reads the priority, up or down; no marker keeps it", async () => {
     const x = await inbox("## Tasks\n- [ ] milk [priority:: high] ^m\n");
     await x.edit("oat milk ! ");

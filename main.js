@@ -3188,10 +3188,7 @@ var withCapture = (Base) => class extends Base {
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     this.registerDomEvent(document, "focusout", (e) => {
-      if (e.target?.closest?.(".cm-content") && document.hasFocus()) {
-        this.finishFresh();
-        this.finishEdited();
-      }
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
     });
     this.registerDomEvent(document, "keydown", (e) => {
       if (e.key !== "Enter" || this.enterUp) return;
@@ -3244,7 +3241,8 @@ var withCapture = (Base) => class extends Base {
     if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
   }
   // UX-19: a task edited in the note gets its `!` marker read once the cursor leaves the line, in place: the
-  // marker leaves the title and sets [priority:: …]. Runs after any capture of the same line, which wins.
+  // marker leaves the title and sets [priority:: …]. Runs after any capture of the same line, which wins. Only a
+  // line the user typed on, and never while the cursor is on it.
   finishEdited() {
     const { editor, info, line } = this.edited || {};
     this.edited = null;
@@ -3256,7 +3254,7 @@ var withCapture = (Base) => class extends Base {
       const lines = editor.getValue().split("\n");
       const at = info.file?.path === file.path ? locate(lines, [raw], line) : -1;
       const task = at >= 0 && markdownMask(lines)[at] && this.taskAt(editor, at);
-      if (!task || task.status !== "todo") return;
+      if (!task || task.status !== "todo" || editor.getCursor().line === at) return;
       const { text, priority } = takeBang(task.title);
       if (!priority || !text) return;
       const next = formatLine(task, task.mark, rebuildBody(task.body, text, { priority }));
@@ -3310,8 +3308,9 @@ ${t.key}` : t.key;
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
+    const last2 = this.lastLine;
+    if (last2?.editor === editor && last2.line === cursor.line && last2.text !== editor.getLine(cursor.line)) this.edited = { editor, info, line: cursor.line };
     this.trackFresh(editor, info, cursor.line, added);
-    this.edited = { editor, info, line: cursor.line };
     window.clearTimeout(this.scanTimer);
     this.scanTimer = window.setTimeout(() => {
       if (info.file?.path === file.path) void this.scanCompletions(editor, file);
