@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.10
+
 ### Changed
 
 - `!` marks priority only at the start or the end of a task: `! Buy milk`, `Buy milk !`. Spaces after it do not matter, so `Buy milk ! ` works too. A `!` inside the text, such as `Buy ! milk` or `a != b`, used to set priority and now stays text. `!` is medium, `!!` high and `!!!` highest, as before; a single `!` right after a word (`Done!`) is still punctuation.
