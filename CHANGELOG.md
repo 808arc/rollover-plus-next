@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 5.6.12
+
+- Update README.md
+
 ## 5.6.11
 
 ### Changed
