@@ -3072,6 +3072,27 @@ var withQueue = (Base) => class extends Base {
 
 // src/full-list.js
 var import_obsidian11 = require("obsidian");
+var matchingTitles = (tasks, query) => {
+  const q = (query || "").trim().toLowerCase();
+  return q ? tasks.filter((t) => t.title.toLowerCase().includes(q)) : tasks;
+};
+var searchField = (el, view, redraw) => {
+  const label = el.createEl("label", { cls: "rp-search", text: "Search by title" });
+  const input = label.createEl("input", { type: "search", attr: { "aria-label": "Search by title", autocomplete: "off", spellcheck: "false" } });
+  input.value = view.query || "";
+  input.addEventListener("input", () => {
+    view.query = input.value;
+    void redraw();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing || !input.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = "";
+    view.query = "";
+    void redraw();
+  });
+};
 var ListModal = class extends import_obsidian11.Modal {
   constructor(app, plugin, label) {
     super(app);
@@ -3080,7 +3101,7 @@ var ListModal = class extends import_obsidian11.Modal {
   onOpen() {
     this.titleEl?.setText(TITLES[this.label] || this.label);
     const { queueSort, winSort } = this.plugin.settings;
-    const view = { sorts: { queueSort, winSort }, sortedAt: {} };
+    const view = { sorts: { queueSort, winSort }, sortedAt: {}, query: "" };
     this.entry = { el: this.contentEl, fn: () => this.plugin.renderFullList(this.contentEl, this.label, view) };
     this.plugin.renderers.add(this.entry);
     void this.entry.fn();
@@ -3105,15 +3126,22 @@ var withFullList = (Base) => class extends Base {
     const queue = label === "Queue" ? await this.queueTasks(file, view.sorts.queueSort) : [];
     if (el.querySelector(BUSY2)) return;
     const focus = focusIn(el);
-    el.empty();
+    if (label === "Queue" && el.querySelector(".rp-search")) el.querySelector(".rp-dash")?.remove();
+    else {
+      el.empty();
+      if (label === "Queue") searchField(el, view, () => this.renderFullList(el, label, view));
+    }
     const fold = (key) => () => {
       if (!this.unfolded.delete(key)) this.unfolded.add(key);
       this.refresh();
     };
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
-      const list2 = this.panel(grid, count(queue.length, "task"), { sort: queue.length > 1 && "queueSort", view });
-      for (const task of queue) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key), view);
+      const shown = matchingTitles(queue, view.query);
+      const head = view.query ? `${shown.length} of ${count(queue.length, "task")}` : count(queue.length, "task");
+      const list2 = this.panel(grid, head, { sort: shown.length > 1 && "queueSort", view });
+      const reorder = view.query ? null : view;
+      for (const task of shown) this.taskRow(list2, file, task, this.unfolded.has(task.key), fold(task.key), reorder);
       return giveFocusBack(el, focus);
     }
     const wins = this.latestWins(view.sorts.winSort);
