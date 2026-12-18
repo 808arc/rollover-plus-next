@@ -13,6 +13,7 @@ export const withCapture = (Base) => class extends Base {
     this.captures = Promise.resolve(); // one at a time, so a move never works with stale line numbers
     this.fresh = null; // {editor, info, line}: a new checkbox the cursor is still on
     this.lastLine = null; // {editor, line, text} before the current edit
+    this.restored = new Map(); // path → text an undo wrote into the note: an open editor that shows it again is not typing
     const { workspace } = this.app;
     this.registerDailyIndex(); // where typed commands look for held tasks
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
@@ -137,7 +138,10 @@ export const withCapture = (Base) => class extends Base {
     this.lineCounts.set(editor, count);
     const cursor = editor.getCursor();
     const added = prev === undefined ? 0 : count - prev;
-    if (added === 1 && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
+    // UNDO-01: Undo puts a typed line back in its note; the open editor reloads it, and that is not a new line to capture.
+    const reloaded = this.restored.has(file.path) && this.restored.get(file.path) === editor.getValue();
+    if (reloaded) this.restored.delete(file.path);
+    if (added === 1 && !reloaded && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
     }

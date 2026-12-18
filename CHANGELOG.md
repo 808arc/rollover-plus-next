@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Undo** on a task you typed in an open note no longer leaves it in the Inbox. The line came back in the note, and the open note then moved it to the Inbox again. Now it stays where the undo put it.
+
 ## 5.6.17
 
 ### Changed
