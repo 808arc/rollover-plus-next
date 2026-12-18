@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.15
+
 ### Fixed
 
 - **Later** sometimes left a task where it was: after another task had been put off, a task with a higher priority, an earlier date or an earlier place stayed above it. Later now always moves the task to the end of the Inbox for today, in every sort order and in your own order, and it comes back to its place tomorrow.
