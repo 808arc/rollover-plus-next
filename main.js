@@ -380,6 +380,31 @@ function nextOccurrence(baseIso, repeat) {
   return days.includes(void 0) ? null : days.map((d) => nextWeekday(baseIso, d)).sort()[0];
 }
 var ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+var GLUED_BANG = false;
+var LEVELS = ["medium", "high", "highest"];
+var BANG_START = /^(!{1,3})(?:\s+|$)/u;
+var BANG_END = /(?:^|\s)(!{1,3})$/u;
+var BANG_GLUED = GLUED_BANG ? /[\p{L}\p{N}](!{1,3})$/u : /[\p{L}\p{N}](!{2,3})$/u;
+var RANK = { highest: 5, high: 4, medium: 3 };
+var rank = (p) => RANK[p] || 0;
+function takeBang(raw) {
+  let text = String(raw).trim(), priority = null;
+  const level = (m) => {
+    const p = LEVELS[m[1].length - 1];
+    if (rank(p) > rank(priority)) priority = p;
+  };
+  const end = text.match(BANG_END) || text.match(BANG_GLUED);
+  if (end) {
+    level(end);
+    text = text.slice(0, text.length - end[1].length).trimEnd();
+  }
+  const start = text.match(BANG_START);
+  if (start && start[0].length < text.length) {
+    level(start);
+    text = text.slice(start[0].length);
+  }
+  return { text, priority };
+}
 function parseTokens(raw, today, { implicit = true, languages } = {}) {
   const words3 = dateWords(languages);
   let text = String(raw).replace(/[ʼ’]/g, "'");
@@ -390,8 +415,12 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
     if (v) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     return v || null;
   };
-  const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
-  priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
+  const bang = (s) => {
+    const b = takeBang(s);
+    if (rank(b.priority) > rank(priority)) priority = b.priority;
+    return b.text;
+  };
+  text = bang(text);
   const offset = (word) => {
     const o = words3.offsets.get(normWord(word));
     return o && addTo(today, o.n, o.unit);
@@ -427,6 +456,7 @@ function parseTokens(raw, today, { implicit = true, languages } = {}) {
     for (const { unit, re } of words3.ahead) scheduled ||= take(re, (m) => addTo(today, Number(m[1]), unit));
     scheduled ||= take(words3.nextRe, (m) => nextWeekday(today, day(m[1]), true)) || take(words3.dayMonthRe, (m) => calendarDate(today, m[1], words3.months.get(normWord(m[2])), m[3])) || take(words3.monthDayRe, (m) => calendarDate(today, m[2], words3.months.get(normWord(m[1])), m[3])) || take(words3.onRe, (m) => nextWeekday(today, day(m[1])));
   }
+  text = bang(text);
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
 }
@@ -480,7 +510,7 @@ function stripMeta(body) {
   return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(EMOJI_REPEAT, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
 }
 var PRIORITY_RANK = { highest: 5, high: 4, medium: 3, low: 1, lowest: 0 };
-var rank = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
+var rank2 = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
 var TASK_RE = /^([ \t]*)([*+-]) \[([^\]]*)\](?: (.*))?$/u;
 function parseLine(line, index, markers) {
   const m = String(line).match(TASK_RE);
@@ -833,7 +863,7 @@ var withRollover = (Base) => class extends Base {
     const moved = sources.flatMap((src) => src.blocks).filter((b) => !(s.removeEmptyTodos && isEmpty(b)));
     const result = { moved: moved.length, empty: 0, found: true, kept: false, removed: remove, changes: [] };
     result.empty = sources.reduce((n, src) => n + src.blocks.length, 0) - moved.length;
-    if (s.prioritySort) moved.sort((a, b) => rank(b.priority) - rank(a.priority));
+    if (s.prioritySort) moved.sort((a, b) => rank2(b.priority) - rank2(a.priority));
     if (stripTomorrow) for (const b of moved) b.lines[0] = b.lines[0].replace(/^(\s*[*+-] \[[^\]]*\]\s*)(?:tomorrow|tmrw)(?:\s*[:,-]\s*|\s+)/i, "$1");
     if (sources.some((src) => src.file.path === dest?.path)) throw new Error("Source and destination are the same note.");
     try {
@@ -2535,7 +2565,7 @@ var withQueue = (Base) => class extends Base {
       stacks.set(w.key, { ...old?.ts > w.ts ? old : w, count: (old?.count || 0) + 1 });
     }
     const way = order === "oldest" ? -1 : 1;
-    const first = order === "priority" ? (a, b) => rank(b.priority) - rank(a.priority) : () => 0;
+    const first = order === "priority" ? (a, b) => rank2(b.priority) - rank2(a.priority) : () => 0;
     return [...stacks.values()].sort((a, b) => first(a, b) || way * (b.ts - a.ts));
   }
   // Tasks put off today come last in every order.
@@ -2549,7 +2579,7 @@ var withQueue = (Base) => class extends Base {
       return (a, b) => later(a) - later(b) || at(a) - at(b) || a.line - b.line;
     }
     if (queueSort !== "newest" && queueSort !== "oldest") {
-      return (a, b) => put(a) - put(b) || rank(b.priority) - rank(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line;
+      return (a, b) => put(a) - put(b) || rank2(b.priority) - rank2(a.priority) || (a.scheduled || "9").localeCompare(b.scheduled || "9") || a.line - b.line;
     }
     const typed = /* @__PURE__ */ new Map();
     for (const e of this.state.events) {
@@ -2744,7 +2774,7 @@ var withQueue = (Base) => class extends Base {
     const row = item.createDiv({ cls: "rp-row" });
     const box = pressable(row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox", attr: { "aria-label": task.title } }), "tick");
     box.onchange = () => this.complete(file, task);
-    const text = row.createSpan({ cls: rank(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
+    const text = row.createSpan({ cls: rank2(task.priority) >= 4 ? "rp-text rp-high" : "rp-text", text: task.title, attr: { title: task.title } });
     item.toggleClass("is-folded", !open);
     if (task.children.length) {
       const done = task.children.filter((c) => c.status !== "todo").length;
@@ -2829,11 +2859,10 @@ var withQueue = (Base) => class extends Base {
       text.focus();
     }
   }
-  // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
+  // Typed @dates and ! work here too. A `!` marker sets the priority, up or down (UX-19); without one it stays.
   async editTitle(file, task, raw) {
     const today = isoOf();
     const p = this.parseTyped(raw, today);
-    if (rank(p.priority) <= rank(task.priority)) p.priority = null;
     const [title, ...split2] = this.settings.splitSubtasks && !task.indent && splitSubtasks(p.title) || [p.title];
     const subs = split2.filter((x) => !task.children.some((c) => c.title.toLowerCase() === x.toLowerCase()));
     const under = task.children[0] || { indent: `${task.indent}    `, bullet: task.bullet };
@@ -2854,7 +2883,7 @@ var withQueue = (Base) => class extends Base {
     const { order } = this.state;
     if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => k === task.key ? key : k), at: Date.now() };
     this.renameLinks(task.key, key);
-    this.log("edited", { key, title: p.title }, file, { was: task.key });
+    this.log("edited", { key, title: p.title }, file, { was: task.key, ...p.priority && { priority: p.priority } });
     for (const sub of subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
@@ -3092,13 +3121,13 @@ var MOVE_RES = [
   /^העבר\s+(.+)\s+ל(.+)$/u
 ];
 function detectCommand(raw, today, languages) {
-  const text = String(raw).normalize("NFC").trim();
+  const { text, priority } = takeBang(String(raw).normalize("NFC"));
   const cancel = text.match(CANCEL_RE);
   if (cancel) return { mode: "cancel", query: cancel[1].trim() };
   for (const re of MOVE_RES) {
     const m = text.match(re);
     const date = m && whenToIso(m[2], today, languages);
-    if (date) return { mode: "move", query: m[1].trim(), date };
+    if (date) return { mode: "move", query: m[1].trim(), date, ...priority && { priority } };
   }
   return null;
 }
@@ -3162,7 +3191,10 @@ var withCapture = (Base) => class extends Base {
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     this.registerDomEvent(document, "focusout", (e) => {
-      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) {
+        this.finishFresh();
+        this.finishEdited({ left: true });
+      }
     });
     this.registerDomEvent(document, "keydown", (e) => {
       if (e.key !== "Enter" || this.enterUp) return;
@@ -3206,12 +3238,38 @@ var withCapture = (Base) => class extends Base {
     if (this.writing) return;
     const { line } = editor.getCursor();
     if (this.fresh?.editor === editor && this.fresh.line !== line) this.finishFresh();
+    const edited = this.edited;
+    if (edited?.editor === editor && (edited.line !== line || edited.info.file?.path !== edited.file.path)) this.finishEdited();
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
   finishFresh() {
     const { editor, info, line } = this.fresh || {};
     this.fresh = null;
     if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
+  }
+  // UX-19: a task edited in the note gets its `!` marker read once the cursor leaves the line, or focus leaves the
+  // editor (`left`), in place: the marker leaves the title and sets [priority:: …]. Runs after any capture of the same
+  // line, which wins. Only a line the user typed on; while they may still type (focus in the editor, cursor on the
+  // line) it is left alone. Another note opened in the editor, or the note closed: the edited note's file is changed.
+  finishEdited({ left = false } = {}) {
+    const { editor, info, line, file, raw } = this.edited || {};
+    this.edited = null;
+    const markers = this.settings.doneStatusMarkers;
+    if (!file || !this.settings.typeToSchedule || !takeBang(parseLine(raw, line, markers)?.title || "").priority) return;
+    this.captures = this.captures.then(async () => {
+      const here = info.file?.path === file.path;
+      const lines = here ? editor.getValue().split("\n") : splitLines(await this.app.vault.read(file)).lines;
+      const at = locate(lines, [raw], line);
+      if (at < 0 || !markdownMask(lines)[at] || here && !left && editor.getCursor().line === at) return;
+      const task = parseLine(lines[at], at, markers);
+      if (!task || task.status !== "todo") return;
+      const { text, priority } = takeBang(task.title);
+      if (!priority || !text) return;
+      const next = formatLine(task, task.mark, rebuildBody(task.body, text, { priority }));
+      if (here) this.editorWrite(editor, () => editor.replaceRange(next, { line: at, ch: 0 }, { line: at, ch: raw.length }));
+      else if (!await this.replaceLine(file, task, [next])) return;
+      this.log("edited", { key: text.toLowerCase(), title: text }, file, { was: task.key, priority });
+    }).catch((error) => console.error("Rollover Plus Next: priority failed", error));
   }
   async snapshotDone(file) {
     if (!(file instanceof import_obsidian13.TFile) || !this.isCaptureFile(file.path)) return;
@@ -3258,6 +3316,10 @@ ${t.key}` : t.key;
     if (added === 1 && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
+    }
+    const last2 = this.lastLine;
+    if (last2?.editor === editor && last2.line === cursor.line && last2.text !== editor.getLine(cursor.line)) {
+      this.edited = { editor, info, line: cursor.line, file, raw: editor.getLine(cursor.line) };
     }
     this.trackFresh(editor, info, cursor.line, added);
     window.clearTimeout(this.scanTimer);
@@ -3343,12 +3405,14 @@ ${t.key}` : t.key;
     }
     return held.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
   }
-  commandLine(target, { mode, date }) {
-    return mode === "cancel" ? formatLine(target, "-", setField(target.body, "cancelled", isoOf())) : formatLine(target, target.mark, setField(target.body, "scheduled", date));
+  commandLine(target, { mode, date, priority }) {
+    if (mode === "cancel") return formatLine(target, "-", setField(target.body, "cancelled", isoOf()));
+    const body = setField(target.body, "scheduled", date);
+    return formatLine(target, target.mark, priority && this.settings.typeToSchedule ? setField(body, "priority", priority) : body);
   }
-  commandDone(target, { mode, date }, changes) {
+  commandDone(target, { mode, date, priority }, changes) {
     const cancel = mode === "cancel";
-    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
+    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date, ...priority && this.settings.typeToSchedule && { priority } });
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
   // The held task a command names. None fits: {target: null}. One fits by whole words: that one. Anything else

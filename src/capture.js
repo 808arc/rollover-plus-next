@@ -3,6 +3,7 @@ import { Notice, TFile, moment } from "obsidian";
 import { isoOf } from "./defaults";
 import { splitLines, markdownMask, headingLevels, getField, setField, parseLine, parseTasks, flatTasks, formatLine, rebuildBody, completedLines, splitSubtasks, locate } from "./markdown";
 import { detectCommand, fitTasks } from "./commands";
+import { takeBang } from "./dates";
 import { pick } from "./pick";
 
 const IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
@@ -18,7 +19,7 @@ export const withCapture = (Base) => class extends Base {
     this.registerEvent(workspace.on("editor-selection-change", (editor) => this.onCursorMove(editor)));
     // Leaving the editor (another note, the keyboard closed) also finishes a checkbox. Switching apps does not.
     this.registerDomEvent(document, "focusout", (e) => {
-      if (e.target?.closest?.(".cm-content") && document.hasFocus()) this.finishFresh();
+      if (e.target?.closest?.(".cm-content") && document.hasFocus()) { this.finishFresh(); this.finishEdited({ left: true }); }
     });
     // The task is moved after the Enter key is released: plugins that react to the release still see its line.
     this.registerDomEvent(document, "keydown", (e) => {
@@ -60,6 +61,8 @@ export const withCapture = (Base) => class extends Base {
     if (this.writing) return;
     const { line } = editor.getCursor();
     if (this.fresh?.editor === editor && this.fresh.line !== line) this.finishFresh();
+    const edited = this.edited;
+    if (edited?.editor === editor && (edited.line !== line || edited.info.file?.path !== edited.file.path)) this.finishEdited();
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
 
@@ -67,6 +70,31 @@ export const withCapture = (Base) => class extends Base {
     const { editor, info, line } = this.fresh || {};
     this.fresh = null;
     if (info?.file && this.taskAt(editor, line)?.title) this.queueCapture(editor, info.file, line, info);
+  }
+
+  // UX-19: a task edited in the note gets its `!` marker read once the cursor leaves the line, or focus leaves the
+  // editor (`left`), in place: the marker leaves the title and sets [priority:: …]. Runs after any capture of the same
+  // line, which wins. Only a line the user typed on; while they may still type (focus in the editor, cursor on the
+  // line) it is left alone. Another note opened in the editor, or the note closed: the edited note's file is changed.
+  finishEdited({ left = false } = {}) {
+    const { editor, info, line, file, raw } = this.edited || {};
+    this.edited = null;
+    const markers = this.settings.doneStatusMarkers;
+    if (!file || !this.settings.typeToSchedule || !takeBang(parseLine(raw, line, markers)?.title || "").priority) return;
+    this.captures = this.captures.then(async () => {
+      const here = info.file?.path === file.path; // still shown in this editor, maybe with unsaved text
+      const lines = here ? editor.getValue().split("\n") : splitLines(await this.app.vault.read(file)).lines;
+      const at = locate(lines, [raw], line);
+      if (at < 0 || !markdownMask(lines)[at] || (here && !left && editor.getCursor().line === at)) return;
+      const task = parseLine(lines[at], at, markers);
+      if (!task || task.status !== "todo") return;
+      const { text, priority } = takeBang(task.title);
+      if (!priority || !text) return;
+      const next = formatLine(task, task.mark, rebuildBody(task.body, text, { priority }));
+      if (here) this.editorWrite(editor, () => editor.replaceRange(next, { line: at, ch: 0 }, { line: at, ch: raw.length }));
+      else if (!(await this.replaceLine(file, task, [next]))) return;
+      this.log("edited", { key: text.toLowerCase(), title: text }, file, { was: task.key, priority });
+    }).catch((error) => console.error("Rollover Plus Next: priority failed", error));
   }
 
   async snapshotDone(file) {
@@ -112,6 +140,10 @@ export const withCapture = (Base) => class extends Base {
     if (added === 1 && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
+    }
+    const last = this.lastLine; // the cursor line as it was: only a line the user typed on counts as edited
+    if (last?.editor === editor && last.line === cursor.line && last.text !== editor.getLine(cursor.line)) {
+      this.edited = { editor, info, line: cursor.line, file, raw: editor.getLine(cursor.line) }; // file and text kept for a note switch
     }
     this.trackFresh(editor, info, cursor.line, added);
     window.clearTimeout(this.scanTimer);
@@ -204,14 +236,15 @@ export const withCapture = (Base) => class extends Base {
     return held.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
   }
 
-  commandLine(target, { mode, date }) {
-    return mode === "cancel" ? formatLine(target, "-", setField(target.body, "cancelled", isoOf()))
-      : formatLine(target, target.mark, setField(target.body, "scheduled", date));
+  commandLine(target, { mode, date, priority }) {
+    if (mode === "cancel") return formatLine(target, "-", setField(target.body, "cancelled", isoOf()));
+    const body = setField(target.body, "scheduled", date);
+    return formatLine(target, target.mark, priority && this.settings.typeToSchedule ? setField(body, "priority", priority) : body);
   }
 
-  commandDone(target, { mode, date }, changes) {
+  commandDone(target, { mode, date, priority }, changes) {
     const cancel = mode === "cancel";
-    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date });
+    this.log(cancel ? "cancelled" : "scheduled", target, target.file, cancel ? {} : { scheduled: date, ...(priority && this.settings.typeToSchedule && { priority }) });
     this.notify(cancel ? `Cancelled "${target.title}"` : `Moved "${target.title}" to ${date}`, changes);
   }
 

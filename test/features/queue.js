@@ -2,7 +2,7 @@
 const { run, assert, obsidian, Plugin, D, TODAY, tick, TF, setup, tickBox, open, mergeState, keys, inWindow, order, drag } = require("./_helpers");
 
 run("features/queue", async (t) => {
-  await t("queue: edit a title, dates work, priority only goes up, Escape cancels", async () => {
+  await t("queue: edit a title, dates work, a ! marker sets the priority (UX-19), Escape cancels", async () => {
     const { plugin, el, tasks } = await setup("## Tasks\n- [ ] milk [priority:: high] ^m\n");
     const edit = async (value, key) => {
       const text = el.querySelector(".rp-row .rp-text");
@@ -18,7 +18,7 @@ run("features/queue", async (t) => {
     assert.strictEqual(tasks(), "## Tasks\n- [ ] milk [priority:: high] ^m\n");
     assert.strictEqual(el.querySelector(".rp-row .rp-text").textContent, "milk");
     await edit("oat milk !", "Enter");
-    assert.strictEqual(tasks(), "## Tasks\n- [ ] oat milk [priority:: high] ^m\n");
+    assert.strictEqual(tasks(), "## Tasks\n- [ ] oat milk [priority:: medium] ^m\n");
     await edit("oat milk !!! @tomorrow", "Enter");
     assert.strictEqual(tasks(), `## Tasks\n- [ ] oat milk [scheduled:: ${D(1)}] [priority:: highest] ^m\n`);
     assert.ok(el.textContent.includes("Clear for today."));

@@ -525,11 +525,10 @@ export const withQueue = (Base) => class extends Base {
     }
   }
 
-  // Typed @dates and ! work here too. An edit can raise the priority, never lower it.
+  // Typed @dates and ! work here too. A `!` marker sets the priority, up or down (UX-19); without one it stays.
   async editTitle(file, task, raw) {
     const today = isoOf();
     const p = this.parseTyped(raw, today);
-    if (rank(p.priority) <= rank(task.priority)) p.priority = null;
     // "X: a, b" makes subtasks, as typing in a note does (BUG-174); they go after the ones the task already has.
     const [title, ...split] = (this.settings.splitSubtasks && !task.indent && splitSubtasks(p.title)) || [p.title];
     const subs = split.filter((x) => !task.children.some((c) => c.title.toLowerCase() === x.toLowerCase()));
@@ -547,7 +546,7 @@ export const withQueue = (Base) => class extends Base {
     const { order } = this.state;
     if (order?.keys.includes(task.key)) this.state.order = { ...order, keys: order.keys.map((k) => (k === task.key ? key : k)), at: Date.now() };
     this.renameLinks(task.key, key);
-    this.log("edited", { key, title: p.title }, file, { was: task.key });
+    this.log("edited", { key, title: p.title }, file, { was: task.key, ...(p.priority && { priority: p.priority }) });
     for (const sub of subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: key });
     if (p.scheduled > today) this.notify(`Held until ${p.scheduled}: ${p.title}`, [change]);
     this.refresh();
