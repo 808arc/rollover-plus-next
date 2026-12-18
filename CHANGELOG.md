@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.17
+
 ### Changed
 
 - A link with a comma in it, such as `https://x.com/a,b`, is kept whole: a task is no longer split at the comma inside the link. Times such as `10:30` are kept whole too.
