@@ -2,7 +2,7 @@
 
 Read this before you change anything in this repository. It describes how the repository works today (after the W1 security wave, PRs #44–#74). `test/rep-02.js` checks that the module table and the gate command below still match the code.
 
-Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2 step list in `docs/ROADMAP.md`), this file wins. Those stay as the record of the 5.2 rewrite.
+Where an older guide says otherwise (`rollover-plus-next-agent-kit/AGENT.md`, the 5.2 step list in `docs/ROADMAP.md`), this file wins. Those stay as the record of the 5.2 rewrite.
 
 ## Terms
 
@@ -23,7 +23,7 @@ Where an older guide says otherwise (`rollover-plus-agent-kit/AGENT.md`, the 5.2
 | `reference/` | This guide plus the read-only 5.2 snapshot (see `reference/README.md`) | only `AGENTS.md` and `README.md` |
 | `tools/test-vault.mjs` | `npm run test-vault`: scratch vault for checks by hand (see "Test vault" below) | yes |
 | `tools/gate.js`, `docs/ROADMAP.md`, `docs/issues/` | Step gate and record of the 5.2 rewrite | no |
-| `rollover-plus-agent-kit/` | Earlier agent kit (history) | no |
+| `rollover-plus-next-agent-kit/` | Earlier agent kit (history) | no |
 | `.github/workflows/check.yml` | CI: `npm ci`, advisory lint, `npm run check` | only inside a matrix item about CI |
 | `.github/workflows/release.yml`, `tools/release-bump.mjs` | Release on every merge to `main` (REL-01, #103): gate, version bump, `Release x.y.z` commit, tag `vx.y.z`, GitHub release. Tested by `test/rel-01.js` | only inside a matrix item about CI or releases |
 
