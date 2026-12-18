@@ -59,6 +59,29 @@ export function nextOccurrence(baseIso, repeat) {
 
 export const ordinal = (n) => `${n}${/1\d$/.test(n) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
 
+// UX-19 (#175): `!`, `!!`, `!!!` at the start or the end of a task mean medium, high, highest; nowhere else, so
+// "a != b", URLs, code and "Buy ! milk" stay text. Spaces around the text do not count. A marker needs a space
+// before it ("Call mom !"), except `!!`/`!!!` right after a letter or digit ("Call mom!!"), so "Done!" is
+// punctuation. GLUED_BANG = true would read a single glued "!" too ("Done!" → medium).
+export const GLUED_BANG = false;
+const LEVELS = ["medium", "high", "highest"];
+const BANG_START = /^(!{1,3})(?:\s+|$)/u;
+const BANG_END = /(?:^|\s)(!{1,3})$/u;
+const BANG_GLUED = GLUED_BANG ? /[\p{L}\p{N}](!{1,3})$/u : /[\p{L}\p{N}](!{2,3})$/u;
+const RANK = { highest: 5, high: 4, medium: 3 };
+const rank = (p) => RANK[p] || 0;
+
+// "  ! Buy milk !! " → {text: "Buy milk", priority: "high"} (the stronger of two markers); no marker → priority null.
+export function takeBang(raw) {
+  let text = String(raw).trim(), priority = null;
+  const level = (m) => { const p = LEVELS[m[1].length - 1]; if (rank(p) > rank(priority)) priority = p; };
+  const end = text.match(BANG_END) || text.match(BANG_GLUED);
+  if (end) { level(end); text = text.slice(0, text.length - end[1].length).trimEnd(); }
+  const start = text.match(BANG_START);
+  if (start && start[0].length < text.length) { level(start); text = text.slice(start[0].length); }
+  return { text, priority };
+}
+
 // "buy bread @tomorrow !!" → {title:"buy bread", scheduled, priority:"high", repeat, changed}
 // implicit = also read date words without @ · languages = codes such as "en, de"
 export function parseTokens(raw, today, { implicit = true, languages } = {}) {
@@ -71,8 +94,8 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
     if (v) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
     return v || null;
   };
-  const level = (m) => ["medium", "high", "highest"][m[1].length - 1];
-  priority = take(/(?:^|\s)(!{1,3})(?=\s|$)/u, level) || take(/(!{2,3})$/u, level);
+  const bang = (s) => { const b = takeBang(s); if (rank(b.priority) > rank(priority)) priority = b.priority; return b.text; };
+  text = bang(text); // before the dates: "call @monday!!"
   const offset = (word) => { const o = words.offsets.get(normWord(word)); return o && addTo(today, o.n, o.unit); };
   const day = (word) => words.weekdays.get(normWord(word));
 
@@ -106,6 +129,7 @@ export function parseTokens(raw, today, { implicit = true, languages } = {}) {
       || take(words.onRe, (m) => nextWeekday(today, day(m[1])));
   }
 
+  text = bang(text); // after them: "oat milk !!! @tomorrow"
   const title = text.replace(/\s+/g, " ").trim() || String(raw).trim();
   return { title, priority, scheduled, repeat, changed: Boolean(priority || scheduled || repeat) };
 }

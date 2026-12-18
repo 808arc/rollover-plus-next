@@ -1,5 +1,5 @@
 // "cancel <task>" / "move <task> to friday" typed as a checkbox: edits a held (future) task.
-import { whenToIso } from "./dates";
+import { whenToIso, takeBang } from "./dates";
 
 const CANCEL_RE = /^(?:cancel|drop|delete|remove|отменить|отмени|удали|удалить|скасувати|скасуй|видали|anuluj|usuń|בטל|cancelar|cancela|absagen|annuler|annule)\s+(.+)$/iu;
 // Greedy first group: "move notes to folder to friday" splits at the last "to".
@@ -13,15 +13,16 @@ const MOVE_RES = [
   /^העבר\s+(.+)\s+ל(.+)$/u,
 ];
 
-// {mode: "cancel", query} | {mode: "move", query, date} | null
+// {mode: "cancel", query} | {mode: "move", query, date, priority?} | null. A `!` marker at the start or end
+// (UX-19) is not part of the words; a move also sets that priority.
 export function detectCommand(raw, today, languages) {
-  const text = String(raw).normalize("NFC").trim(); // "usuń" typed as u+s+u+n+combining accent
+  const { text, priority } = takeBang(String(raw).normalize("NFC")); // "usuń" typed as u+s+u+n+combining accent
   const cancel = text.match(CANCEL_RE);
   if (cancel) return { mode: "cancel", query: cancel[1].trim() };
   for (const re of MOVE_RES) {
     const m = text.match(re);
     const date = m && whenToIso(m[2], today, languages);
-    if (date) return { mode: "move", query: m[1].trim(), date };
+    if (date) return { mode: "move", query: m[1].trim(), date, ...(priority && { priority }) };
   }
   return null;
 }
