@@ -211,6 +211,10 @@ export const withQueue = (Base) => class extends Base {
     list.style.setProperty("--rp-rows", String(rows));
     list.dataset.view = view;
     list.scrollTop = places[view] || 0;
+    // Only a list that overflows keeps the scroll at its end (UX-20): over a short one a finger scrolls the note.
+    const overflows = () => list.toggleClass("is-overflowing", list.scrollHeight > list.clientHeight + 1);
+    overflows();
+    window.requestAnimationFrame(overflows); // the block may be laid out only after this
   }
 
   // Open tasks that are not held, in the order of the queue.

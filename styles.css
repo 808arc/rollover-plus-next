@@ -44,27 +44,26 @@
 .rp-glass circle { fill: var(--interactive-accent); stroke: none; transition: opacity .3s; }
 .rp-glass .is-off { opacity: 0; }
 .rp-win { overflow: hidden; }
-/* Both lists of a block are --rp-rows high and scroll. On a phone they are as long as they are, without what does not fit. */
+/* Both lists of a block are --rp-rows high and scroll inside it, on a desktop and on a phone alike (UX-20). Reaching the end
+   of a list that overflows does not go on to scroll the note; outside the block a finger scrolls the note. */
 .rp-block { --rp-line: 24px; }
 @media (hover: none) { .rp-block { --rp-line: 32px; } }
-@media (min-width: 601px) {
-  .rp-block .rp-list { max-height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); overflow-y: auto; margin-right: -8px; padding-right: 4px; scrollbar-gutter: stable; scrollbar-color: auto; } /* 4px free + 4px bar beside the list, not over its buttons and times */
-  /* UX-16b: the head keeps the same gutter as the list, so its buttons stand above the rows' with any scrollbar
-     (overlay, thin or classic). Its line is drawn up to its buttons only. */
-  .rp-block .rp-head { overflow: hidden; margin-right: -8px; padding-right: 4px; scrollbar-gutter: stable; scrollbar-color: auto; position: relative; border-bottom: 0; }
-  .rp-block .rp-head::after { content: ""; position: absolute; left: 0; right: 4px; bottom: 0; border-bottom: 1px solid var(--background-modifier-border); }
-  .rp-block .rp-list.is-focus { height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); }
-  .rp-block .rp-item { flex: none; scroll-snap-align: start; }
-  .rp-block .rp-list { scroll-snap-type: y proximity; }
-  .rp-block .rp-list:has(.is-dragging) { scroll-snap-type: none; overflow-anchor: none; }
-  .rp-block .rp-row, .rp-block .rp-win { min-height: var(--rp-line); }
-  .rp-block .rp-row .rp-text:not(.is-editing) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line each, level with the wins */
-  .rp-list.is-focus .rp-row, .rp-list.is-focus .rp-win { position: sticky; top: 0; z-index: 1; background: var(--background-primary); }
-  .rp-list.is-focus .rp-item { scroll-snap-align: none; }
-  .rp-list.is-focus .rp-sub, .rp-list.is-focus .rp-details > div { min-height: var(--rp-line); margin-top: var(--size-4-1); scroll-snap-align: end; }
-  .markdown-source-view.mod-cm6 .cm-embed-block.cm-lang-rollover-plus { padding-right: 8px; } /* room for the bar of the right list: Obsidian cuts off what is outside */
-}
-@media (max-width: 600px) { .rp-block .rp-item.is-more { display: none; } }
+.rp-block .rp-list { max-height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); overflow-y: auto; margin-right: -8px; padding-right: 4px; scrollbar-gutter: stable; scrollbar-color: auto; } /* 4px free + 4px bar beside the list, not over its buttons and times */
+/* UX-16b: the head keeps the same gutter as the list, so its buttons stand above the rows' with any scrollbar
+   (overlay, thin or classic). Its line is drawn up to its buttons only. */
+.rp-block .rp-head { overflow: hidden; margin-right: -8px; padding-right: 4px; scrollbar-gutter: stable; scrollbar-color: auto; position: relative; border-bottom: 0; }
+.rp-block .rp-head::after { content: ""; position: absolute; left: 0; right: 4px; bottom: 0; border-bottom: 1px solid var(--background-modifier-border); }
+.rp-block .rp-list.is-overflowing { overscroll-behavior: contain; } /* a list that does not overflow lets the note scroll (queue.js keepHeight) */
+.rp-block .rp-list.is-focus { height: calc(var(--rp-rows) * (var(--rp-line) + var(--size-4-1)) - var(--size-4-1)); }
+.rp-block .rp-item { flex: none; scroll-snap-align: start; }
+.rp-block .rp-list { scroll-snap-type: y proximity; }
+.rp-block .rp-list:has(.is-dragging) { scroll-snap-type: none; overflow-anchor: none; }
+.rp-block .rp-row, .rp-block .rp-win { min-height: var(--rp-line); }
+.rp-block .rp-row .rp-text:not(.is-editing) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line each, level with the wins */
+.rp-list.is-focus .rp-row, .rp-list.is-focus .rp-win { position: sticky; top: 0; z-index: 1; background: var(--background-primary); }
+.rp-list.is-focus .rp-item { scroll-snap-align: none; }
+.rp-list.is-focus .rp-sub, .rp-list.is-focus .rp-details > div { min-height: var(--rp-line); margin-top: var(--size-4-1); scroll-snap-align: end; }
+.markdown-source-view.mod-cm6 .cm-embed-block.cm-lang-rollover-plus { padding-right: 8px; } /* room for the bar of the right list: Obsidian cuts off what is outside */
 .rp-block .rp-list::-webkit-scrollbar, .rp-block .rp-head::-webkit-scrollbar { width: 4px; background: none; }
 .rp-block .rp-list::-webkit-scrollbar-track { background: none; }
 .rp-block .rp-list::-webkit-scrollbar-thumb { border: 0; border-radius: 2px; background: var(--background-modifier-border-hover); }
