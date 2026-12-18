@@ -2066,7 +2066,7 @@ var withHistory = (Base) => class extends Base {
     const done = (text, key) => flatTasks(parseTasks(text, this.settings.doneStatusMarkers)).filter((t) => t.status === "done" && t.key === key).length;
     for (const [file, { now, next }] of texts) {
       if (!await this.writeIfUnchanged(file, now, next)) return new import_obsidian8.Notice(`Rollover Plus Next: ${file.path} changed meanwhile and was left as it is.`);
-      this.restored.set(file.path, next);
+      this.noteRestored(file.path, next);
       for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && done(next, x.key) < done(now, x.key))) this.dropWin(file, w);
     }
     await this.save();
@@ -3227,6 +3227,7 @@ function pick(app, items, placeholder, create = () => null) {
 
 // src/capture.js
 var IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
+var RESTORED_FOR = 2e3;
 var withCapture = (Base) => class extends Base {
   registerCapture() {
     this.captures = Promise.resolve();
@@ -3265,6 +3266,10 @@ var withCapture = (Base) => class extends Base {
       const at = info.file?.path === file.path ? locate(editor.getValue().split("\n"), [raw], n) : -1;
       if (at >= 0) await this.capture(editor, file, at, info);
     }).catch((error) => console.error("Rollover Plus Next: capture failed", error));
+  }
+  // UNDO-01: after Undo writes `text` into the note at `path`, an editor that shows exactly that text within a moment is reloading it.
+  noteRestored(path, text) {
+    this.restored.set(path, { text, until: Date.now() + RESTORED_FOR });
   }
   taskAt(editor, n) {
     return parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers);
@@ -3360,8 +3365,9 @@ ${t.key}` : t.key;
     this.lineCounts.set(editor, count2);
     const cursor = editor.getCursor();
     const added = prev === void 0 ? 0 : count2 - prev;
-    const reloaded = this.restored.has(file.path) && this.restored.get(file.path) === editor.getValue();
-    if (reloaded) this.restored.delete(file.path);
+    const mark = this.restored.get(file.path), live = Boolean(mark) && Date.now() <= mark.until;
+    const reloaded = live && mark.text === editor.getValue();
+    if (reloaded || !live) this.restored.delete(file.path);
     if (added === 1 && !reloaded && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);

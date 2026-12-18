@@ -8,12 +8,14 @@ import { pick } from "./pick";
 
 const IMPORTANT_RE = /(?:^|[^\p{L}])(?:urgent|asap|rent|passport|tax(?:es)?|deadline|срочно|аренд|оплат|налог|паспорт|терміново|оренд|pilne|czynsz|podat)/iu;
 
+const RESTORED_FOR = 2000; // ms: the editor shows an undo's text within this time, or it never will
+
 export const withCapture = (Base) => class extends Base {
   registerCapture() {
     this.captures = Promise.resolve(); // one at a time, so a move never works with stale line numbers
     this.fresh = null; // {editor, info, line}: a new checkbox the cursor is still on
     this.lastLine = null; // {editor, line, text} before the current edit
-    this.restored = new Map(); // path → text an undo wrote into the note: an open editor that shows it again is not typing
+    this.restored = new Map(); // path → {text, until}: the text an undo wrote into the note, while an open editor may still reload it
     const { workspace } = this.app;
     this.registerDailyIndex(); // where typed commands look for held tasks
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
@@ -42,6 +44,9 @@ export const withCapture = (Base) => class extends Base {
       if (at >= 0) await this.capture(editor, file, at, info);
     }).catch((error) => console.error("Rollover Plus Next: capture failed", error));
   }
+
+  // UNDO-01: after Undo writes `text` into the note at `path`, an editor that shows exactly that text within a moment is reloading it.
+  noteRestored(path, text) { this.restored.set(path, { text, until: Date.now() + RESTORED_FOR }); }
 
   taskAt(editor, n) { return parseLine(editor.getLine(n), n, this.settings.doneStatusMarkers); }
 
@@ -139,8 +144,9 @@ export const withCapture = (Base) => class extends Base {
     const cursor = editor.getCursor();
     const added = prev === undefined ? 0 : count - prev;
     // UNDO-01: Undo puts a typed line back in its note; the open editor reloads it, and that is not a new line to capture.
-    const reloaded = this.restored.has(file.path) && this.restored.get(file.path) === editor.getValue();
-    if (reloaded) this.restored.delete(file.path);
+    const mark = this.restored.get(file.path), live = Boolean(mark) && Date.now() <= mark.until;
+    const reloaded = live && mark.text === editor.getValue(); // only that text, only once
+    if (reloaded || !live) this.restored.delete(file.path);
     if (added === 1 && !reloaded && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
