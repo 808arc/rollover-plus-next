@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 5.6.14
+
+- DOC: Rename agent kit folder to rollover-plus-next-agent-kit (#184)
+
 ## 5.6.13
 
 - Delete .github/workflows/codacy.yml
