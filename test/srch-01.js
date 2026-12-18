@@ -143,9 +143,10 @@ const click = (target) => target.dispatchEvent(new window.MouseEvent("click", { 
     await tick(80);
     assert.ok(e.defaultPrevented, "Escape is taken by the field");
     assert.strictEqual(reached, 0, "the window does not see this Escape");
-    assert.strictEqual(field(box).value, "");
+    assert.strictEqual(field(box), input, "the same field, cleared");
+    assert.strictEqual(input.value, "");
     assert.deepStrictEqual(titlesIn(box), ALL);
-    const idle = press(field(box), "Escape");
+    const idle = press(input, "Escape");
     assert.ok(!idle.defaultPrevented, "an empty field lets Escape close the window");
   });
 
@@ -214,18 +215,69 @@ const click = (target) => target.dispatchEvent(new window.MouseEvent("click", { 
     assert.deepStrictEqual(titlesIn(box), ["Call the dentist"]);
   });
 
+  await t("SRCH-01: typing keeps the same input element; only the list is redrawn", async () => {
+    const { open } = await setup();
+    const { box } = await open();
+    const input = field(box);
+    await typeIn(input, "m");
+    await typeIn(input, "mi");
+    await typeIn(input, "milk");
+    assert.strictEqual(field(box), input, "the element is the same one");
+    assert.ok(input.isConnected, "it is still in the window");
+    assert.deepStrictEqual(titlesIn(box), ["Buy Milk", "milk for tea"]);
+  });
+
   await t("SRCH-01: the field keeps the focus and the caret when the window is redrawn", async () => {
     const { open, plugin } = await setup();
     const { box } = await open();
-    await typeIn(field(box), "milk");
     const input = field(box);
+    await typeIn(input, "milk");
     input.focus();
     input.setSelectionRange(2, 2);
     plugin.refresh();
     await tick(120);
-    assert.strictEqual(field(box).value, "milk");
-    assert.strictEqual(document.activeElement, field(box), "still focused after the redraw");
-    assert.strictEqual(field(box).selectionStart, 2, "the caret stays where it was");
+    assert.strictEqual(field(box), input, "the same element");
+    assert.strictEqual(document.activeElement, input, "still focused after the redraw");
+    assert.strictEqual(input.selectionStart, 2, "the caret stays where it was");
+  });
+
+  // Drags the row with this title up to the top, with the mouse, as a user would.
+  const dragUp = (box, title) => {
+    const rows = [...box.querySelectorAll(".rp-item")];
+    rows.forEach((r, i) => { r.getBoundingClientRect = () => ({ top: i * 28, height: 28, bottom: i * 28 + 28 }); });
+    const row = rowOf(box, title);
+    const from = rows.indexOf(row) * 28 + 14;
+    const ev = (type, y) => row.querySelector(".rp-text").dispatchEvent(Object.assign(
+      new window.Event(type, { bubbles: true, cancelable: true }),
+      { clientX: 100, clientY: y, button: 0, pointerId: 1, pointerType: "mouse" },
+    ));
+    ev("pointerdown", from);
+    ev("pointermove", from - 8);
+    ev("pointermove", 10);
+    ev("pointerup", 10);
+  };
+
+  await t("SRCH-01: an unfiltered list can still be dragged, and that saves the order", async () => {
+    const { open, plugin } = await setup({ queueSort: "custom" });
+    const { box } = await open();
+    dragUp(box, "Call dentist");
+    await tick(120);
+    assert.ok(plugin.state.order?.keys.length, "the order is saved");
+    assert.strictEqual(plugin.state.order.keys[0], "call dentist");
+  });
+
+  await t("SRCH-01: a filtered list cannot be dragged, so no order is saved for the rows shown", async () => {
+    const { open, plugin } = await setup({ queueSort: "custom" });
+    const { box } = await open();
+    const before = plugin.state.order ?? null;
+    // "i" shows three tasks. Dragging the last up would save an order for those three and cut the others out of it.
+    await typeIn(field(box), "i");
+    const shown = titlesIn(box);
+    assert.deepStrictEqual(shown, ["Buy Milk", "milk for tea", "Call dentist"]);
+    dragUp(box, "Call dentist");
+    await tick(120);
+    assert.deepStrictEqual(plugin.state.order ?? null, before, "no order is saved while filtering");
+    assert.deepStrictEqual(titlesIn(box), shown, "the row did not move");
   });
 
   console.log(`srch-01: ${pass} passed, ${fail} failed`);

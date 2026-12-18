@@ -9,15 +9,10 @@ const matchingTitles = (tasks, query) => {
   return q ? tasks.filter((t) => t.title.toLowerCase().includes(q)) : tasks;
 };
 
-// Where the caret is, if the search field has the focus: the redraw puts the field back there.
-const searchCaret = (el) => {
-  const input = el.querySelector(".rp-search input");
-  return input && input.ownerDocument.activeElement === input ? { start: input.selectionStart, end: input.selectionEnd } : null;
-};
-
-// The search field at the top of the Inbox window (SRCH-01). It keeps its text, focus and caret through every redraw,
-// and it is only in this window: the dashboard block has none. Escape clears it; with nothing typed Escape closes the window.
-const searchField = (el, view, caret, redraw) => {
+// The search field at the top of the Inbox window (SRCH-01), made once per window. Typing keeps this same input
+// (IME, Android and iOS keyboards need it); only the list below it is redrawn. Escape clears it; with nothing typed
+// Escape closes the window. The dashboard block has no such field.
+const searchField = (el, view, redraw) => {
   const label = el.createEl("label", { cls: "rp-search", text: "Search by title" });
   const input = label.createEl("input", { type: "search", attr: { "aria-label": "Search by title", autocomplete: "off", spellcheck: "false" } });
   input.value = view.query || "";
@@ -26,13 +21,10 @@ const searchField = (el, view, caret, redraw) => {
     if (e.key !== "Escape" || e.isComposing || !input.value) return;
     e.preventDefault();
     e.stopPropagation(); // the window stays open
+    input.value = "";
     view.query = "";
     void redraw();
   });
-  if (caret) {
-    input.focus();
-    input.setSelectionRange(caret.start, caret.end);
-  }
 };
 
 class ListModal extends Modal {
@@ -65,19 +57,23 @@ export const withFullList = (Base) => class extends Base {
     const queue = label === "Queue" ? await this.queueTasks(file, view.sorts.queueSort) : [];
     if (el.querySelector(BUSY)) return;
     const focus = focusIn(el); // a tick or a sort by keyboard keeps its place in the window
-    const caret = searchCaret(el);
-    el.empty();
+    if (label === "Queue" && el.querySelector(".rp-search")) el.querySelector(".rp-dash")?.remove(); // the field stays
+    else {
+      el.empty();
+      if (label === "Queue") searchField(el, view, () => this.renderFullList(el, label, view));
+    }
     const fold = (key) => () => {
       if (!this.unfolded.delete(key)) this.unfolded.add(key);
       this.refresh();
     };
-    if (label === "Queue") searchField(el, view, caret, () => this.renderFullList(el, label, view));
     const grid = el.createDiv({ cls: "rp-dash rp-single" });
     if (label === "Queue") {
       const shown = matchingTitles(queue, view.query);
       const head = view.query ? `${shown.length} of ${count(queue.length, "task")}` : count(queue.length, "task");
       const list = this.panel(grid, head, { sort: shown.length > 1 && "queueSort", view });
-      for (const task of shown) this.taskRow(list, file, task, this.unfolded.has(task.key), fold(task.key), view);
+      // A filtered list cannot be dragged: a new order would be saved for the rows shown only, and the hidden ones would lose their place.
+      const reorder = view.query ? null : view;
+      for (const task of shown) this.taskRow(list, file, task, this.unfolded.has(task.key), fold(task.key), reorder);
       return giveFocusBack(el, focus);
     }
     const wins = this.latestWins(view.sorts.winSort);
