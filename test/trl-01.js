@@ -1,5 +1,5 @@
 // TRL-01: every tag in the Trail is connected. A tag leads up its chain to an area (or to one "No area" hub),
-// tags on the same task are linked, and a #private task adds no such link. Built from stored data only.
+// tags on the same task are linked, on every task alike (TRL-01b: no #private exception). Built from stored data only.
 const { run, assert, Plugin } = require("./features/_helpers");
 
 const { buildGraph, tidyGraph } = Plugin.helpers;
@@ -86,16 +86,14 @@ run("trl-01", async (t) => {
     assert.ok(g.edges.some((e) => e.source === "task:hug mama" && e.target === "topic:mom" && e.type === "ABOUT"));
   });
 
-  await t("private: a #private task adds no link between tags", () => {
+  await t("private: a #private task links its tags like any other task (TRL-01b)", () => {
     const g = buildGraph(state());
+    assert.ok(has(g, "topic:mom", "topic:family", "SUBCATEGORY_OF"));
     const from = (key) => new Set(g.edges.filter((e) => e.source === `task:${key}`).map((e) => e.target));
-    for (const key of ["see doctor about mom #private", "dentist for mom #work #private"]) {
-      const tags = from(key);
-      assert.ok(tags.size, key);
-      const leak = g.edges.filter((e) => e.type === "SAME_TASK" && tags.has(e.source) && tags.has(e.target));
-      assert.deepStrictEqual(leak, [], key);
-    }
-    assert.ok(!g.edges.some((e) => e.type === "SAME_TASK" && [e.source, e.target].some((id) => id.startsWith("tag:private") || id === "tag:work")));
+    const tags = from("dentist for mom #work #private");
+    assert.ok(tags.size >= 2, [...tags].join(", "));
+    const seen = g.edges.filter((e) => e.type === "SAME_TASK" && tags.has(e.source) && tags.has(e.target));
+    assert.ok(seen.length >= 1, "dentist for mom #work #private: its tags are Seen with each other");
   });
 
   // One task about #mom and #phone, with the given title: how many "Seen with" edges it makes.
@@ -105,24 +103,18 @@ run("trl-01", async (t) => {
     return g.edges.filter((e) => e.type === "SAME_TASK").length;
   };
 
-  await t("private: the same tag rule as SEC-08, failing closed", () => {
+  await t("private: #private in any form no longer hides Seen with edges", () => {
     assert.strictEqual(seenWith("call mom"), 1, "an ordinary task links its tags");
-    for (const title of ["call mom #private", "call mom #Private.", "call mom (#private)", "call mom,#private", "call mom \"#private\"", "#private call mom", "call mom [[x|#private]]", "call mom #private/family"]) {
-      assert.strictEqual(seenWith(title), 0, title);
+    for (const title of ["call mom #private", "call mom #Private.", "call mom (#private)", "call mom,#private", "call mom \"#private\"", "#private call mom", "call mom [[x|#private]]", "call mom #private/family", "call mom #health/private"]) {
+      const g = buildGraph({ events: [ev(1, title, "k")], links: { k: { area: "Personal", spends: false, subjects: ["mom", "phone"], at: 1 } }, topics: state().topics });
+      assert.ok(has(g, "topic:mom", "topic:phone", "SAME_TASK"), title);
     }
   });
 
-  await t("private: nested tags as SEC-08 decides: #private/x is private, #health/private and lookalikes are not", () => {
-    for (const title of ["call mom #health/private", "call mom #privately", "call mom #private-ish", "call mom a#private", "call mom x/#private", "call mom_#private"]) {
-      assert.ok(seenWith(title) > 0, title);
-    }
-  });
-
-  await t("private: a subtask of a #private task, at any depth, links no tags", () => {
+  await t("private: a subtask of a #private task, at any depth, links its tags", () => {
     const sub = (parent) => ({ ev: { parent }, events: [ev(0, "health #private", "top"), { ...ev(0, "middle", "mid"), parent: "top" }] });
-    assert.strictEqual(seenWith("call mom", sub("top")), 0, "subtask");
-    assert.strictEqual(seenWith("call mom", sub("mid")), 0, "subtask of a subtask");
-    assert.strictEqual(seenWith("call mom", { ev: { parent: "open" }, events: [ev(0, "plain", "open")] }), 1, "a subtask of an ordinary task");
+    assert.strictEqual(seenWith("call mom", sub("top")), 1, "subtask");
+    assert.strictEqual(seenWith("call mom", sub("mid")), 1, "subtask of a subtask");
     const loop = { ev: { parent: "a" }, events: [{ ...ev(0, "a", "a"), parent: "b" }, { ...ev(0, "b", "b"), parent: "a" }] };
     assert.strictEqual(seenWith("call mom", loop), 1, "a loop of parents ends");
   });
@@ -145,5 +137,14 @@ run("trl-01", async (t) => {
     assert.notStrictEqual(one.edges, two.edges);
     assert.ok(has(two, "topic:nana", "cat:Personal", "SUBCATEGORY_OF") && !has(two, "topic:nana", HUB, "SUBCATEGORY_OF"));
     assert.strictEqual(buildGraph(s).edges, two.edges, "built once");
+  });
+  await t("cache: adding #private to a task rebuilds the graph and keeps its Seen with edge (PRF-03)", () => {
+    const s = { events: [ev(1, "call mom", "k")], links: { k: { area: "Personal", spends: false, subjects: ["mom", "phone"], at: 1 } }, topics: state().topics };
+    const one = buildGraph(s);
+    s.events[0].title = "Call mom #private";
+    const two = buildGraph(s);
+    assert.notStrictEqual(one.nodes, two.nodes, "built again");
+    assert.strictEqual(two.nodes.find((n) => n.id === "task:k").label, "Call mom #private");
+    assert.ok(has(two, "topic:mom", "topic:phone", "SAME_TASK"));
   });
 });
