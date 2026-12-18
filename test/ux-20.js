@@ -48,14 +48,14 @@ const widthMedia = (m) => /(min|max)-width/.test(m);
 const always = (selector) => Object.assign({}, ...rules.filter((r) => !widthMedia(r.media) && r.sels.includes(selector)).map((r) => r.decls));
 
 const TASKS = "## Tasks\n" + Array.from({ length: 12 }, (_, i) => `- [ ] task ${i + 1}`).join("\n") + "\n";
-async function setup(data = {}) {
+async function setup(data = {}, { tasks = TASKS, winCount = 9 } = {}) {
   const app = makeApp("Journal");
   await app.vault.createFolder("Journal");
   await app.vault.createFolder("RolloverPlus");
-  await app.vault.create("RolloverPlus/Tasks.md", TASKS);
+  await app.vault.create("RolloverPlus/Tasks.md", tasks);
   await app.vault.create(`Journal/${TODAY}.md`, "");
   const plugin = new Plugin(app, { id: "rollover-plus-next" });
-  const wins = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `win ${i}`, title: `Win ${i}`, outcome: `Win ${i}`, path: "RolloverPlus/Tasks.md", ts: Date.now() - i * 60000 }));
+  const wins = Array.from({ length: winCount }, (_, i) => ({ id: `w${i}`, day: TODAY, key: `win ${i}`, title: `Win ${i}`, outcome: `Win ${i}`, path: "RolloverPlus/Tasks.md", ts: Date.now() - i * 60000 }));
   plugin._data = { queueLimit: 4, winSeconds: 0, ...data, _state: { wins } };
   await plugin.onload();
   const el = document.body.createDiv();
@@ -77,8 +77,41 @@ const rect = (top, height) => ({ top, bottom: top + height, height, left: 0, rig
     assert.match(always(".rp-block .rp-list.is-focus").height || "", /var\(--rp-rows\)/, "an open task keeps the height too");
   });
 
-  await t("UX-20: reaching the end of a list does not scroll the page on (overscroll-behavior: contain)", () => {
-    assert.strictEqual(always(".rp-block .rp-list")["overscroll-behavior"], "contain");
+  await t("UX-20: overscroll-behavior: contain only on a list that overflows, so a short list lets the page scroll", () => {
+    assert.strictEqual(always(".rp-block .rp-list")["overscroll-behavior"], undefined, "not on every list");
+    assert.strictEqual(always(".rp-block .rp-list.is-overflowing")["overscroll-behavior"], "contain");
+  });
+
+  // jsdom lays nothing out: here a row is 36px, and a list shows --rp-rows of them.
+  const layout = () => {
+    const P = window.HTMLElement.prototype, saved = ["scrollHeight", "clientHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(P, k) || Object.getOwnPropertyDescriptor(window.Element.prototype, k)]);
+    Object.defineProperty(P, "scrollHeight", { configurable: true, get() { return this.children.length * 36; } });
+    Object.defineProperty(P, "clientHeight", { configurable: true, get() { return Math.min(this.children.length, Number(this.style.getPropertyValue("--rp-rows")) || Infinity) * 36; } });
+    return () => { for (const [k] of saved) delete P[k]; };
+  };
+  const frames = () => new Promise((r) => setTimeout(r, 40));
+
+  await t("UX-20: a list with more rows than fit is marked as overflowing", async () => {
+    const undo = layout();
+    try {
+      const { el } = await setup();
+      await frames();
+      const [inbox, wins] = el.querySelectorAll(".rp-block .rp-list");
+      assert.ok(inbox.matches(".is-overflowing"), "12 tasks in 4 rows");
+      assert.ok(wins.matches(".is-overflowing"), "9 wins in 4 rows");
+    } finally { undo(); }
+  });
+
+  await t("UX-20: a short or empty list is not marked, so the page scrolls over it", async () => {
+    const undo = layout();
+    try {
+      const { el } = await setup({}, { tasks: "## Tasks\n- [ ] one\n- [ ] two\n", winCount: 0 });
+      await frames();
+      const [inbox, wins] = el.querySelectorAll(".rp-block .rp-list");
+      assert.strictEqual(inbox.querySelectorAll(".rp-item").length, 2);
+      assert.ok(!inbox.matches(".is-overflowing"), "2 tasks fit");
+      assert.ok(!wins.matches(".is-overflowing"), "no wins");
+    } finally { undo(); }
   });
 
   await t("UX-20: rows past --rp-rows can be scrolled to on a phone: no width hides them", () => {

@@ -56,7 +56,7 @@ The first button at the top of the Inbox changes this. Its sign shows the order:
 
 **Your own order** is kept on the next days. New tasks come last in it, except `!!!` ones: they come first until you drag them. A task you put off returns to its place the next day. The sort button then has it as a fourth choice, shown by six dots.
 
-Scroll the list to see tasks that do not fit, with a finger on a phone. Reaching its end does not scroll the note. `+N` at the top is their number. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too. Sorting there does not change the dashboard, unless you press the pin.
+Scroll the list to see tasks that do not fit, with a finger on a phone. When it holds more than fits, reaching its end does not scroll the note. `+N` at the top is their number. Click it to see all tasks in a window, where you can tick, edit, sort, put off and drop them too. Sorting there does not change the dashboard, unless you press the pin.
 
 When you change a text, dates and `!` [work as in a note](typing-tasks.md#dates). You can raise the priority this way, but not lower it. To lower it, change `[priority:: ...]` in the note.
 
