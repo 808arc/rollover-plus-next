@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Undo** on a task typed in an open note: the skip that keeps the restored line from going back to the Inbox now lasts only two seconds and applies to one reload. A task you type again later goes to the Inbox, and so does any other edit to that note.
+
 ## 5.6.18
 
 ### Fixed
