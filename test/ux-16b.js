@@ -13,17 +13,8 @@ function t(name, fn) {
 }
 
 const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-// The rules inside `@media (min-width: 601px) { … }`, the desktop layout of a block.
-const desktop = (() => {
-  const at = css.indexOf("@media (min-width: 601px)");
-  let depth = 0, i = css.indexOf("{", at);
-  const start = i + 1;
-  for (; i < css.length; i++) {
-    if (css[i] === "{") depth++;
-    else if (css[i] === "}" && --depth === 0) break;
-  }
-  return css.slice(start, i);
-})();
+// The block's layout. Since UX-20 (#173) it holds at every width, a phone's too: the rules outside any @media block.
+const desktop = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
 const rules = (text) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({
   sels: sel.split(",").map((s) => s.trim()),
   decls: Object.fromEntries(body.split(";").map((d) => d.split(":").map((x) => x.trim())).filter(([k, v]) => k && v)),

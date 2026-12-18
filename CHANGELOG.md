@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- On a phone, the Inbox and Wins lists grew to show only their first tasks and wins, and a finger always scrolled the whole note. They now keep the same height as on a computer and scroll inside the block: tasks and wins that do not fit are a scroll away, as on a computer. Reaching the end of a list does not go on to scroll the note; outside the block, the note scrolls as before. Swiping, holding to move a task (the list scrolls when you hold it near the top or bottom) and editing a task where it stands work inside the scrolled list. The window that `+N` opens is unchanged.
+
 ## 5.6.8
 
 ### Fixed
