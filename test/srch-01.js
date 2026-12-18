@@ -280,6 +280,21 @@ const click = (target) => target.dispatchEvent(new window.MouseEvent("click", { 
     assert.deepStrictEqual(titlesIn(box), shown, "the row did not move");
   });
 
+  await t("SRCH-01: drag works again once the filter is cleared", async () => {
+    const { open, plugin } = await setup({ queueSort: "custom" });
+    const { box } = await open();
+    await typeIn(field(box), "i");
+    dragUp(box, "Call dentist");
+    await tick(120);
+    assert.deepStrictEqual(plugin.state.order ?? null, null, "no order while filtering");
+    await typeIn(field(box), "");
+    assert.strictEqual(titlesIn(box).length, ALL.length, "all tasks are shown again");
+    dragUp(box, "Pay rent");
+    await tick(120);
+    assert.ok(plugin.state.order?.keys.length, "the drag saves an order once the filter is cleared");
+    assert.strictEqual(plugin.state.order.keys[0], "pay rent");
+  });
+
   console.log(`srch-01: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

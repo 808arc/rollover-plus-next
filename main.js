@@ -2743,7 +2743,7 @@ var withQueue = (Base) => class extends Base {
       b.onclick = () => this.pauseWins();
     }
     const reroll = () => {
-      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Later for all shown" } }), "reroll");
+      const b = pressable(head.createEl("button", { cls: "clickable-icon rp-reroll", attr: { "aria-label": "Put off all shown until tomorrow" } }), "reroll");
       (0, import_obsidian10.setIcon)(b, "rotate-cw");
       b.onclick = onReroll;
     };
@@ -3043,10 +3043,12 @@ var withQueue = (Base) => class extends Base {
     const day = isoOf();
     return (this.state.skips = { [day]: this.state.skips[day] || {} })[day];
   }
+  // Behind every task put off today, however often those were (UX-21): one more than its own count could tie with
+  // another task's and leave it where it was, above that task by priority, date, place or line.
   async later(file, task) {
     this.log("skipped", task, file);
     const counts = this.skipsToday();
-    counts[task.key] = (counts[task.key] || 0) + 1;
+    counts[task.key] = Math.max(0, ...Object.values(counts)) + 1;
     this.focused = null;
     await this.save();
     this.refresh();
