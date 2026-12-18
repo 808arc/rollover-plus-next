@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- In a list after a colon, **and** also separates subtasks, as commas already did: `Improve home: measure the area, order a carpet and arrange delivery` makes three subtasks under **Improve home**. In Russian `и` and in Ukrainian `і` or `та` work the same way. Commas work as before, and numbers such as `1,000`, links, times and text without a colon stay as they were.
+
 ## 5.6.14
 
 - DOC: Rename agent kit folder to rollover-plus-next-agent-kit (#184)

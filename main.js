@@ -593,10 +593,14 @@ function completedLines(t, today, recur, stamp2 = true) {
   if (!next) return [done];
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
+var LIST_AND = /(?:^|\s+)(?:and|&|и|і|та)(?:\s+|$)/iu;
 function splitSubtasks(title) {
-  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+  const items = (s, joins = false) => s.replace(/(\d),(?=\d)/gu, "$1").split(",").flatMap((x) => joins ? x.split(LIST_AND) : [x]).map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
-  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  if (colon && items(colon[2]).length > 1) {
+    const list = items(colon[2], true);
+    return list.length ? [colon[1].trim(), ...list] : null;
+  }
   const parts = items(title);
   return parts.length > 1 ? parts : null;
 }

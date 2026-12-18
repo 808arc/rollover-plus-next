@@ -140,12 +140,22 @@ export function completedLines(t, today, recur, stamp = true) {
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
 
+// "and" and its equivalents (SUB-01, #185): English and &, Russian и, Ukrainian і and та. Only as a whole word.
+const LIST_AND = /(?:^|\s+)(?:and|&|и|і|та)(?:\s+|$)/iu;
+
 // "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
-// Never splits a comma between digits (1,200). A colon splits only before a comma list. null = one task.
+// Never splits a comma between digits (1,200). A colon splits only before a comma list. Inside that list,
+// "and" also separates items: "Improve home: measure the area, order a carpet and arrange delivery" gives four
+// parts. Without a colon, "and" stays text. null = one task.
 export function splitSubtasks(title) {
-  const items = (s) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",").map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
+  const items = (s, joins = false) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
+    .flatMap((x) => (joins ? x.split(LIST_AND) : [x]))
+    .map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
-  if (colon && items(colon[2]).length > 1) return [colon[1].trim(), ...items(colon[2])];
+  if (colon && items(colon[2]).length > 1) {
+    const list = items(colon[2], true);
+    return list.length ? [colon[1].trim(), ...list] : null;
+  }
   const parts = items(title);
   return parts.length > 1 ? parts : null;
 }

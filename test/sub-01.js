@@ -1,0 +1,83 @@
+// SUB-01 (#185): after the list colon, "and" and its equivalents (English and, Russian и, Ukrainian і / та) separate
+// items together with commas. Comma parsing stays as it was. Thousands separators, URLs, times and sentences
+// without a list colon stay plain text. Each case runs through splitSubtasks, and the positive ones also through
+// quick capture (the same path a typed task takes).
+const { run, assert, setup, Plugin } = require("./features/_helpers");
+const { splitSubtasks } = Plugin.helpers;
+
+// [text, expected parts or null (one task)]
+const LISTS = [
+  ["Improve home: measure the area, order a carpet and arrange delivery", ["Improve home", "measure the area", "order a carpet", "arrange delivery"]],
+  ["Improve home: measure the area, order a carpet and arrange delivery and install", ["Improve home", "measure the area", "order a carpet", "arrange delivery", "install"]],
+  ["Buy: eggs, milk & bread", ["Buy", "eggs", "milk", "bread"]],
+  ["Buy: eggs, Milk And bread", ["Buy", "eggs", "Milk", "bread"]],
+  ["Улучшить дом: измерить площадь, заказать ковёр и организовать доставку", ["Улучшить дом", "измерить площадь", "заказать ковёр", "организовать доставку"]],
+  ["Покращити дім: виміряти площу, замовити килим і організувати доставку", ["Покращити дім", "виміряти площу", "замовити килим", "організувати доставку"]],
+  ["Покращити дім: виміряти площу, замовити килим та організувати доставку", ["Покращити дім", "виміряти площу", "замовити килим", "організувати доставку"]],
+  ["Buy: 1,000 rent, 2,000 tax and 3,000 fee", ["Buy", "1,000 rent", "2,000 tax", "3,000 fee"]],
+  ["Budget: 1,000, 2,000 and 3,000", ["Budget", "1,000", "2,000", "3,000"]],
+  ["Trip: Andorra, Tallinn and Tampere", ["Trip", "Andorra", "Tallinn", "Tampere"]],
+  ["Список: тарелка, Иван и Таня", ["Список", "тарелка", "Иван", "Таня"]],
+  ["Список: ложка, Таня та Андрій", ["Список", "ложка", "Таня", "Андрій"]],
+];
+
+// Plain text: one task, however many "and"s, numbers or URLs it has.
+const PLAIN = [
+  "pay 1,000 rent and tax", // thousands separator, no list colon
+  "pay 1 000 rent and tax",
+  "Budget: 1,000 and 2,000", // one comma-free item after the colon
+  "Budget: 1 000 and 2 000",
+  "RE: invoice and receipt", // a colon with one item (no comma list)
+  "Note: call and confirm", // the colon list has no comma, so it is not a list
+  "Заметка: позвонить и подтвердить",
+  "Нотатка: подзвонити та підтвердити",
+  "See https://example.com/a and https://example.com/b", // URLs, no list colon
+  "Read: https://example.com/a and https://example.com/b", // URLs, colon list with no comma
+  "Call at 10:30 and 11:00", // times, no list colon
+  "Meet: 10:30 and 11:00", // colon with no space after it in the time
+  "I will buy eggs and milk",
+  "Я куплю яйца и молоко",
+  "Я куплю яйця та молоко",
+];
+
+run("sub-01", async (t) => {
+  for (const [text, parts] of LISTS) {
+    await t(`SUB-01: splitSubtasks ${JSON.stringify(text)}`, () => {
+      assert.deepStrictEqual(splitSubtasks(text), parts);
+    });
+  }
+
+  for (const text of PLAIN) {
+    await t(`SUB-01: stays one task ${JSON.stringify(text)}`, () => {
+      assert.strictEqual(splitSubtasks(text), null);
+    });
+  }
+
+  await t("SUB-01: comma-only parsing without a colon is unchanged", () => {
+    assert.deepStrictEqual(splitSubtasks("call Anna, ask about rent"), ["call Anna", "ask about rent"]);
+    assert.deepStrictEqual(splitSubtasks("call Anna, and ask about rent"), ["call Anna", "and ask about rent"]);
+    assert.deepStrictEqual(splitSubtasks("buy eggs, milk and bread"), ["buy eggs", "milk and bread"]);
+    assert.deepStrictEqual(splitSubtasks("Read: https://example.com/and, notes"), ["Read", "https://example.com/and", "notes"]);
+    assert.deepStrictEqual(splitSubtasks("Meet at 10:30 and 11:00, lunch"), ["Meet at 10:30 and 11:00", "lunch"]);
+    assert.deepStrictEqual(splitSubtasks("Я куплю яйця, і молоко"), ["Я куплю яйця", "і молоко"]);
+  });
+
+  const block = ([title, ...subs]) => [`- [ ] ${title}`, ...subs.map((s) => `    - [ ] ${s}`)].join("\n");
+  for (const [text, parts] of [
+    ["Improve home: measure the area, order a carpet and arrange delivery", LISTS[0][1]],
+    ["Покращити дім: виміряти площу, замовити килим і організувати доставку", LISTS[5][1]],
+    ["Улучшить дом: измерить площадь, заказать ковёр и организовать доставку", LISTS[4][1]],
+  ]) {
+    await t(`SUB-01: quick capture makes the subtasks: ${JSON.stringify(text)}`, async () => {
+      const x = await setup();
+      await x.plugin.quickCapture(text);
+      assert.strictEqual(x.tasks(), `## Tasks\n${block(parts)}`);
+    });
+  }
+
+  await t("SUB-01: quick capture keeps a number with a thousands separator", async () => {
+    const x = await setup();
+    await x.plugin.quickCapture("Pay rent, pay 1,000 tax and fee");
+    assert.strictEqual(x.tasks(), `## Tasks\n${block(["Pay rent", "pay 1,000 tax and fee"])}`);
+  });
+});
