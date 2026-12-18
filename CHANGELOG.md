@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- The full Inbox list (the **+N** button) has a **Search by title** field. It shows the tasks whose title contains what you type, in any case, and updates as you type. Escape clears it. The dashboard itself has no search field.
+
 ## 5.6.14
 
 - DOC: Rename agent kit folder to rollover-plus-next-agent-kit (#184)
