@@ -2545,6 +2545,9 @@ var withQueue = (Base) => class extends Base {
     list.style.setProperty("--rp-rows", String(rows));
     list.dataset.view = view;
     list.scrollTop = places[view] || 0;
+    const overflows = () => list.toggleClass("is-overflowing", list.scrollHeight > list.clientHeight + 1);
+    overflows();
+    window.requestAnimationFrame(overflows);
   }
   // Open tasks that are not held, in the order of the queue.
   async queueTasks(file, order) {

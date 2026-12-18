@@ -7,6 +7,12 @@
 - `!` marks priority only at the start or the end of a task: `! Buy milk`, `Buy milk !`. Spaces after it do not matter, so `Buy milk ! ` works too. A `!` inside the text, such as `Buy ! milk` or `a != b`, used to set priority and now stays text. `!` is medium, `!!` high and `!!!` highest, as before; a single `!` right after a word (`Done!`) is still punctuation.
 - Changing a task's text now reads its priority again. In the Inbox, a new `!` sets the priority, also to a lower one; text without `!` keeps the priority the task has. In a note, a task you edit gets its `!` read when the cursor leaves the line or you click outside the note, also if you open another note. `move dentist to friday !!` sets the priority too.
 
+## 5.6.9
+
+### Changed
+
+- On a phone, the Inbox and Wins lists grew to show only their first tasks and wins, and a finger always scrolled the whole note. They now keep the same height as on a computer and scroll inside the block: tasks and wins that do not fit are a scroll away, as on a computer. Reaching the end of a list that has more than fits does not go on to scroll the note; over a short list and outside the block, the note scrolls as before. Swiping, holding to move a task (the list scrolls when you hold it near the top or bottom) and editing a task where it stands work inside the scrolled list. The window that `+N` opens is unchanged.
+
 ## 5.6.8
 
 ### Fixed
