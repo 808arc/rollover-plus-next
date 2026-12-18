@@ -1,7 +1,7 @@
-// SUB-01 (#185): after the list colon, "and" and its equivalents (English and, Russian и, Ukrainian і / та) separate
-// items together with commas. Comma parsing stays as it was. Thousands separators, URLs, times and sentences
-// without a list colon stay plain text. Each case runs through splitSubtasks, and the positive ones also through
-// quick capture (the same path a typed task takes).
+// SUB-01 (#185): after the list colon, "and" and its equivalents separate items together with commas. The words
+// are every language that date-words.js has an "and" word for (Hebrew has none there). Comma parsing stays as it
+// was. Thousands separators, URLs, times and sentences without a list colon stay plain text. Each case runs through
+// splitSubtasks, and the positive ones also through quick capture (the same path a typed task takes).
 const { run, assert, setup, Plugin } = require("./features/_helpers");
 const { splitSubtasks } = Plugin.helpers;
 
@@ -19,6 +19,19 @@ const LISTS = [
   ["Trip: Andorra, Tallinn and Tampere", ["Trip", "Andorra", "Tallinn", "Tampere"]],
   ["Список: тарелка, Иван и Таня", ["Список", "тарелка", "Иван", "Таня"]],
   ["Список: ложка, Таня та Андрій", ["Список", "ложка", "Таня", "Андрій"]],
+  ["Покупки: яйця, молоко й хліб", ["Покупки", "яйця", "молоко", "хліб"]],
+  ["Compra: huevos, leche y pan", ["Compra", "huevos", "leche", "pan"]], // es
+  ["Compra: uova, latte e pane", ["Compra", "uova", "latte", "pane"]], // it
+  ["Compras: ovos, leite e pão", ["Compras", "ovos", "leite", "pão"]], // pt
+  ["Einkaufen: Eier, Milch und Brot", ["Einkaufen", "Eier", "Milch", "Brot"]], // de
+  ["Courses: œufs, lait et pain", ["Courses", "œufs", "lait", "pain"]], // fr
+  ["Zakupy: jajka, mleko oraz chleb", ["Zakupy", "jajka", "mleko", "chleb"]], // pl
+  ["Boodschappen: eieren, melk en brood", ["Boodschappen", "eieren", "melk", "brood"]], // nl
+  ["Inköp: ägg, mjölk och bröd", ["Inköp", "ägg", "mjölk", "bröd"]], // sv
+  ["Alışveriş: yumurta, süt ve ekmek", ["Alışveriş", "yumurta", "süt", "ekmek"]], // tr
+  ["Trip: Paris, Ana, Pisa", ["Trip", "Paris", "Ana", "Pisa"]], // a letter inside a name is not "and"
+  ["Plan: call Bob, I will pay", ["Plan", "call Bob", "I will pay"]], // "I" is not a separator
+  ["Plan: order a carpet, a desk", ["Plan", "order a carpet", "a desk"]], // "a" is not a separator
 ];
 
 // Plain text: one task, however many "and"s, numbers or URLs it has.
@@ -29,6 +42,8 @@ const PLAIN = [
   "Budget: 1 000 and 2 000",
   "RE: invoice and receipt", // a colon with one item (no comma list)
   "Note: call and confirm", // the colon list has no comma, so it is not a list
+  "Buy: eggs and milk", // a bare "and" does not make a list: no comma, one task
+  "Plan: order a carpet", // the English article "a" is not a separator (the Czech "a" is not one either)
   "Заметка: позвонить и подтвердить",
   "Нотатка: подзвонити та підтвердити",
   "See https://example.com/a and https://example.com/b", // URLs, no list colon

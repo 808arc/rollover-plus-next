@@ -2,6 +2,7 @@
 import { moment } from "obsidian";
 import { ISO, isoOf } from "./defaults";
 import { nextOccurrence } from "./dates";
+import { dateWords } from "./date-words";
 
 export function splitLines(content) {
   return { lines: content.split(/\r\n|\n|\r/), nl: content.match(/\r\n|\n|\r/)?.[0] || "\n" };
@@ -140,16 +141,18 @@ export function completedLines(t, today, recur, stamp = true) {
   return [done, formatLine(t, " ", setField(setField(t.body, "completion", null), "scheduled", next))];
 }
 
-// "and" and its equivalents (SUB-01, #185): English and &, Russian и, Ukrainian і and та. Only as a whole word.
-const LIST_AND = /(?:^|\s+)(?:and|&|и|і|та)(?:\s+|$)/iu;
+// Every language that has an "and" word in date-words.js (SUB-01, #185). A fixed list, not the user's dateLanguages
+// setting, so the parser does not change with a setting. Hebrew has no "and" word here (it joins with a prefix).
+const LIST_LANGUAGES = "en, ru, uk, pl, es, de, fr, it, pt, nl, cs, sv, tr";
 
 // "Buy: eggs, milk" → ["Buy", "eggs", "milk"]; "call Anna, ask about rent" → ["call Anna", "ask about rent"].
 // Never splits a comma between digits (1,200). A colon splits only before a comma list. Inside that list,
-// "and" also separates items: "Improve home: measure the area, order a carpet and arrange delivery" gives four
-// parts. Without a colon, "and" stays text. null = one task.
+// "and" (and its equivalents in every date-words language) also separates items: "Improve home: measure the area,
+// order a carpet and arrange delivery" gives four parts. Without a colon, "and" stays text. null = one task.
 export function splitSubtasks(title) {
+  const { andRe } = dateWords(LIST_LANGUAGES);
   const items = (s, joins = false) => s.replace(/(\d),(?=\d)/gu, "$1\uE000").split(",")
-    .flatMap((x) => (joins ? x.split(LIST_AND) : [x]))
+    .flatMap((x) => (joins ? x.split(andRe) : [x]))
     .map((x) => x.replace(/\uE000/gu, ",").trim()).filter(Boolean);
   const colon = title.match(/^([^:,]*[^\d\s:,])\s*:\s+(.+)$/u);
   if (colon && items(colon[2]).length > 1) {
