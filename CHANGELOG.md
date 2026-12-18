@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Later** sometimes left a task where it was: after another task had been put off, a task with a higher priority, an earlier date or an earlier place stayed above it. Later now always moves the task to the end of the Inbox for today, in every sort order and in your own order, and it comes back to its place tomorrow.
+
+### Changed
+
+- The round arrow at the top of the Inbox is now named **Put off all shown until tomorrow**, so it reads apart from each task's **Later** and says what happens.
+
 ## 5.6.14
 
 - DOC: Rename agent kit folder to rollover-plus-next-agent-kit (#184)

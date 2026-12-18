@@ -43,7 +43,7 @@ const tasks = (n) => "## Tasks\n" + Array.from({ length: n }, (_, i) => `- [ ] t
   await t("UX-14: the names still tell Later and Later all apart", async () => {
     const { el } = await setup(tasks(5), { queueLimit: 2, winsPanel: false });
     const one = el.querySelector(".rp-actions [aria-label='Later']"), all = el.querySelector(".rp-reroll");
-    assert.strictEqual(all.getAttribute("aria-label"), "Later for all shown");
+    assert.strictEqual(all.getAttribute("aria-label"), "Put off all shown until tomorrow"); // UX-21
     assert.notStrictEqual(one.getAttribute("aria-label"), all.getAttribute("aria-label"));
   });
 

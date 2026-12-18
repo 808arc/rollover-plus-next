@@ -32,7 +32,7 @@ In Live Preview the block is protected, so you cannot change it by mistake. To c
 
 The Inbox shows open tasks from the [task file](tasks-and-rollover.md#where-tasks-go). Tasks with a later date are not shown. The order is:
 
-1. Tasks you put off today come last.
+1. Tasks you put off today come last, the one put off most recently at the very end. They return to their usual place tomorrow.
 2. Then by priority. `high` and `highest` are in bold.
 3. Then by date.
 4. Then by their place in the note.
@@ -47,8 +47,8 @@ The first button at the top of the Inbox changes this. Its sign shows the order:
 | See subtasks | Click the count next to the task, such as `1/3`: one of three is done. The other tasks are hidden until you click it again. |
 | Finish a subtask | Tick it under the task. The last one also finishes the task above it. |
 | Make your own order | Drag a task up or down. On a touch screen, hold it first, then move it. |
-| Put a task off for today | Press **Later**, the round arrow next to it. On a touch screen you can also swipe the task to the left. |
-| Put off all tasks shown | Press the round arrow at the top of the Inbox. It is there only when more tasks are waiting. |
+| Put a task off until tomorrow | Press **Later**, the round arrow next to it. The task moves to the end of the Inbox for today. On a touch screen you can also swipe the task to the left. |
+| Put off all tasks shown until tomorrow | Press **Put off all shown until tomorrow**, the round arrow at the top of the Inbox. The waiting tasks take their place. It is there only when more tasks are waiting. |
 | Give up a task | Press **Drop**, the ×. It stays in the note, marked `[-]`. |
 | Change the text | Click or tap the text and type. Enter saves, and so does clicking elsewhere. Escape puts the old text back. Empty text is never saved. |
 
