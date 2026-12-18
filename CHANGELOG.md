@@ -5,7 +5,17 @@
 ### Changed
 
 - A link with a comma in it, such as `https://x.com/a,b`, is kept whole: a task is no longer split at the comma inside the link. Times such as `10:30` are kept whole too.
-- In a list after a colon, **and** also separates subtasks, as commas already did: `Improve home: measure the area, order a carpet and arrange delivery` makes three subtasks under **Improve home**. The same works in Russian (`и`), Ukrainian (`і`, `й`, `та`) and the other languages the date words cover, such as Spanish `y`, German `und` and French `et`. Commas work as before, and numbers such as `1,000`, links, times and text without a colon stay as they were.
+- In a list after a colon, **and** also separates subtasks, as commas already did: `Improve home: measure the area, order a carpet and arrange delivery` makes three subtasks under **Improve home**. The same works in Russian (`и`), Ukrainian (`і`, `та`), German (`und`), Polish (`oraz`) and Swedish (`och`). Commas work as before, and numbers such as `1,000`, links, times and text without a colon stay as they were.
+
+## 5.6.15
+
+### Fixed
+
+- **Later** sometimes left a task where it was: after another task had been put off, a task with a higher priority, an earlier date or an earlier place stayed above it. Later now always moves the task to the end of the Inbox for today, in every sort order and in your own order, and it comes back to its place tomorrow.
+
+### Changed
+
+- The round arrow at the top of the Inbox is now named **Put off all shown until tomorrow**, so it reads apart from each task's **Later** and says what happens.
 
 ## 5.6.14
 
