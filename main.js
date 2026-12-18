@@ -2066,6 +2066,7 @@ var withHistory = (Base) => class extends Base {
     const done = (text, key) => flatTasks(parseTasks(text, this.settings.doneStatusMarkers)).filter((t) => t.status === "done" && t.key === key).length;
     for (const [file, { now, next }] of texts) {
       if (!await this.writeIfUnchanged(file, now, next)) return new import_obsidian8.Notice(`Rollover Plus Next: ${file.path} changed meanwhile and was left as it is.`);
+      this.restored.set(file.path, next);
       for (const w of this.state.wins.filter((x) => x.day === day && x.path === file.path && done(next, x.key) < done(now, x.key))) this.dropWin(file, w);
     }
     await this.save();
@@ -3231,6 +3232,7 @@ var withCapture = (Base) => class extends Base {
     this.captures = Promise.resolve();
     this.fresh = null;
     this.lastLine = null;
+    this.restored = /* @__PURE__ */ new Map();
     const { workspace } = this.app;
     this.registerDailyIndex();
     this.registerEvent(workspace.on("editor-change", (editor, info) => this.onEditorChange(editor, info)));
@@ -3358,7 +3360,9 @@ ${t.key}` : t.key;
     this.lineCounts.set(editor, count2);
     const cursor = editor.getCursor();
     const added = prev === void 0 ? 0 : count2 - prev;
-    if (added === 1 && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
+    const reloaded = this.restored.has(file.path) && this.restored.get(file.path) === editor.getValue();
+    if (reloaded) this.restored.delete(file.path);
+    if (added === 1 && !reloaded && cursor.line > 0 && this.taskAt(editor, cursor.line - 1)?.title) {
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
