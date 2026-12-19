@@ -961,8 +961,8 @@ var withRollover = (Base) => class extends Base {
   selectedBlocks(editor) {
     const from = editor.getCursor("from");
     const to = editor.getCursor("to");
-    const last2 = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
-    return this.collect(editor.getValue(), null, { from: from.line, to: last2 });
+    const last = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
+    return this.collect(editor.getValue(), null, { from: from.line, to: last });
   }
   async sendSelection(editor, file) {
     const content = editor.getValue();
@@ -1977,6 +1977,7 @@ var withSync = (Base) => class extends Base {
     this.savedSettings = structuredClone(this.settings);
     const merged = mergeState(_state, this.state);
     Object.assign(this.state, merged);
+    this.invalidateGraph();
     return shape(_state) !== JSON.stringify(merged);
   }
   // Brings wins back if a sync replaced data.json while Obsidian was closed.
@@ -1986,6 +1987,7 @@ var withSync = (Base) => class extends Base {
     const before = shape(this.state);
     const merged = mergeState(this.state, local);
     Object.assign(this.state, merged);
+    this.invalidateGraph();
     if (before !== JSON.stringify(merged)) this.saveSoon();
   }
   keepLocal() {
@@ -1996,6 +1998,7 @@ var withSync = (Base) => class extends Base {
     }
   }
   save() {
+    this.invalidateGraph();
     window.clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
@@ -2019,6 +2022,7 @@ var withSync = (Base) => class extends Base {
     }
   }
   saveSoon() {
+    this.invalidateGraph();
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void this.save(), 1e3);
   }
@@ -2444,9 +2448,9 @@ function giveFocusBack(el, was) {
 function winSlots(wins, turn, rows) {
   const n = wins.length;
   if (!turn || n <= rows) return wins;
-  const last2 = rows - 1 + turn;
-  const slots = Array.from({ length: rows }, (_, s) => wins[(last2 - (last2 - s) % rows) % n]);
-  return [...slots, ...Array.from({ length: n - rows }, (_, i) => wins[(last2 + 1 + i) % n])];
+  const last = rows - 1 + turn;
+  const slots = Array.from({ length: rows }, (_, s) => wins[(last - (last - s) % rows) % n]);
+  return [...slots, ...Array.from({ length: n - rows }, (_, i) => wins[(last + 1 + i) % n])];
 }
 var withQueue = (Base) => class extends Base {
   refresh() {
@@ -3044,10 +3048,10 @@ var withQueue = (Base) => class extends Base {
   // Later for every task shown, so the hidden ones take their place.
   async laterAll(file, queue, limit) {
     const counts = this.skipsToday();
-    const last2 = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
+    const last = Math.max(...queue.map((t) => counts[t.key] || 0)) + 1;
     for (const task of queue.slice(0, limit)) {
       this.log("skipped", task, file);
-      counts[task.key] = last2;
+      counts[task.key] = last;
     }
     this.focused = null;
     this.places = /* @__PURE__ */ new WeakMap();
@@ -3271,13 +3275,13 @@ var withCapture = (Base) => class extends Base {
   }
   // Notices checkboxes as they come into being: an empty box, or a line that was plain text a moment ago.
   trackFresh(editor, info, line, added) {
-    const last2 = this.lastLine;
+    const last = this.lastLine;
     const task = this.taskAt(editor, line);
     if (this.fresh && this.fresh.editor !== editor) this.fresh = null;
     if (!task || task.status !== "todo") {
       if (this.fresh?.line === line) this.fresh = null;
     } else if (!task.title) this.fresh = { editor, info, line };
-    else if (added === 0 && last2?.editor === editor && last2.line === line && !parseLine(last2.text, line, "")) this.fresh = { editor, info, line };
+    else if (added === 0 && last?.editor === editor && last.line === line && !parseLine(last.text, line, "")) this.fresh = { editor, info, line };
     else if (added === 1 && this.fresh?.line === line - 1 && this.taskAt(editor, line - 1)?.title === "") this.fresh.line = line;
     this.lastLine = { editor, line, text: editor.getLine(line) };
   }
@@ -3366,8 +3370,8 @@ ${t.key}` : t.key;
       this.fresh = null;
       this.queueCapture(editor, file, cursor.line - 1, info);
     }
-    const last2 = this.lastLine;
-    if (last2?.editor === editor && last2.line === cursor.line && last2.text !== editor.getLine(cursor.line)) {
+    const last = this.lastLine;
+    if (last?.editor === editor && last.line === cursor.line && last.text !== editor.getLine(cursor.line)) {
       this.edited = { editor, info, line: cursor.line, file, raw: editor.getLine(cursor.line) };
     }
     this.trackFresh(editor, info, cursor.line, added);
@@ -3416,7 +3420,7 @@ ${t.key}` : t.key;
   }
   headingAbove(editor, n) {
     const lines = editor.getValue().split("\n").slice(0, n);
-    const at = headingLevels(lines).reduce((last2, level, i) => level ? i : last2, -1);
+    const at = headingLevels(lines).reduce((last, level, i) => level ? i : last, -1);
     return at === -1 ? null : lines[at].replace(/^\s*#+\s+/, "").trim();
   }
   // Adds the LLM's priority and effect once they arrive. The task is already saved, so a slow or failed call costs nothing.
@@ -3698,11 +3702,21 @@ function taskRecords(events) {
   }
   return { tasks, names };
 }
-var last = { revision: null, graph: null };
-function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
-  const revision = JSON.stringify([events, wins, links, topics]);
-  if (revision !== last.revision) last = { revision, graph: graphOf(events, wins, links, topics) };
-  return { ...last.graph, exportedAt: (/* @__PURE__ */ new Date()).toISOString() };
+var cache2 = /* @__PURE__ */ new WeakMap();
+function invalidateGraph(state) {
+  const entry = cache2.get(state);
+  if (entry) entry.revision++;
+}
+function buildGraph(state = {}) {
+  const { events, wins, links, topics } = state;
+  const entry = cache2.get(state) || { revision: 0 };
+  const length = events?.length, ts = events?.at(-1)?.ts;
+  if (entry.builtAt !== entry.revision || entry.length !== length || entry.ts !== ts || entry.events !== events || entry.wins !== wins || entry.links !== links || entry.topics !== topics) {
+    const graph = graphOf(events || [], wins || [], links || {}, topics || {});
+    Object.assign(entry, { builtAt: entry.revision, length, ts, events, wins, links, topics, graph });
+    cache2.set(state, entry);
+  }
+  return { ...entry.graph, exportedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
 function graphOf(events, wins, links, topics) {
   const byTime2 = (list) => [...list].sort((a, b) => a.ts - b.ts);
@@ -4484,6 +4498,9 @@ var SelfStudyGraphView = class extends import_obsidian15.ItemView {
 
 // src/graph.js
 var withGraph = (Base) => class extends Base {
+  invalidateGraph() {
+    invalidateGraph(this.state);
+  }
   registerGraph() {
     this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
     this.syncRibbon();
@@ -4651,6 +4668,7 @@ var withRegenerate = (Base) => class extends Base {
   // what the user corrected (`fixed`) always stays. So does the place of every subject a hand-placed one sits under
   // or was merged into: moving that would move the user's subject too.
   learn(key, { area, spends, subjects, action = null, short: short2 = "" }, topics, related = [], since = 0) {
+    this.invalidateGraph();
     const at = Date.now();
     const { links, topics: known } = this.state;
     const pinned = new Set(Object.keys(known).filter((id) => known[id].fixed).flatMap((id) => topicPath(id, known)?.chain || []));
@@ -4794,6 +4812,7 @@ var withTagEdits = (Base) => class extends Base {
   renameLinks(from, to) {
     const { links } = this.state;
     if (from === to) return;
+    this.invalidateGraph();
     const at = Date.now();
     if (Object.hasOwn(links, from) && !Object.hasOwn(links, to)) links[to] = { ...links[from], short: void 0, action: void 0, at };
     for (const link of Object.values(links)) if (link.fixed?.same === from) link.fixed = { ...link.fixed, same: to, at };
