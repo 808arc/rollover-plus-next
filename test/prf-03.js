@@ -101,7 +101,8 @@ run("prf-03", async (t) => {
     await tickBox(el.querySelector(".rp-row input"));
     const win = (g) => g.nodes.find((n) => n.type === "Win");
     assert.ok(!win(buildGraph(plugin.state)).meta.buff);
-    plugin.state.wins[0].buff = "Fit"; // as regenerate.js sets it
+    plugin.llm.describeWins = async () => ({ wins: [{ buff: "Fit", subjects: [] }], topics: {} });
+    await plugin.describeWins(plugin.state.wins);
     assert.strictEqual(win(buildGraph(plugin.state)).meta.buff, "Fit");
     assert.notDeepStrictEqual(node(buildGraph(plugin.state), "task:pay rent").meta.categories, ["Health"]);
     plugin.fixTask("pay rent", "pay rent", { area: "Health", spends: false });

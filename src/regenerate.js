@@ -33,6 +33,7 @@ export const withRegenerate = (Base) => class extends Base {
   // what the user corrected (`fixed`) always stays. So does the place of every subject a hand-placed one sits under
   // or was merged into: moving that would move the user's subject too.
   learn(key, { area, spends, subjects, action = null, short = "" }, topics, related = [], since = 0) {
+    this.invalidateGraph(); // labelTask can read the graph before saveSoon
     const at = Date.now();
     const { links, topics: known } = this.state;
     const pinned = new Set(Object.keys(known).filter((id) => known[id].fixed).flatMap((id) => topicPath(id, known)?.chain || []));

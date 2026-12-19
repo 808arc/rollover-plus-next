@@ -73,20 +73,23 @@ function synth(events, tasks) {
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const time = (fn) => { fn(); const ms = []; for (let i = 0; i < RUNS; i++) { const t = performance.now(); fn(); ms.push(performance.now() - t); } return median(ms); };
 
-console.log(`Median of ${RUNS} runs (ms). "cold": the state changed since the last call (two states, one event apart, in turn);`);
+console.log(`Median of ${RUNS} runs (ms). "cold": rotate the event list on the same state before each build;`);
 console.log(`"warm": the same state again. "refresh" = buildGraph + tidyGraph + findDuplicates, as one Trail refresh does, cold.`);
 console.log("| events | tasks | wins | nodes | buildGraph cold | buildGraph warm | refresh |");
 console.log("|---:|---:|---:|---:|---:|---:|---:|");
 for (const events of [1000, 5000, 20000]) {
   for (const tasks of [200, 1000, 5000]) {
-    const state = synth(events, tasks), other = { ...state, events: [...state.events.slice(1), state.events[0]] };
-    let turn = 0;
-    const next = () => (turn++ % 2 ? other : state);
+    const state = synth(events, tasks), original = state.events, rotated = [...original.slice(1), original[0]];
+    // Alternating two independent owners would warm both caches after their first build.
+    const next = () => {
+      state.events = state.events === original ? rotated : original;
+      return state;
+    };
     const nodes = buildGraph(state).nodes.length;
     const cold = time(() => buildGraph(next()));
     const warm = time(() => buildGraph(state));
     const full = time(() => { const s = next(); tidyGraph(buildGraph(s)); findDuplicates(s); });
-    console.log(`| ${events} | ${tasks} | ${state.wins.length} | ${nodes} | ${cold.toFixed(1)} | ${warm.toFixed(1)} | ${full.toFixed(1)} |`);
+    console.log(`| ${events} | ${tasks} | ${state.wins.length} | ${nodes} | ${cold.toFixed(1)} | ${warm.toFixed(4)} | ${full.toFixed(1)} |`);
   }
 }
 

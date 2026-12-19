@@ -100,6 +100,7 @@ export const withSync = (Base) => class extends Base {
     this.savedSettings = structuredClone(this.settings);
     const merged = mergeState(_state, this.state);
     Object.assign(this.state, merged);
+    this.invalidateGraph();
     return shape(_state) !== JSON.stringify(merged);
   }
 
@@ -110,6 +111,7 @@ export const withSync = (Base) => class extends Base {
     const before = shape(this.state);
     const merged = mergeState(this.state, local);
     Object.assign(this.state, merged);
+    this.invalidateGraph();
     if (before !== JSON.stringify(merged)) this.saveSoon();
   }
 
@@ -119,6 +121,7 @@ export const withSync = (Base) => class extends Base {
   }
 
   save() {
+    this.invalidateGraph();
     window.clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.keepLocal();
@@ -139,6 +142,7 @@ export const withSync = (Base) => class extends Base {
   }
 
   saveSoon() {
+    this.invalidateGraph(); // stateChanged refreshes Trail before the timer fires
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void this.save(), 1000);
   }

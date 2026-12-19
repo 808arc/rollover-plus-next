@@ -42,14 +42,26 @@ function taskRecords(events) {
 }
 
 // `links` = what the LLM found per task key, `topics` = the subjects it named; tasks without an entry are sorted by their words.
-// {exportedAt, nodes, edges, insights}. Built again only when what it reads changed (PRF-03): the state is changed in
-// place in many places, and merged from other devices on every save, so the revision is its content, not a counter.
-// Readers share the result: never change it.
-let last = { revision: null, graph: null };
-export function buildGraph({ events = [], wins = [], links = {}, topics = {} } = {}) {
-  const revision = JSON.stringify([events, wins, links, topics]);
-  if (revision !== last.revision) last = { revision, graph: graphOf(events, wins, links, topics) };
-  return { ...last.graph, exportedAt: new Date().toISOString() };
+// One graph per live state. Keep the counter out of data.json and let a closed vault go.
+// In-place writers must invalidate before the next read, even when saving is deferred.
+const cache = new WeakMap();
+export function invalidateGraph(state) {
+  const entry = cache.get(state);
+  if (entry) entry.revision++;
+}
+
+// The view, duplicate checks and exports share the result. Readers never mutate it.
+export function buildGraph(state = {}) {
+  const { events, wins, links, topics } = state;
+  const entry = cache.get(state) || { revision: 0 };
+  const length = events?.length, ts = events?.at(-1)?.ts;
+  if (entry.builtAt !== entry.revision || entry.length !== length || entry.ts !== ts ||
+      entry.events !== events || entry.wins !== wins || entry.links !== links || entry.topics !== topics) {
+    const graph = graphOf(events || [], wins || [], links || {}, topics || {});
+    Object.assign(entry, { builtAt: entry.revision, length, ts, events, wins, links, topics, graph });
+    cache.set(state, entry);
+  }
+  return { ...entry.graph, exportedAt: new Date().toISOString() };
 }
 
 function graphOf(events, wins, links, topics) {
