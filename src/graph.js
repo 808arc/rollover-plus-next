@@ -1,9 +1,11 @@
 // Trail: tab, ribbon icon and commands.
 import { SelfStudyGraphView, VIEW_TYPE_GRAPH } from "./graph-view";
-import { buildGraph } from "./graph-data";
+import { buildGraph, invalidateGraph } from "./graph-data";
 import { isoOf } from "./defaults";
 
 export const withGraph = (Base) => class extends Base {
+  invalidateGraph() { invalidateGraph(this.state); }
+
   registerGraph() {
     this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
     this.syncRibbon();

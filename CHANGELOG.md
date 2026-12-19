@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Trail** reuses its graph without reading through the whole log again when you refresh an unchanged view.
+
 ## 5.6.22
 
 > **Summary:** Every release now starts with a short one-line summary in CHANGELOG.md, GitHub Release…

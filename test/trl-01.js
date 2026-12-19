@@ -1,6 +1,6 @@
 // TRL-01: every tag in the Trail is connected. A tag leads up its chain to an area (or to one "No area" hub),
 // tags on the same task are linked, on every task alike (TRL-01b: no #private exception). Built from stored data only.
-const { run, assert, Plugin } = require("./features/_helpers");
+const { run, assert, Plugin, setup } = require("./features/_helpers");
 
 const { buildGraph, tidyGraph } = Plugin.helpers;
 const AREAS = ["Shelter", "Utilities", "Food", "Commute", "Treats", "Finances", "Work", "Home", "Health", "Learning", "Personal"];
@@ -130,19 +130,22 @@ run("trl-01", async (t) => {
     assert.ok(has(g, "tag:expenses", "cat:Expenses", "SUBCATEGORY_OF") && has(g, "cat:Expenses", "cat:Finances", "SUBCATEGORY_OF"));
   });
 
-  await t("cache: a changed area shows at once (PRF-03 key covers it)", () => {
-    const s = state(), one = buildGraph(s);
-    s.topics.nana.area = "Personal";
+  await t("cache: a changed area shows at once (PRF-03 key covers it)", async () => {
+    const { plugin } = await setup(undefined, { _state: state() });
+    const s = plugin.state, one = buildGraph(s);
+    plugin.moveTopic("nana", { area: "Personal" });
     const two = buildGraph(s);
     assert.notStrictEqual(one.edges, two.edges);
     assert.ok(has(two, "topic:nana", "cat:Personal", "SUBCATEGORY_OF") && !has(two, "topic:nana", HUB, "SUBCATEGORY_OF"));
     assert.strictEqual(buildGraph(s).edges, two.edges, "built once");
   });
-  await t("cache: adding #private to a task rebuilds the graph and keeps its Seen with edge (PRF-03)", () => {
+  await t("cache: adding #private to a task rebuilds the graph and keeps its Seen with edge (PRF-03)", async () => {
     const s = { events: [ev(1, "call mom", "k")], links: { k: { area: "Personal", spends: false, subjects: ["mom", "phone"], at: 1 } }, topics: state().topics };
-    const one = buildGraph(s);
-    s.events[0].title = "Call mom #private";
-    const two = buildGraph(s);
+    const { plugin } = await setup(undefined, { _state: s });
+    const one = buildGraph(plugin.state);
+    plugin.state.events[0].title = "Call mom #private";
+    plugin.saveSoon();
+    const two = buildGraph(plugin.state);
     assert.notStrictEqual(one.nodes, two.nodes, "built again");
     assert.strictEqual(two.nodes.find((n) => n.id === "task:k").label, "Call mom #private");
     assert.ok(has(two, "topic:mom", "topic:phone", "SAME_TASK"));
