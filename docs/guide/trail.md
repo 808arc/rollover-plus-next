@@ -28,6 +28,7 @@ Trail is made from the [event log](settings.md#history). It is empty at first an
 | To do this | Do that |
 |---|---|
 | See what something is linked to | Click it. Its page opens at the side, with links to other pages. |
+| Browse with the keyboard | Tab to the graph. Use ↑ and ↓ to select a visible point, or Home and End to jump to the first or last. Press Enter to focus its details, then Tab to reach links and actions. |
 | Move around | Drag the background |
 | Zoom | Scroll, or pinch |
 | Move one point | Drag it |

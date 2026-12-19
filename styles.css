@@ -118,6 +118,8 @@
   touch-action: none;
 }
 .rp-graph-side { display: flex; flex-direction: column; gap: var(--size-4-2); min-width: 0; }
+.rp-graph-body:has(> .rp-sr-only:focus-visible) > .rp-canvas,
+.rp-graph-side h4:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: -2px; }
 .rp-side-box {
   padding: var(--size-4-2);
   border-radius: var(--radius-m);
