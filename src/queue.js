@@ -187,7 +187,7 @@ export const withQueue = (Base) => class extends Base {
         return true;
       },
     });
-    this.addCommand({ id: "open-inbox-task-file", name: "Open Inbox task file", callback: () => this.openInboxFile() });
+    this.addCommand({ id: "open-inbox-task-file", name: "Open Inbox task file", icon: "file-text", callback: () => this.openInboxFile() });
   }
 
   // Runs `fn` on the first row the Inbox shows, as its own button would; an empty Inbox says so.

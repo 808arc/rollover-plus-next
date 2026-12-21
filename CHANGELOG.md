@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Open Inbox task file** now has a file icon in the mobile toolbar.
+
 ## 5.6.20
 
 ### Changed
