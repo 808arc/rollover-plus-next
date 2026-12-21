@@ -10,9 +10,11 @@ run("bug-183", async (t) => {
       await plugin.processors[lang]("limit: 2", container, {});
       await tick();
 
-      const texts = () => [...container.querySelectorAll(".rp-row .rp-text")].map((x) => x.textContent);
+      const visible = () =>
+        [...container.querySelectorAll(".rp-panel:first-child .rp-item:not(.is-more) .rp-row .rp-text")].map((x) => x.textContent);
 
-      assert.deepStrictEqual(texts(), ["task one", "task two"], `${lang} honors limit: 2`);
+      assert.deepStrictEqual(visible(), ["task one", "task two"], `${lang} renders visible tasks up to limit: 2`);
+      assert.strictEqual(container.querySelectorAll(".rp-panel:first-child .rp-item.is-more").length, 1, `${lang} hides overflow task with .is-more`);
 
       plugin.settings.dashboard = false;
       plugin.refresh();
@@ -23,13 +25,14 @@ run("bug-183", async (t) => {
       app.vault.set(TF, "## Tasks\n- [ ] refreshed task\n");
       plugin.refresh();
       await tick();
-      assert.deepStrictEqual(texts(), ["refreshed task"], `${lang} refreshes when task file changes`);
+      assert.deepStrictEqual(visible(), ["refreshed task"], `${lang} refreshes when task file changes`);
       container.remove();
     }
   });
 
   await t("blockGuard protects rollover-plus-next fences and leaves other languages editable", () => {
     const { EditorState } = require("@codemirror/state");
+    const after = (s, changes, userEvent = "input.type") => s.update({ changes, userEvent }).state.doc.toString();
     const testCases = [
       "```rollover-plus-next\nlimit: 4\n```",
       "~~~rollover-plus-next\nlimit: 4\n~~~",
@@ -39,26 +42,28 @@ run("bug-183", async (t) => {
     ];
 
     for (const B of testCases) {
-      const make = (doc, pos, live = true) => EditorState.create({ doc, selection: { anchor: pos }, extensions: Plugin.helpers.blockGuard(() => live) });
       const doc = `top\n${B}\nend`, from = 4, to = 4 + B.length;
-      const head = (s, spec) => s.update(spec).state.selection.main.head;
-      assert.strictEqual(head(make(doc, 0), { selection: { anchor: from + 5 } }), to + 1, `skips block for ${B}`);
+      const state = EditorState.create({ doc, selection: { anchor: 0 }, extensions: Plugin.helpers.blockGuard(() => true) });
+      assert.strictEqual(state.update({ selection: { anchor: from + 5 } }).state.selection.main.head, to + 1, `skips block for ${B}`);
+      assert.strictEqual(after(state, { from: from + 5, insert: "x" }), doc, `rejects edit inside ${B}`);
     }
 
-    // other blocks remain editable
     for (const other of ["```rollover-plus-other\ncode\n```", "```rollover-plus-next-2\ncode\n```"]) {
-      const make = (doc, pos) => EditorState.create({ doc, selection: { anchor: pos }, extensions: Plugin.helpers.blockGuard(() => true) });
-      const head = (s, spec) => s.update(spec).state.selection.main.head;
-      assert.strictEqual(head(make(`a\n${other}`, 0), { selection: { anchor: 8 } }), 8, `other block ${other} is editable`);
+      const doc = `a\n${other}`;
+      const state = EditorState.create({ doc, selection: { anchor: 0 }, extensions: Plugin.helpers.blockGuard(() => true) });
+      assert.strictEqual(state.update({ selection: { anchor: 8 } }).state.selection.main.head, 8, `other block ${other} cursor stays`);
+      assert.strictEqual(after(state, { from: 8, insert: "x" }), `${doc.slice(0, 8)}x${doc.slice(8)}`, `other block ${other} is editable`);
     }
   });
 
-  await t("rollover-plus continues working identically", async () => {
+  await t("rollover-plus continues working identically without rewriting notes", async () => {
     const { plugin, app } = await setup("## Tasks\n- [ ] old task\n");
+    const before = app.vault.get(TF);
     const container = document.body.createDiv();
     await plugin.processors["rollover-plus"]("", container, {});
     await tick();
-    assert.strictEqual(container.querySelector(".rp-row .rp-text").textContent, "old task");
+    assert.ok(container.textContent.includes("old task"));
+    assert.strictEqual(app.vault.get(TF), before);
     container.remove();
   });
 });
