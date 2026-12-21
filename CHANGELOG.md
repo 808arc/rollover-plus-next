@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.6.19
+
 ### Fixed
 
 - In **Trail**, you can now use the up and down arrows to select a point and press Enter to reach its details.
