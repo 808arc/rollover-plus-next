@@ -810,20 +810,36 @@ var withRollover = (Base) => class extends Base {
     const next = h.levels.findIndex((lv, k) => k > h.index && lv > 0);
     return { start: h.index, end: next === -1 ? lines.length : next };
   }
-  insertTasks(content, newLines) {
+  insertTasks(content, newLines, { mergeParent = false } = {}) {
     const { lines, nl } = splitLines(content);
+    if (mergeParent && newLines.length > 1) {
+      const parent = parseLine(newLines[0], 0, this.settings.doneStatusMarkers);
+      const subs = newLines.slice(1);
+      if (parent && parent.status === "todo" && parent.title && subs.every((l) => l.search(/\S/) > parent.indent.length)) {
+        const allTasks = parseTasks(content, this.settings.doneStatusMarkers);
+        const matches = allTasks.filter((t) => !t.indent && t.status === "todo" && t.key === parent.key);
+        if (matches.length === 1) {
+          const target = matches[0];
+          const childIndent = target.children[0]?.indent || `${target.indent}    `;
+          const baseIndentLen = Math.min(...subs.map((l) => l.search(/\S/)));
+          const reindented = subs.map((l) => childIndent + l.slice(baseIndentLen));
+          lines.splice(target.end + 1, 0, ...reindented);
+          return { content, after: lines.join(nl), found: true, merged: true, target };
+        }
+      }
+    }
     const section = this.taskSection(lines);
     let at = section ? section.end : lines.length;
     const floor = section ? section.start + 1 : 0;
     while (at > floor && /^\s*(?:[-*+] \[\s*\]\s*)?$/.test(lines[at - 1])) lines.splice(--at, 1);
     lines.splice(at, 0, ...newLines);
     if (section && at + newLines.length < lines.length) lines.splice(at + newLines.length, 0, "");
-    return { content, after: lines.join(nl), found: Boolean(section) };
+    return { content, after: lines.join(nl), found: Boolean(section), merged: false };
   }
   // Writes tasks into a note. Returns the undo change; `found` = the note has a Tasks heading.
-  async addTasks(file, newLines) {
+  async addTasks(file, newLines, opts) {
     let change = null;
-    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines) }).after);
+    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines, opts) }).after);
     return change;
   }
   removeBlocks(content, blocks) {
@@ -3427,14 +3443,28 @@ ${t.key}` : t.key;
     }
     const typed = this.typedBlock(task, today);
     const { block } = typed;
+    if (!task.indent && typed.subs.length > 0 && (!this.settings.moveToQueue || (await this.queueFile(false))?.path === file.path)) {
+      const before = editor.getValue();
+      const { lines, nl } = splitLines(before);
+      lines.splice(n, 1);
+      const withoutTyped = lines.join(nl);
+      const result = this.insertTasks(withoutTyped, block, { mergeParent: true });
+      if (result.merged) {
+        this.editorWrite(editor, () => this.editorReplace(editor, before, result.after));
+        for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+        this.notify(`Added ${count(typed.subs.length, "subtask")} to ${typed.title}`, [{ file, content: before, after: result.after }]);
+        return;
+      }
+    }
     if (block.join("\n") !== task.raw) {
       this.editorWrite(editor, () => editor.replaceRange(block.join("\n"), { line: n, ch: 0 }, { line: n, ch: task.raw.length }));
       if (typed.held) new import_obsidian13.Notice(`Held until ${typed.scheduled}: ${typed.title}`);
     }
-    this.logCreated(typed, file, this.headingAbove(editor, n));
+    const heading = this.headingAbove(editor, n);
     let home = file;
-    if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info);
-    if (this.llm.enabled) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
+    if (this.settings.moveToQueue && !task.indent) home = await this.moveToQueue(editor, file, n, block, typed, info, heading);
+    else this.logCreated(typed, file, heading);
+    if (this.llm.enabled && !typed.merged) void this.labelTask(editor, info, home, block[0]).catch((error) => console.error("Rollover Plus Next: label failed", error));
   }
   // What a typed task becomes: its line with dates and priority as fields, then one line per subtask.
   typedBlock(task, today) {
@@ -3553,12 +3583,16 @@ ${t.key}` : t.key;
     return true;
   }
   // Moves a typed task (block = its line plus any split subtasks) to the queue. Returns the note it ends up in.
-  async moveToQueue(editor, file, n, block, typed, info) {
+  async moveToQueue(editor, file, n, block, typed, info, heading = null) {
     const before = editor.getValue();
     const { lines } = splitLines(before);
-    if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) return file;
+    if (lines.slice(n, n + block.length).join("\n") !== block.join("\n")) {
+      this.logCreated(typed, file, heading);
+      return file;
+    }
     const target = await this.queueFile();
     if (target?.path === file.path) {
+      this.logCreated(typed, file, heading);
       const section = this.taskSection(lines);
       if (!section || n > section.start && n < section.end) return file;
       lines.splice(n, block.length);
@@ -3567,7 +3601,7 @@ ${t.key}` : t.key;
       return file;
     }
     const dest = target || await this.ensureDailyNote((0, import_obsidian13.moment)());
-    const added = await this.addTasks(dest, block), removed = { file, content: before };
+    const added = await this.addTasks(dest, block, { mergeParent: typed.subs.length > 0 }), removed = { file, content: before };
     const without2 = (text) => {
       const { lines: now, nl } = splitLines(text);
       const at = locate(now, block, n);
@@ -3576,8 +3610,15 @@ ${t.key}` : t.key;
     };
     if (info.file?.path === file.path) this.editorWrite(editor, () => this.editorReplace(editor, editor.getValue(), without2(editor.getValue())));
     else await this.app.vault.process(file, without2);
-    this.log("moved", typed, dest, { from: file.path });
-    this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
+    if (added.merged) {
+      typed.merged = true;
+      for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, dest, { parent: typed.key });
+      this.notify(`Added ${count(typed.subs.length, "subtask")} to ${typed.title}`, [added, removed]);
+    } else {
+      this.logCreated(typed, file, heading);
+      this.log("moved", typed, dest, { from: file.path });
+      this.notify(`Moved to ${this.taskFilePath() ? "tasks" : "today"}: ${typed.title}`, [added, removed]);
+    }
     return dest;
   }
   // Newly ticked tasks: stamp [completion::], add the next [repeat::] occurrence, record the win.
@@ -3671,7 +3712,13 @@ var withQuickCapture = (Base) => class extends Base {
     }
     const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
     const file = await this.queueFile() || await this.ensureDailyNote((0, import_obsidian14.moment)());
-    const change = await this.addTasks(file, typed.block);
+    const change = await this.addTasks(file, typed.block, { mergeParent: typed.subs.length > 0 });
+    if (change.merged) {
+      for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+      this.notify(`Added ${count(typed.subs.length, "subtask")} to ${typed.title}`, [change]);
+      this.refresh();
+      return;
+    }
     this.logCreated(typed, file, null);
     this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
     this.refresh();

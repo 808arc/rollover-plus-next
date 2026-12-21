@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Entering an existing open task title with subtasks now appends the new subtasks to it, keeping existing children and details (leaving duplicate titles separate).
+
 ## 5.6.21
 
 ### Changed
