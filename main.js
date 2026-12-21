@@ -2189,7 +2189,7 @@ var withHistory = (Base) => class extends Base {
 // src/block-guard.js
 var import_state = require("@codemirror/state");
 var import_obsidian9 = require("obsidian");
-var OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?![\w/+#-])[^`]*$/;
+var OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?:-next)?(?![\w/+#-])[^`]*$/;
 var INSIDE = /^\s*(limit:.*)?$/i;
 var CLOSE = /^( {0,3}(?:~~~+|```+)) *$/;
 var REACH = 20;
@@ -5121,10 +5121,10 @@ var RolloverSettingTab = class extends import_obsidian19.PluginSettingTab {
     text(
       "queueLimit",
       "Visible tasks",
-      "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus code block overrides it for that block.",
+      "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus or rollover-plus-next code block overrides it for that block.",
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4))
     );
-    toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
+    toggle("dashboard", "Show the block", "Off leaves rollover-plus and rollover-plus-next code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the Inbox.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     text("winSeconds", "Rotate wins", "Seconds until the next win comes up, when not all fit. 0 = never.", (v) => {
@@ -5280,13 +5280,14 @@ var RolloverPlusNextPlugin = class extends withQuickCapture(withDuplicates(withT
     this.doneSeen = /* @__PURE__ */ new Map();
     this.busy = false;
     this.addSettingTab(new RolloverSettingTab(this.app, this));
-    this.registerMarkdownCodeBlockProcessor("rollover-plus", async (src, el) => {
+    const renderBlock = async (src, el) => {
       const limit = Math.min(99, Math.max(1, Number(src.match(/limit:\s*(\d+)/i)?.[1] || this.settings.queueLimit)));
       for (const type of ["mousedown", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
       const entry = { el, fn: () => this.renderQueue(el, limit) };
       this.renderers.add(entry);
       await this.renderQueue(el, limit, true);
-    });
+    };
+    for (const lang of ["rollover-plus", "rollover-plus-next"]) this.registerMarkdownCodeBlockProcessor(lang, renderBlock);
     const opened = (file) => {
       void this.autoRollover(file);
       void this.snapshotDone(file);

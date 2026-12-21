@@ -68,7 +68,8 @@ run("features/block-guard", async (t) => {
       ["   ```rollover-plus", "```"], // the two fences are not indented alike
       ["```rollover-plus", "   ```"],
       ["    ```rollover-plus", "    ```"], // indented code
-      ["```rollover-plus-next", "```"], // another language
+      ["```rollover-plus-other", "```"], // another language
+      ["```rollover-plus-next-extra", "```"], // another language
       ["```rollover-plus `x`", "```"], // inline code
       ["```js rollover-plus", "```"],
     ]) assert.ok(!guarded(`${open}\nlimit: 4\n${close}`), `${open} … ${close}`);

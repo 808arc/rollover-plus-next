@@ -12,7 +12,7 @@
 
 ## Add the block
 
-Put this in your daily note template, or in any note:
+Put this in your daily note template, or in any note (you can use either ```rollover-plus or ```rollover-plus-next):
 
 ````markdown
 ```rollover-plus
