@@ -15,12 +15,12 @@ function t(name, fn) {
 
 const guidePath = path.join(root, "reference", "AGENTS.md");
 const guide = fs.existsSync(guidePath) ? fs.readFileSync(guidePath, "utf8") : "";
-const listed = [...guide.matchAll(/^\| `src\/([\w.-]+\.js)` \|/gm)].map((m) => m[1]);
+const listed = [...guide.matchAll(/^\| `src\/([\w.-]+\.(?:js|ts))` \|/gm)].map((m) => m[1]);
 
 t("reference/AGENTS.md exists", () => assert.ok(guide.length > 0, "reference/AGENTS.md is missing or empty"));
 
-t("every src/*.js file has a row in the module table", () => {
-  const files = fs.readdirSync(path.join(root, "src")).filter((f) => f.endsWith(".js"));
+t("every src source file has a row in the module table", () => {
+  const files = fs.readdirSync(path.join(root, "src")).filter((f) => /\.(?:js|ts)$/.test(f) && !f.endsWith(".d.ts"));
   const missing = files.filter((f) => !listed.includes(f));
   assert.deepStrictEqual(missing, [], `add a row to the module table in reference/AGENTS.md for: ${missing.join(", ")}`);
 });

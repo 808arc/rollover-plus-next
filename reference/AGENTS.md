@@ -15,7 +15,7 @@ Where an older guide says otherwise (`rollover-plus-next-agent-kit/AGENT.md`, th
 
 | Path | What it is | May you edit it? |
 |---|---|---|
-| `src/*.js` | Plugin source, ES modules | yes |
+| `src/*.js`, `src/*.ts` | Plugin source, ES modules | yes |
 | `main.js` | Bundle built from `src/` by `npm run build` (esbuild, `build.mjs`). The only script Obsidian loads | never by hand: build and commit it |
 | `styles.css`, `manifest.json` | Plugin styles and manifest | yes, within the item's scope, but never `version` (see Versions below) |
 | `test/` | Tests (see below) | yes, except `test/test.js` |
@@ -54,7 +54,7 @@ Where an older guide says otherwise (`rollover-plus-next-agent-kit/AGENT.md`, th
 | `src/capture.js` | Typing and ticking in notes, `editorReplace` |
 | `src/quick-capture.js` | The quick capture command and its window |
 | `src/pick.js` | Searchable list to pick one thing from |
-| `src/diff.js` | Line differences; undoing one change without touching later ones (pure) |
+| `src/diff.ts` | Line differences; undoing one change without touching later ones (pure) |
 | `src/categories.js` | The fixed list of areas, the expense rule, own `#tags`; checks the LLM's answers |
 | `src/graph-data.js` | Trail data: tasks, tags, wins, time (pure) |
 | `src/graph-view.js` | Trail tab: canvas, filters, insights |
