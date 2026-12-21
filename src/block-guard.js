@@ -5,7 +5,7 @@ import { editorLivePreviewField } from "obsidian";
 
 // The fences Obsidian's Live Preview renders: three or more ` or ~. The closing one starts with the same
 // indent and characters as the opening one, and may be longer.
-const OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?![\w/+#-])[^`]*$/;
+const OPEN = /^( {0,3}(?:~~~+|```+))[ \t]*rollover-plus(?:-next)?(?![\w/+#-])[^`]*$/;
 const INSIDE = /^\s*(limit:.*)?$/i;
 const CLOSE = /^( {0,3}(?:~~~+|```+)) *$/;
 const REACH = 20; // a longer block is not ours

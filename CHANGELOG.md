@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Both `rollover-plus` and `rollover-plus-next` code blocks now render the Inbox. Existing notes keep working without changes.
+
 ## 5.6.21
 
 ### Changed

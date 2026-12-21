@@ -126,7 +126,7 @@ run("ux-01", async (t) => {
 
   await t("label: Visible tasks says what it counts, its range, and that limit: wins", async () => {
     const { row, plugin, app } = await open();
-    assert.strictEqual(row("Visible tasks").desc, "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus code block overrides it for that block.");
+    assert.strictEqual(row("Visible tasks").desc, "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus or rollover-plus-next code block overrides it for that block.");
     app.vault.set(TF, "## Tasks\n" + [1, 2, 3, 4, 5, 6].map((n) => `- [ ] task ${n}`).join("\n") + "\n");
     const shown = async (source) => {
       const el = document.body.createDiv();

@@ -70,14 +70,15 @@ class RolloverPlusNextPlugin extends withQuickCapture(withDuplicates(withTrailHi
     this.busy = false;
 
     this.addSettingTab(new RolloverSettingTab(this.app, this));
-    this.registerMarkdownCodeBlockProcessor("rollover-plus", async (src, el) => {
+    const renderBlock = async (src, el) => {
       const limit = Math.min(99, Math.max(1, Number(src.match(/limit:\s*(\d+)/i)?.[1] || this.settings.queueLimit)));
-      // A press on the block works the Queue; the editor must not put its cursor here.
+      // A press on the block works the Inbox; the editor must not put its cursor here.
       for (const type of ["mousedown", "click"]) el.addEventListener(type, (e) => e.stopPropagation());
       const entry = { el, fn: () => this.renderQueue(el, limit) };
       this.renderers.add(entry);
       await this.renderQueue(el, limit, true);
-    });
+    };
+    for (const lang of ["rollover-plus", "rollover-plus-next"]) this.registerMarkdownCodeBlockProcessor(lang, renderBlock);
 
     const opened = (file) => {
       void this.autoRollover(file);

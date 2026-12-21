@@ -134,10 +134,10 @@ export class RolloverSettingTab extends PluginSettingTab {
     text("taskFile", "Task file",
       "Typed checkboxes and tasks rolled over to today move here, and the Inbox reads from here, so daily notes keep only text. Blank = tasks stay under today's Tasks heading.",
       undefined, "Today's daily note");
-    text("queueLimit", "Visible tasks", "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus code block overrides it for that block.",
+    text("queueLimit", "Visible tasks", "How many tasks the Inbox shows, from 1 to 99. `limit: 2` inside a rollover-plus or rollover-plus-next code block overrides it for that block.",
       (v) => Math.max(1, Math.min(99, parseInt(v, 10) || 4)));
 
-    toggle("dashboard", "Show the block", "Off leaves rollover-plus code blocks empty.");
+    toggle("dashboard", "Show the block", "Off leaves rollover-plus and rollover-plus-next code blocks empty.");
     toggle("winsPanel", "Wins panel", "Show finished tasks beside the Inbox.");
     toggle("keepWins", "Keep earlier wins", "Wins from earlier days stay in the panel under today's, with their date. A task finished several times shows once, as ×3.");
     text("winSeconds", "Rotate wins", "Seconds until the next win comes up, when not all fit. 0 = never.", (v) => { const n = parseInt(v, 10) || 0; return n > 0 ? Math.max(5, n) : 0; });
