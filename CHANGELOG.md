@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+## 5.6.21
+
 ### Changed
 
 - Hovering over a task's **Later** button now shows **Put off until tomorrow**.
+
 ## 5.6.20
 
 ### Changed
