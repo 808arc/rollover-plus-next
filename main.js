@@ -2799,11 +2799,11 @@ var withQueue = (Base) => class extends Base {
     if (s.inlineEditing) this.attachEdit(text, file, task);
     const actions = row.createDiv({ cls: "rp-actions" });
     const buttons = [
-      s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task)],
+      s.queueRotation && ["rotate-cw", "Later", () => this.later(file, task), "Put off until tomorrow"],
       s.dropTasks && ["x", "Drop", () => this.drop(file, task)]
     ].filter(Boolean);
-    for (const [icon, label, fn] of buttons) {
-      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label } }), label.toLowerCase());
+    for (const [icon, label, fn, tip] of buttons) {
+      const b = pressable(actions.createEl("button", { cls: icon === "x" ? "clickable-icon rp-drop" : "clickable-icon", attr: { "aria-label": label, ...tip && { title: tip } } }), label.toLowerCase());
       (0, import_obsidian10.setIcon)(b, icon);
       b.onclick = (e) => {
         e.stopPropagation();
