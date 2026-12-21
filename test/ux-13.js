@@ -57,7 +57,7 @@ const ALLOWED = new Set(["queueSort", "queueRotation", "queueLimit", "moveToQueu
 
 t("UX-13: no user-visible string in src/ says queue", () => {
   const bad = [];
-  for (const f of fs.readdirSync(path.join(ROOT, "src")).filter((f) => f.endsWith(".js"))) {
+  for (const f of fs.readdirSync(path.join(ROOT, "src")).filter((f) => /\.(?:js|ts)$/.test(f) && !f.endsWith(".d.ts"))) {
     for (const s of strings(read(`src/${f}`))) {
       if (QUEUE.test(s.text) && !ALLOWED.has(s.text) && !/^\.?\/?queue(\.js)?$/.test(s.text)) bad.push(`src/${f}:${s.line}: ${JSON.stringify(s.text)}`);
     }

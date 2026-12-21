@@ -1,4 +1,5 @@
 /* Generated from src/ by `npm run build`. Do not edit. */
+"use strict";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -1127,52 +1128,88 @@ function categorize(title, key, links, topics) {
   return { path: [...money, ...area && !(spends && area === "Finances") ? [area] : [], ...subject], area, spends, own: false };
 }
 
-// src/diff.js
+// src/diff.ts
 var MAX_CELLS = 4e6;
 function diff(a, b) {
-  let start = 0, m = a.length, n = b.length;
+  let start = 0;
+  let m = a.length;
+  let n = b.length;
   while (start < m && start < n && a[start] === b[start]) start++;
   while (m > start && n > start && a[m - 1] === b[n - 1]) {
     m--;
     n--;
   }
-  const rows = m - start, cols = n - start;
+  const rows = m - start;
+  const cols = n - start;
   if (!rows && !cols) return [];
-  if (rows * cols > MAX_CELLS) return [{ from: start, to: m, lines: b.slice(start, n) }];
+  if (rows * cols > MAX_CELLS) {
+    const sliced = b.slice(start, n);
+    return [{ from: start, to: m, lines: sliced }];
+  }
   const w = cols + 1;
   const common = new Uint32Array((rows + 1) * w);
   for (let i = rows - 1; i >= 0; i--) {
     for (let j = cols - 1; j >= 0; j--) {
-      common[i * w + j] = a[start + i] === b[start + j] ? common[(i + 1) * w + j + 1] + 1 : Math.max(common[(i + 1) * w + j], common[i * w + j + 1]);
+      const aVal = a[start + i];
+      const bVal = b[start + j];
+      const nextDiag = common[(i + 1) * w + j + 1] ?? 0;
+      const nextDown = common[(i + 1) * w + j] ?? 0;
+      const nextRight = common[i * w + j + 1] ?? 0;
+      const val = aVal === bVal ? nextDiag + 1 : Math.max(nextDown, nextRight);
+      const cell = common[i * w + j];
+      if (cell !== void 0) {
+        common[i * w + j] = val;
+      }
     }
   }
   const hunks = [];
   let open = null;
   for (let i = 0, j = 0; i < rows || j < cols; ) {
-    if (i < rows && j < cols && a[start + i] === b[start + j]) {
+    const aVal = a[start + i];
+    const bVal = b[start + j];
+    if (i < rows && j < cols && aVal !== void 0 && bVal !== void 0 && aVal === bVal) {
       open = null;
       i++;
       j++;
       continue;
     }
-    if (!open) hunks.push(open = { from: start + i, to: start + i, lines: [] });
-    if (j >= cols || i < rows && common[(i + 1) * w + j] >= common[i * w + j + 1]) {
+    if (!open) {
+      open = { from: start + i, to: start + i, lines: [] };
+      hunks.push(open);
+    }
+    const downVal = common[(i + 1) * w + j] ?? 0;
+    const rightVal = common[i * w + j + 1] ?? 0;
+    if (j >= cols || i < rows && downVal >= rightVal) {
       i++;
       open.to++;
-    } else open.lines.push(b[start + j++]);
+    } else {
+      const line = b[start + j++];
+      if (line !== void 0) {
+        open.lines.push(line);
+      }
+    }
   }
   return hunks;
 }
+var splitLinesTyped = (content) => splitLines(content);
 function takeBack(before, after, now) {
   if (now === after) return before;
-  const { lines, nl } = splitLines(now);
-  const base = splitLines(after).lines;
+  const nowSplit = splitLinesTyped(now);
+  const lines = nowSplit.lines;
+  const nl = nowSplit.nl;
+  const afterSplit = splitLinesTyped(after);
+  const base = afterSplit.lines;
   const since = diff(base, lines);
   const same3 = (x, y) => x.from === y.from && x.to === y.to && x.lines.join("\n") === y.lines.join("\n");
-  const undo = diff(base, splitLines(before).lines).filter((u) => !since.some((s) => same3(s, u)));
+  const beforeSplit = splitLinesTyped(before);
+  const beforeLines = beforeSplit.lines;
+  const undo = diff(base, beforeLines).filter((u) => !since.some((s) => same3(s, u)));
   if (undo.some((u) => since.some((s) => u.from < s.to && s.from < u.to))) return null;
   const out = [...base];
-  for (const h of [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse()) out.splice(h.from, h.to - h.from, ...h.lines);
+  const combined = [...undo, ...since].sort((x, y) => x.from - y.from || x.to - y.to).reverse();
+  for (const h of combined) {
+    out.splice(h.from, h.to - h.from, ...h.lines);
+  }
   return out.join(nl);
 }
 
