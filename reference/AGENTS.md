@@ -25,7 +25,7 @@ Where an older guide says otherwise (`rollover-plus-next-agent-kit/AGENT.md`, th
 | `tools/gate.js`, `docs/ROADMAP.md`, `docs/issues/` | Step gate and record of the 5.2 rewrite | no |
 | `rollover-plus-next-agent-kit/` | Earlier agent kit (history) | no |
 | `.github/workflows/check.yml` | CI: `npm ci`, advisory lint, `npm run check` | only inside a matrix item about CI |
-| `.github/workflows/release.yml`, `tools/release-bump.mjs` | Release on every merge to `main` (REL-01, #103): gate, version bump, `Release x.y.z` commit, tag `vx.y.z`, GitHub release. Tested by `test/rel-01.js` | only inside a matrix item about CI or releases |
+| `.github/workflows/release.yml`, `tools/release-bump.mjs` | Release on every merge to `main` (REL-01, #103; short per-release summary REL-02): gate, version bump, `Release x.y.z` commit, tag `vx.y.z`, GitHub release, step summary. Tested by `test/rel-01.js`, `test/rel-02.js` | only inside a matrix item about CI or releases |
 
 ### Modules
 
