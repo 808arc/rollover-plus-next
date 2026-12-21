@@ -10,6 +10,7 @@ import { pick } from "./pick";
 export const VIEW_TYPE_GRAPH = "rollover-plus-graph";
 
 const DUPLICATES_SHOWN = 5;
+let nextListId = 0; // several Trail tabs can share a document
 const typeName = (type) => (type === "Category" ? "Tag" : type);
 const kindOf = (n) => (n.type === "Task" && n.meta?.status === "completed" ? "Win" : n.type); // a finished task is drawn as a win
 // How an edge reads from each end, as on a wiki page: [at its source, at its target].
@@ -81,7 +82,17 @@ export class SelfStudyGraphView extends ItemView {
 
     const body = root.createDiv({ cls: "rp-graph-body" });
     this.canvas = body.createEl("canvas", { cls: "rp-canvas", attr: { role: "img", "aria-label": "Trail graph. The list after it says the same in words." } });
-    this.listEl = body.createEl("ul", { cls: "rp-sr-only", attr: { "aria-label": "Trail as a list" } });
+    this.listEl = body.createEl("ul", { cls: "rp-sr-only", attr: {
+      id: `rp-trail-${++nextListId}`, "aria-label": "Trail. Use the up and down arrows to browse. Enter opens details.",
+    } });
+    this.listEl.addEventListener("focus", () => {
+      this.selectNode(this.nodeOptions.get(this.selectedId)?.node || this.nodeOptions.values().next().value?.node);
+    });
+    this.listEl.addEventListener("keydown", (e) => this.browseNodes(e));
+    this.listEl.addEventListener("click", (e) => {
+      const item = e.target.closest('[role="option"]');
+      if (item) this.selectNode(this.nodeOptions.get(item.dataset.node)?.node);
+    });
     const side = body.createDiv({ cls: "rp-graph-side" });
     this.inspectorEl = side.createDiv({ cls: "rp-side-box" });
     this.duplicatesEl = side.createDiv({ cls: "rp-side-box" });
@@ -97,9 +108,7 @@ export class SelfStudyGraphView extends ItemView {
       if (!hit) return;
       this.dragNode = hit;
       this.moved = true; // the view must not move under the finger
-      this.selectedId = hit.id;
-      this.renderInspector(hit);
-      this.kick(0);
+      this.selectNode(hit);
     });
     this.registerDomEvent(window, "pointermove", (e) => {
       const from = this.pointers.get(e.pointerId);
@@ -208,7 +217,6 @@ export class SelfStudyGraphView extends ItemView {
     this.renderInsights();
     this.renderDuplicates();
     this.renderList();
-    this.renderInspector(this.graph.nodes.find((n) => n.id === this.selectedId) || null);
     const shape = [...this.graph.nodes.map((n) => n.id), ...this.graph.edges.map((e) => `${e.source}|${e.target}`)].join("\n");
     this.kick(shape === this.shape && w === this.canvasWidth ? 0 : 1); // nothing new: draw only
     this.shape = shape;
@@ -219,8 +227,8 @@ export class SelfStudyGraphView extends ItemView {
   renderInspector(node) {
     const el = this.inspectorEl;
     el.empty();
-    el.createEl("h4", { text: node ? fullName(node) : "Details" });
-    if (!node) { el.createDiv({ cls: "rp-muted", text: "Click anything in the graph to see what it is linked to." }); return; }
+    el.createEl("h4", { text: node ? fullName(node) : "Details", attr: { tabindex: "-1" } });
+    if (!node) { el.createDiv({ cls: "rp-muted", text: "Select a point or use the up and down arrows to see its links." }); return; }
     const m = node.meta || {};
     const facts = [m.status, m.since && `added ${m.since}`, m.rolled + m.skipped > 0 && `put off ${m.rolled + m.skipped} times`].filter(Boolean);
     el.createDiv({ cls: "rp-muted", text: [typeName(kindOf(node)), ...facts].join(" · ") });
@@ -235,9 +243,9 @@ export class SelfStudyGraphView extends ItemView {
         const link = line.createEl("a", { text: fullName(byId.get(id)), href: "#" });
         link.addEventListener("click", (e) => {
           e.preventDefault();
-          this.selectedId = id;
-          this.renderInspector(byId.get(id));
-          this.kick(0);
+          const focused = link.ownerDocument.activeElement === link;
+          this.selectNode(byId.get(id));
+          if (focused) this.inspectorEl.querySelector("h4").focus();
         });
       });
     }
@@ -264,19 +272,67 @@ export class SelfStudyGraphView extends ItemView {
     return map;
   }
 
+  // Keep focus on the list as its options change. The canvas and inspector share its selection.
+  selectNode(node) {
+    const el = this.listEl;
+    this.nodeOptions.get(this.selectedId)?.item.setAttribute("aria-selected", "false");
+    this.selectedId = node?.id ?? null;
+    const item = this.nodeOptions.get(this.selectedId)?.item;
+    if (item) {
+      item.setAttribute("aria-selected", "true");
+      el.setAttribute("aria-activedescendant", item.id);
+      // Reveal a keyboard selection after panning, but leave pointer gestures and zoom alone.
+      if (this.moved && el.ownerDocument.activeElement === el && !this.pointers.size) {
+        const p = this.onScreen(node.id);
+        const w = this.canvas.clientWidth || 640, h = this.canvas.clientHeight || 420;
+        if (p && (p.x < 16 || p.x > w - 16 || p.y < 16 || p.y > h - 16)) {
+          this.view.x += w / 2 - p.x;
+          this.view.y += h / 2 - p.y;
+        }
+      }
+    } else el.removeAttribute("aria-activedescendant");
+    this.renderInspector(node);
+    this.kick(0);
+  }
+
+  browseNodes(e) {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !this.nodeOptions.size) return;
+    const current = this.nodeOptions.get(this.selectedId)?.item;
+    let item;
+    switch (e.key) {
+      case "ArrowDown": item = current?.nextElementSibling || current || this.listEl.firstElementChild; break;
+      case "ArrowUp": item = current?.previousElementSibling || current || this.listEl.lastElementChild; break;
+      case "Home": item = this.listEl.firstElementChild; break;
+      case "End": item = this.listEl.lastElementChild; break;
+      case "Enter": this.inspectorEl.querySelector("h4").focus(); break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (item && item !== current) this.selectNode(this.nodeOptions.get(item.dataset.node).node);
+  }
+
   // The graph in words for a screen reader: one line per node that is shown, with what it is linked to.
   renderList() {
     const el = this.listEl;
     if (!el) return;
     el.empty();
+    this.nodeOptions = new Map();
     const shown = this.visibleNodes(), byId = new Map(shown.map((n) => [n.id, n])), linked = this.linkMap();
+    el.tabIndex = shown.length ? 0 : -1;
+    el.setAttribute("role", shown.length ? "listbox" : "list");
     if (!shown.length) el.createEl("li", { text: "Nothing to show yet." });
     const order = Object.keys(this.filters);
     for (const n of [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)) || fullName(a).localeCompare(fullName(b)))) {
       const links = [...(linked.get(n.id) || [])].map(([title, ids]) => [title, [...ids].filter((id) => byId.has(id)).map((id) => fullName(byId.get(id)))])
         .filter(([, names]) => names.length).map(([title, names]) => `${title}: ${names.join(", ")}`);
-      el.createEl("li", { text: [`${typeName(kindOf(n))}: ${fullName(n)}`, ...links].join(". ") });
+      const item = el.createEl("li", { text: [`${typeName(kindOf(n))}: ${fullName(n)}`, ...links].join(". "),
+        attr: { role: "option", id: `${el.id}-${this.nodeOptions.size}`, "aria-selected": "false", "data-node": n.id } });
+      this.nodeOptions.set(n.id, { node: n, item });
     }
+    const focused = el.ownerDocument.activeElement === el;
+    this.selectNode(byId.get(this.selectedId) || (focused ? this.nodeOptions.values().next().value?.node : null));
+    if (focused && !shown.length) this.chips.Task.focus();
   }
 
   // What can be changed on the page of a tag or task: [button text, action].
