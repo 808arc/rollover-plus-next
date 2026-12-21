@@ -63,9 +63,97 @@ export function sectionOf(text, version) {
   return (next ? rest.slice(0, next.index) : rest).trim();
 }
 
+const MERGE_SUBJECT = /^(?:Merge pull request #\d+ from \S+|Merge branch )/i;
+const CONV_PREFIX = /^(?:feat|fix|refactor|docs|test|style|chore|ci|build)(?:\([^)]*\))?!?:\s*/i;
+const MATRIX_PREFIX = /^[A-Z]{2,6}-\d+[a-z]?:\s*/;
+const STOP_WORDS = new Set(["this", "that", "with", "from", "into", "when", "then", "also", "now", "more", "most", "some", "have", "been", "will", "were", "what", "your", "their", "them", "only", "over", "under"]);
+
+// Clean a commit subject for release notes; null for release/merge boilerplate or empty lines.
+export function cleanSubject(line) {
+  let s = String(line || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!s || RELEASE_SUBJECT.test(s) || MERGE_SUBJECT.test(s)) return null;
+  s = s.replace(CONV_PREFIX, "").replace(MATRIX_PREFIX, "").replace(/\s*\(#\d+\)$/, "");
+  s = s.replace(/^(?:[#>*+-]+\s+)+/, "").replace(/[\s.]+$/, "").trim();
+  return s || null;
+}
+
+function shortenClause(text, max = 90) {
+  let s = String(text || "").replace(/[\r\n]+/g, " ").replace(/(\*\*|__|`|~~)/g, "").replace(/\s+/g, " ").trim();
+  s = s.replace(/^[-*+]\s+/, "").replace(/^(?:[#>]\s*)+/, "").trim();
+  const sentenceEnd = s.indexOf(". ");
+  if (sentenceEnd > 0) s = s.slice(0, sentenceEnd);
+  s = s.replace(/[\s.,;:]+$/, "").trim();
+  if (!s) return "";
+  if (s.length > max) {
+    const cut = s.slice(0, max - 1);
+    const space = cut.lastIndexOf(" ");
+    s = (space > Math.floor(max / 2) ? cut.slice(0, space) : cut).replace(/[\s.,;:]+$/, "") + "…";
+  }
+  return s[0].match(/[a-z]/) ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+const tokensOf = (text) => new Set(
+  String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+);
+
+function isCovered(candidate, bulletTokenSets) {
+  const cTokens = tokensOf(candidate);
+  if (!cTokens.size) return false;
+  return bulletTokenSets.some((bTokens) => {
+    let shared = 0;
+    for (const w of cTokens) if (bTokens.has(w)) shared++;
+    return shared >= 2 || shared / cTokens.size >= 0.5;
+  });
+}
+
+// One-line deterministic summary from Unreleased body and/or commit subjects.
+export function shortSummary({ body = "", titles = "" } = {}) {
+  const rawBodyLines = String(body || "").split(/\r?\n/);
+  const bulletLines = rawBodyLines.map((l) => /^\s*[-*+]\s+(.+)$/.exec(l)?.[1]).filter(Boolean);
+  const sourceBullets = bulletLines.length
+    ? bulletLines
+    : rawBodyLines.map((l) => l.trim()).filter((l) => l && !/^#+/.test(l));
+  const cleanedBullets = sourceBullets.map((b) => shortenClause(b, 90)).filter(Boolean);
+  const bulletTokenSets = sourceBullets.map(tokensOf);
+
+  const seen = new Set(cleanedBullets.map((b) => b.toLowerCase()));
+  const parts = [...cleanedBullets];
+
+  for (const raw of String(titles || "").split(/\r?\n/)) {
+    const clean = cleanSubject(raw);
+    if (!clean) continue;
+    const short = shortenClause(clean, 90);
+    if (!short) continue;
+    const key = short.toLowerCase();
+    if (seen.has(key)) continue;
+    if (bulletTokenSets.length && isCovered(clean, bulletTokenSets)) continue;
+    seen.add(key);
+    parts.push(short);
+  }
+
+  if (!parts.length) return "Maintenance release.";
+  const extra = parts.length > 2 ? ` (+${parts.length - 2} more)` : "";
+  const chosen = parts.slice(0, 2);
+  let out = chosen.join("; ") + extra;
+  if (out.length > 160) {
+    const budget = Math.max(20, Math.floor((160 - extra.length - (chosen.length - 1) * 2) / chosen.length));
+    out = chosen.map((p) => shortenClause(p, budget)).join("; ") + extra;
+  }
+  out = out.replace(/[\r\n]+/g, " ").trim();
+  if (!out.endsWith(".") && !out.endsWith("…") && !out.endsWith(")")) out += ".";
+  return out;
+}
+
 // Unreleased → `## version`; a new empty Unreleased stays on top.
-export function moveUnreleased(text, version, title) {
+export function moveUnreleased(text, version, title, { summary = false } = {}) {
   if (sectionOf(text, version) !== null) return text;
+  const formatNotes = (body) => {
+    if (!summary) return body || noteLines(title);
+    const oneLine = shortSummary({ body, titles: title });
+    const cleanTitles = String(title || "").split(/\r?\n/).map(cleanSubject).filter(Boolean);
+    const notes = body || (cleanTitles.length ? [...new Set(cleanTitles)].map((l) => "- " + l).join("\n") : noteLines(title));
+    return `> **Summary:** ${oneLine}\n\n${notes}`;
+  };
   const head = /^## Unreleased[ \t]*$/m.exec(text);
   if (head) {
     const start = head.index + head[0].length;
@@ -73,11 +161,10 @@ export function moveUnreleased(text, version, title) {
     const next = /^## /m.exec(rest);
     const body = (next ? rest.slice(0, next.index) : rest).trim();
     const after = next ? rest.slice(next.index) : "";
-    const notes = body || noteLines(title);
-    return text.slice(0, head.index) + `## Unreleased\n\n## ${version}\n\n${notes}\n` + (after ? "\n" + after : "");
+    return text.slice(0, head.index) + `## Unreleased\n\n## ${version}\n\n${formatNotes(body)}\n` + (after ? "\n" + after : "");
   }
   const first = /^## /m.exec(text);
-  const section = `## Unreleased\n\n## ${version}\n\n${noteLines(title)}\n`;
+  const section = `## Unreleased\n\n## ${version}\n\n${formatNotes("")}\n`;
   if (!first) return text.replace(/\s*$/, "\n\n") + section;
   return text.slice(0, first.index) + section + "\n" + text.slice(first.index);
 }
@@ -106,7 +193,7 @@ export function decide({ bumped, headSha, tagSha, releaseExists }) {
   return releaseExists ? "skip" : "publish";
 }
 
-export function release({ dir = process.cwd(), level, version, title } = {}) {
+export function release({ dir = process.cwd(), level, version, title, summary = false } = {}) {
   const found = readVersions(dir);
   const values = Object.values(found);
   const current = values[0];
@@ -126,7 +213,7 @@ export function release({ dir = process.cwd(), level, version, title } = {}) {
   const manifest = readJson(dir, "manifest.json"); manifest.version = target;
   const pkg = readJson(dir, "package.json"); pkg.version = target;
   const lock = readJson(dir, "package-lock.json"); lock.version = target; lock.packages[""].version = target;
-  const nextLog = moveUnreleased(log, target, title);
+  const nextLog = moveUnreleased(log, target, title, { summary });
   fs.writeFileSync(path.join(dir, "manifest.json"), jsonText(manifest));
   fs.writeFileSync(path.join(dir, "package.json"), jsonText(pkg));
   fs.writeFileSync(path.join(dir, "package-lock.json"), jsonText(lock));
@@ -154,7 +241,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     if (!arg) throw new Error("usage: node tools/release-bump.mjs <patch|minor|major|x.y.z> [dir]");
     const explicit = SEMVER.test(arg);
-    const out = release({ dir: dir || process.cwd(), level: explicit ? undefined : arg, version: explicit ? arg : undefined, title: process.env.RELEASE_TITLE });
+    const out = release({
+      dir: dir || process.cwd(),
+      level: explicit ? undefined : arg,
+      version: explicit ? arg : undefined,
+      title: process.env.RELEASE_TITLE,
+      summary: process.env.RELEASE_SUMMARY === "true",
+    });
     process.stdout.write(out.version + "\n");
   } catch (e) {
     process.stderr.write("release-bump: " + e.message + "\n");

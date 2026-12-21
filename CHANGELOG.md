@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Every release now starts with a short one-line summary in `CHANGELOG.md`, GitHub Release notes, and the release workflow summary.
+
 ## 5.6.21
 
 ### Changed
