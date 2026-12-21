@@ -1,6 +1,6 @@
 // "Quick capture task": one line from anywhere, straight into the queue.
 import { Modal, moment } from "obsidian";
-import { isoOf } from "./defaults";
+import { count, isoOf } from "./defaults";
 import { parseLine } from "./markdown";
 import { detectCommand } from "./commands";
 
@@ -48,7 +48,13 @@ export const withQuickCapture = (Base) => class extends Base {
     }
     const typed = this.typedBlock(parseLine(`- [ ] ${text}`, 0, s.doneStatusMarkers), today);
     const file = (await this.queueFile()) || (await this.ensureDailyNote(moment()));
-    const change = await this.addTasks(file, typed.block);
+    const change = await this.addTasks(file, typed.block, { mergeParent: typed.subs.length > 0 });
+    if (change.merged) {
+      for (const sub of typed.subs) this.log("created", { key: sub.toLowerCase(), title: sub }, file, { parent: typed.key });
+      this.notify(`Added ${count(typed.subs.length, "subtask")} to ${typed.title}`, [change]);
+      this.refresh();
+      return;
+    }
     this.logCreated(typed, file, null);
     this.notify(typed.held ? `Held until ${typed.scheduled}: ${typed.title}` : `Added: ${typed.title}`, [change]);
     this.refresh();

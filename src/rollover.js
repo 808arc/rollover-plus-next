@@ -1,7 +1,7 @@
 // Headings, the collect → insert → remove pipeline and the rollover commands.
 import { Notice, TFile, moment } from "obsidian";
 import { count, isoOf } from "./defaults";
-import { splitLines, headingLevels, rank, parseTasks, flatTasks } from "./markdown";
+import { splitLines, headingLevels, rank, parseTasks, parseLine, flatTasks } from "./markdown";
 
 export const withRollover = (Base) => class extends Base {
   // Heading index by exact/normalized name; with `taskFallback`, the first heading containing "task(s)".
@@ -22,21 +22,37 @@ export const withRollover = (Base) => class extends Base {
     return { start: h.index, end: next === -1 ? lines.length : next };
   }
 
-  insertTasks(content, newLines) {
+  insertTasks(content, newLines, { mergeParent = false } = {}) {
     const { lines, nl } = splitLines(content);
+    if (mergeParent && newLines.length > 1) {
+      const parent = parseLine(newLines[0], 0, this.settings.doneStatusMarkers);
+      const subs = newLines.slice(1);
+      if (parent && parent.status === "todo" && parent.title && subs.every((l) => l.search(/\S/) > parent.indent.length)) {
+        const allTasks = parseTasks(content, this.settings.doneStatusMarkers);
+        const matches = allTasks.filter((t) => !t.indent && t.status === "todo" && t.key === parent.key);
+        if (matches.length === 1) {
+          const target = matches[0];
+          const childIndent = target.children[0]?.indent || `${target.indent}    `;
+          const baseIndentLen = Math.min(...subs.map((l) => l.search(/\S/)));
+          const reindented = subs.map((l) => childIndent + l.slice(baseIndentLen));
+          lines.splice(target.end + 1, 0, ...reindented);
+          return { content, after: lines.join(nl), found: true, merged: true, target };
+        }
+      }
+    }
     const section = this.taskSection(lines);
     let at = section ? section.end : lines.length;
     const floor = section ? section.start + 1 : 0;
     while (at > floor && /^\s*(?:[-*+] \[\s*\]\s*)?$/.test(lines[at - 1])) lines.splice(--at, 1); // blanks + bare template boxes
     lines.splice(at, 0, ...newLines);
     if (section && at + newLines.length < lines.length) lines.splice(at + newLines.length, 0, "");
-    return { content, after: lines.join(nl), found: Boolean(section) };
+    return { content, after: lines.join(nl), found: Boolean(section), merged: false };
   }
 
   // Writes tasks into a note. Returns the undo change; `found` = the note has a Tasks heading.
-  async addTasks(file, newLines) {
+  async addTasks(file, newLines, opts) {
     let change = null;
-    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines) }).after);
+    await this.app.vault.process(file, (c) => (change = { file, ...this.insertTasks(c, newLines, opts) }).after);
     return change;
   }
 
