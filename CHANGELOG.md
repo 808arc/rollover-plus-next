@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Open Trail** now has its Trail icon in the mobile toolbar.
+
 ## 5.6.19
 
 ### Fixed

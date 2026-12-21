@@ -4554,16 +4554,17 @@ var withGraph = (Base) => class extends Base {
   registerGraph() {
     this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
     this.syncRibbon();
-    const command = (id, name, fn) => this.addCommand({
+    const command = (id, name, fn, icon) => this.addCommand({
       id,
       name,
+      ...icon && { icon },
       checkCallback: (checking) => {
         if (!this.settings.graphView) return false;
         if (!checking) void fn();
         return true;
       }
     });
-    command("open-self-study-graph", "Open Trail", () => this.openGraph());
+    command("open-self-study-graph", "Open Trail", () => this.openGraph(), "git-fork");
     command("trail-history", "Go back to an earlier Trail", () => this.chooseVersion());
     command("export-self-study-graph", "Export Trail (JSON)", () => this.exportGraph());
   }

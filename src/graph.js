@@ -8,15 +8,15 @@ export const withGraph = (Base) => class extends Base {
     this.registerView(VIEW_TYPE_GRAPH, (leaf) => new SelfStudyGraphView(leaf, this));
     this.syncRibbon();
     // The ids keep their first name, or hotkeys set by users would be lost.
-    const command = (id, name, fn) => this.addCommand({
-      id, name,
+    const command = (id, name, fn, icon) => this.addCommand({
+      id, name, ...(icon && { icon }),
       checkCallback: (checking) => {
         if (!this.settings.graphView) return false;
         if (!checking) void fn();
         return true;
       },
     });
-    command("open-self-study-graph", "Open Trail", () => this.openGraph());
+    command("open-self-study-graph", "Open Trail", () => this.openGraph(), "git-fork");
     command("trail-history", "Go back to an earlier Trail", () => this.chooseVersion());
     command("export-self-study-graph", "Export Trail (JSON)", () => this.exportGraph());
   }
