@@ -2,6 +2,16 @@
 const { run, assert, Plugin, nextOccurrence, rebuildBody, D, TODAY, TF, fakeEditor, setup, tickBox, mergeState, withTasks, doneBy, task } = require("./_helpers");
 
 run("features/completion", async (t) => {
+  await t("Tasks IDs and dependencies stay in Markdown and out of titles", () => {
+    const { parseTasks } = Plugin.helpers;
+    const fields = "🆔 abc123 ⛔️ xyz789, dep456 ^block";
+    const [task] = parseTasks(`- [ ] call Anna ${fields}\n  - [ ] child 🆔 kid123`, "x");
+    assert.strictEqual(task.title, "call Anna");
+    assert.strictEqual(rebuildBody(task.body, "call Ben"), `call Ben ${fields}`);
+    assert.strictEqual(task.children[0].title, "child");
+    assert.strictEqual(task.children[0].raw, "  - [ ] child 🆔 kid123");
+    assert.strictEqual(Plugin.helpers.parseLine("- [ ] ⛔ Road closed", 0, "x").title, "⛔ Road closed");
+  });
   await t("completion date off: only repeating tasks are stamped", async () => {
     const { plugin, el, tasks } = await setup("## Tasks\n- [ ] a\n- [ ] gym [repeat:: daily]\n");
     plugin.settings.completionStamp = false;

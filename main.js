@@ -512,8 +512,9 @@ function setField(text, name, value) {
 }
 var getEffect = (text) => String(text).match(/%%\s*fx:\s*([^%]+?)\s*%%/iu)?.[1] || null;
 var EMOJI_REPEAT = /🔁\uFE0F?\s*every [a-z0-9, ]+/giu;
+var EMOJI_IDS = /(?:🆔\uFE0F?\s*[\w-]+|⛔\uFE0F?\s*[\w-]+(?:\s*,\s*[\w-]+)*)(?=\s*(?:$|[🆔⛔✅➕⏳📅🛫❌🔁^]|\[|%%|<!--))/gu;
 function stripMeta(body) {
-  return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(EMOJI_REPEAT, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
+  return String(body).replace(/\[[\w-]+::[^\]]*\]|%%[\s\S]*?%%|<!--[\s\S]*?-->/gu, " ").replace(/(?:^|\s)\^[\w-]+\s*$/u, " ").replace(EMOJI_IDS, " ").replace(EMOJI_REPEAT, " ").replace(/[✅➕⏳📅🛫❌🔁]\uFE0F?\s*(?:\d{4}-\d{2}-\d{2})?/gu, " ").replace(/\s+/g, " ").trim();
 }
 var PRIORITY_RANK = { highest: 5, high: 4, medium: 3, low: 1, lowest: 0 };
 var rank2 = (p) => PRIORITY_RANK[String(p || "").toLowerCase()] ?? 2;
@@ -582,7 +583,8 @@ function nested(children) {
 function rebuildBody(oldBody, title, { scheduled, priority, repeat, effect = getEffect(oldBody) } = {}) {
   const extras = (oldBody.match(/\[[\w-]+::[^\]]*\]/gu) || []).filter((f) => !/^\[(scheduled|priority|repeat)::/iu.test(f));
   const id = oldBody.match(/\s(\^[\w-]+)\s*$/u)?.[1];
-  const hidden = oldBody.match(/%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu) || [];
+  const metadata = /%%(?!\s*fx:)[\s\S]*?%%|<!--[\s\S]*?-->|[✅➕⏳📅🛫❌]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
+  const hidden = oldBody.match(new RegExp(metadata.source + "|" + EMOJI_IDS.source, "gu")) || [];
   hidden.unshift(...(oldBody.match(EMOJI_REPEAT) || []).map((r) => r.trim()));
   let body = effect ? `${title} %%fx: ${effect}%%` : title;
   body = setField(body, "scheduled", scheduled || getField(oldBody, "scheduled"));
